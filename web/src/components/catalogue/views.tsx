@@ -3,8 +3,7 @@
 import { AlbumDetail, AlbumEdit, AlbumForm, AlbumList } from "./albums";
 import { ArtistDetail, ArtistEdit, ArtistForm, ArtistList } from "./artists";
 import type { Kind } from "./common";
-import { CompositionDetail, CompositionEdit, CompositionForm, CompositionList } from "./compositions";
-import { RecordingDetail, RecordingEdit, RecordingList, RecordingNew } from "./recordings";
+import { SongDetail, SongEdit, SongList, SongNew } from "./songs";
 
 export type View = "list" | "new" | "detail" | "edit" | "complete";
 type Props = { id: string; query: Record<string, string> };
@@ -17,19 +16,13 @@ const VIEWS: Record<Kind, Record<View, (p: Props) => React.ReactNode>> = {
     edit: ({ id }) => <ArtistEdit id={id} />,
     complete: ({ id }) => <ArtistEdit id={id} fillOnly />,
   },
-  compositions: {
-    list: ({ query }) => <CompositionList query={query} />,
-    new: () => <CompositionForm />,
-    detail: ({ id }) => <CompositionDetail id={id} />,
-    edit: ({ id }) => <CompositionEdit id={id} />,
-    complete: ({ id }) => <CompositionEdit id={id} fillOnly />,
-  },
-  recordings: {
-    list: ({ query }) => <RecordingList query={query} />,
-    new: ({ query }) => <RecordingNew query={query} />,
-    detail: ({ id }) => <RecordingDetail id={id} />,
-    edit: ({ id }) => <RecordingEdit id={id} />,
-    complete: ({ id }) => <RecordingDetail id={id} />,
+  songs: {
+    list: ({ query }) => <SongList query={query} />,
+    new: ({ query }) => <SongNew query={query} />,
+    detail: ({ id }) => <SongDetail id={id} />,
+    // One page: what the viewer may change is decided by who they are.
+    edit: ({ id }) => <SongEdit id={id} />,
+    complete: ({ id }) => <SongEdit id={id} />,
   },
   albums: {
     list: ({ query }) => <AlbumList query={query} />,

@@ -1,31 +1,15 @@
 "use client";
 
-import { EntityPicker, type EntityType } from "../entities/entity-picker";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ApiProblem, type Problem } from "@/api/client";
 import type { components } from "@/api/schema";
 import { Link } from "@/i18n/navigation";
 import { Name } from "../localization/localized";
-import { useFieldError } from "../form";
 import { EmptyState, ErrorState, LoadingState, ProblemAlert } from "../states";
 
 export type S = components["schemas"];
-export type Kind = "artists" | "compositions" | "recordings" | "albums";
-type FieldErrors = { field: string; code: string }[];
+export type Kind = "artists" | "songs" | "albums";
 
-export const CREDIT_ROLES = {
-  compositions: ["composer", "lyricist"],
-  recordings: ["performer", "featured_performer", "arranger", "producer", "conductor"],
-  albums: ["primary_artist", "producer"],
-} as const satisfies Record<string, readonly S["CreditRole"][]>;
-export const RELATIONSHIP_KINDS = [
-  "cover",
-  "remake",
-  "live",
-  "alternate_arrangement",
-  "related_performance",
-] as const satisfies readonly S["RelationshipKind"][];
 export const ARTIST_KINDS = ["person", "group", "other"] as const satisfies readonly S["ArtistKind"][];
 export const ALBUM_KINDS = ["album", "single", "ep", "compilation", "soundtrack", "other"] as const satisfies readonly S["AlbumKind"][];
 
@@ -116,13 +100,6 @@ export function Verbatim({ children }: { children: string }) {
       {children}
     </span>
   );
-}
-
-export function Duration({ ms }: { ms?: number | null }) {
-  if (ms == null) return null;
-  const s = Math.round(ms / 1000);
-  const clock = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-  return <bdi dir="ltr">{clock}</bdi>;
 }
 
 /** Shared list chrome: prefix filter, states, items, load more. */
@@ -264,117 +241,10 @@ export function Picker({ label, search, onPick }: { label: string; search: (pref
   );
 }
 
-/** An editable, ordered list of picked records, each with an optional role/kind select. */
-export function RefListEditor<R extends string>({
-  name,
-  legend,
-  items,
-  onChange,
-  choices,
-  choiceLabels,
-  pickerLabel,
-  search,
-  entity,
-  fieldErrors,
-  ordered,
-}: {
-  name: string;
-  legend: string;
-  items: { id: string; label: string; choice?: R }[];
-  onChange: (items: { id: string; label: string; choice?: R }[]) => void;
-  choices?: readonly R[];
-  choiceLabels?: string;
-  pickerLabel: string;
-  /** Free-text prefix search, for records that are not shared entities (recordings). */
-  search?: (prefix: string) => Promise<PickOption[]>;
-  /** Shared entity types use the one EntityPicker: the stored value is the id. */
-  entity?: EntityType;
-  fieldErrors: FieldErrors;
-  ordered?: boolean;
-}) {
-  const t = useTranslations();
-  const errId = useId();
-  const err = useFieldError(fieldErrors, name);
-  const update = (i: number, patch: Partial<(typeof items)[number]>) => onChange(items.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-  const move = (i: number, d: -1 | 1) => {
-    const next = [...items];
-    [next[i], next[i + d]] = [next[i + d], next[i]];
-    onChange(next);
-  };
-  return (
-    <fieldset className="ref-list" aria-invalid={err ? true : undefined} aria-describedby={err ? errId : undefined}>
-      <legend>{legend}</legend>
-      {err && (
-        <p id={errId} className="field-error">
-          {err}
-        </p>
-      )}
-      {items.length > 0 && (
-        <ol className="ref-items">
-          {items.map((item, i) => (
-            <li key={`${item.id}-${i}`}>
-              <Verbatim>{item.label}</Verbatim>
-              {choices && choiceLabels && (
-                <select
-                  aria-label={t("catalogue.choiceFor", { name: item.label })}
-                  value={item.choice}
-                  onChange={(e) => update(i, { choice: e.target.value as R })}
-                >
-                  {choices.map((c) => (
-                    <option key={c} value={c}>
-                      {t(`${choiceLabels}.${c}` as string)}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {ordered && (
-                <>
-                  <button type="button" className="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={t("catalogue.moveUp", { name: item.label })}>
-                    {t("catalogue.up")}
-                  </button>
-                  <button type="button" className="button" onClick={() => move(i, 1)} disabled={i === items.length - 1} aria-label={t("catalogue.moveDown", { name: item.label })}>
-                    {t("catalogue.down")}
-                  </button>
-                </>
-              )}
-              <button type="button" className="button" onClick={() => onChange(items.filter((_, j) => j !== i))} aria-label={t("catalogue.removeItem", { name: item.label })}>
-                {t("catalogue.remove")}
-              </button>
-            </li>
-          ))}
-        </ol>
-      )}
-      {entity ? (
-        <EntityPicker type={entity} label={pickerLabel} onPick={(o) => onChange([...items, { id: o.id, label: o.label, choice: choices?.[0] }])} />
-      ) : (
-        search && <Picker label={pickerLabel} search={search} onPick={(o) => onChange([...items, { id: o.id, label: o.label, choice: choices?.[0] }])} />
-      )}
-    </fieldset>
-  );
-}
-
-/** Errors for a save: conflicts offer reload, duplicates link to the existing record. */
-export function SaveProblem({ error, kind, onReload }: { error: unknown; kind: Kind; onReload?: () => void }) {
-  const t = useTranslations("catalogue");
-  const existing = error instanceof ApiProblem && error.code === "duplicate_identifier" ? error.existingId : undefined;
-  return (
-    <>
-      <ProblemAlert error={error} onReload={onReload} />
-      {existing && (
-        <p>
-          <Link href={`/${kind}/${existing}`}>{t("viewExisting")}</Link>
-        </p>
-      )}
-    </>
-  );
-}
-
 /** Blank → null (clears on PATCH, absent on create). */
 export const text = (v: string | undefined) => (v && v.trim() ? v.trim() : null);
 /** Blank → null; non-numeric input is sent as-is so the server reports it. */
 export const int = (v: string | undefined) => (v && v.trim() ? Number(v) : null);
-
-export type FieldProblem = Problem["errors"];
 
 export const str = (fd: FormData, k: string) => String(fd.get(k) ?? "");
 
@@ -412,6 +282,7 @@ export function FormActions({ submitting, cancelHref, disabled }: { submitting: 
   );
 }
 
+/** The server groups roles this way (singers perform; music directors and lyricists write). */
 export const ROLE_CATEGORIES = ["original_songwriter", "translator", "adapter", "performance", "production", "other"] as const;
 
 /** Groups by role category so original songwriters, translators and adapters never run together. */

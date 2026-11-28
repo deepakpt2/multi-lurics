@@ -46,73 +46,101 @@ pub fn like_prefix(raw: Option<&str>) -> Option<String> {
     Some(out)
 }
 
-/// Unique identifier columns, used to name the existing record on a duplicate.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Identifier {
-    ArtistIsni,
-    CompositionIswc,
-    RecordingIsrc,
-    AlbumBarcode,
-}
-
-impl Identifier {
-    pub fn from_constraint(c: &str) -> Option<Self> {
-        Some(match c {
-            "artists_isni_key" => Self::ArtistIsni,
-            "compositions_iswc_key" => Self::CompositionIswc,
-            "recordings_isrc_key" => Self::RecordingIsrc,
-            "albums_barcode_key" => Self::AlbumBarcode,
-            _ => return None,
-        })
-    }
-
-    fn sql(self) -> &'static str {
-        match self {
-            Self::ArtistIsni => "SELECT id FROM artists WHERE isni = $1",
-            Self::CompositionIswc => "SELECT id FROM compositions WHERE iswc = $1",
-            Self::RecordingIsrc => "SELECT id FROM recordings WHERE isrc = $1",
-            Self::AlbumBarcode => "SELECT id FROM albums WHERE barcode = $1",
-        }
-    }
-}
-
-/// The record already holding `value`, other than `except`.
-pub async fn find_by_identifier(
-    conn: &mut PgConnection,
-    ident: Identifier,
-    value: &str,
-    except: Option<Uuid>,
-) -> Res<Option<Uuid>> {
-    let id: Option<Uuid> = sqlx::query_scalar(ident.sql()).bind(value).fetch_optional(conn).await?;
-    Ok(id.filter(|id| Some(*id) != except))
-}
-
-/// Ids among `ids` that do not exist in `table` (a fixed, trusted table name).
-async fn missing(conn: &mut PgConnection, table: &'static str, ids: &[Uuid]) -> Res<Vec<Uuid>> {
+pub async fn missing_artists(conn: &mut PgConnection, ids: &[Uuid]) -> Res<Vec<Uuid>> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    sqlx::query_scalar(&format!(
-        "SELECT x FROM unnest($1::uuid[]) AS x WHERE NOT EXISTS (SELECT 1 FROM {table} t WHERE t.id = x)"
-    ))
+    sqlx::query_scalar(
+        "SELECT x FROM unnest($1::uuid[]) AS x WHERE NOT EXISTS (SELECT 1 FROM artists t WHERE t.id = x)",
+    )
     .bind(ids)
     .fetch_all(conn)
     .await
 }
 
-pub async fn missing_artists(conn: &mut PgConnection, ids: &[Uuid]) -> Res<Vec<Uuid>> {
-    missing(conn, "artists", ids).await
-}
-
-pub async fn missing_recordings(conn: &mut PgConnection, ids: &[Uuid]) -> Res<Vec<Uuid>> {
-    missing(conn, "recordings", ids).await
-}
-
-pub async fn composition_exists(conn: &mut PgConnection, id: Uuid) -> Res<bool> {
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM compositions WHERE id = $1)")
+pub async fn artist_exists(conn: &mut PgConnection, id: Uuid) -> Res<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM artists WHERE id = $1 AND hidden_at IS NULL)")
         .bind(id)
         .fetch_one(conn)
         .await
+}
+
+pub async fn album_exists(conn: &mut PgConnection, id: Uuid) -> Res<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM albums WHERE id = $1 AND hidden_at IS NULL)")
+        .bind(id)
+        .fetch_one(conn)
+        .await
+}
+
+pub async fn song_exists(conn: &mut PgConnection, id: Uuid) -> Res<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM songs WHERE id = $1)")
+        .bind(id)
+        .fetch_one(conn)
+        .await
+}
+
+// ---------- resolving typed names ----------
+
+/// One writer at a time turns typed artist and album names into records, so two songs saved together
+/// cannot create the same person or album twice. Held until the transaction ends.
+pub async fn lock_names(conn: &mut PgConnection) -> Res<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('catalogue-names', 0))")
+        .execute(conn)
+        .await
+        .map(|_| ())
+}
+
+/// The artists a typed name can mean: those with exactly that name, else those with a name, localized
+/// name or alias that reads the same (spacing, punctuation and diacritics aside).
+pub async fn artists_named(conn: &mut PgConnection, name: &str) -> Res<Vec<Uuid>> {
+    let exact: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM artists WHERE lower(name) = lower($1) AND hidden_at IS NULL ORDER BY created_at, id LIMIT 10",
+    )
+    .bind(name)
+    .fetch_all(&mut *conn)
+    .await?;
+    if !exact.is_empty() {
+        return Ok(exact);
+    }
+    sqlx::query_scalar(
+        "SELECT a.id FROM artists a
+         WHERE a.id IN (SELECT entity_id FROM search_keys
+                        WHERE entity_type = 'artist' AND compact = replace(lyrics_search_key($1), ' ', '') AND compact <> '')
+         ORDER BY a.created_at, a.id LIMIT 10",
+    )
+    .bind(name)
+    .fetch_all(conn)
+    .await
+}
+
+/// The albums a typed title can mean for a song of this language and year. Two films may share a name:
+/// an album whose release year differs, or whose songs are all in other languages, is another album.
+pub async fn albums_named(conn: &mut PgConnection, title: &str, language: Uuid, year: Option<i16>) -> Res<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT al.id FROM albums al
+         WHERE lower(al.title) = lower($1) AND al.hidden_at IS NULL
+           AND ($3::smallint IS NULL OR al.release_year IS NULL OR al.release_year = $3)
+           AND (NOT EXISTS (SELECT 1 FROM songs s WHERE s.album_id = al.id)
+                OR EXISTS (SELECT 1 FROM songs s WHERE s.album_id = al.id AND s.language_id = $2))
+         ORDER BY al.created_at, al.id LIMIT 10",
+    )
+    .bind(title)
+    .bind(language)
+    .bind(year)
+    .fetch_all(conn)
+    .await
+}
+
+/// Songs already carrying this English name, on this album when one is given.
+pub async fn songs_titled(conn: &mut PgConnection, title: &str, album: Option<Uuid>) -> Res<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT id FROM songs WHERE lower(title) = lower($1) AND ($2::uuid IS NULL OR album_id = $2) AND hidden_at IS NULL
+         ORDER BY created_at, id LIMIT 10",
+    )
+    .bind(title)
+    .bind(album)
+    .fetch_all(conn)
+    .await
 }
 
 // ---------- artists ----------
@@ -122,7 +150,6 @@ pub struct ArtistData {
     pub name: String,
     pub kind: String,
     pub disambiguation: Option<String>,
-    pub isni: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -131,7 +158,6 @@ pub struct ArtistRow {
     pub name: String,
     pub kind: String,
     pub disambiguation: Option<String>,
-    pub isni: Option<String>,
     pub version: i32,
     pub created_by: Uuid,
     pub created_at: DateTime<Utc>,
@@ -144,21 +170,19 @@ impl ArtistRow {
             name: self.name.clone(),
             kind: self.kind.clone(),
             disambiguation: self.disambiguation.clone(),
-            isni: self.isni.clone(),
         }
     }
 }
 
-const ARTIST: &str = "id, name, kind, disambiguation, isni, version, created_by, created_at, updated_at";
+const ARTIST: &str = "id, name, kind, disambiguation, version, created_by, created_at, updated_at";
 
 pub async fn insert_artist(conn: &mut PgConnection, d: &ArtistData, by: Uuid) -> Res<ArtistRow> {
     sqlx::query_as(&format!(
-        "INSERT INTO artists (name, kind, disambiguation, isni, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING {ARTIST}"
+        "INSERT INTO artists (name, kind, disambiguation, created_by) VALUES ($1, $2, $3, $4) RETURNING {ARTIST}"
     ))
     .bind(&d.name)
     .bind(&d.kind)
     .bind(&d.disambiguation)
-    .bind(&d.isni)
     .bind(by)
     .fetch_one(conn)
     .await
@@ -166,15 +190,13 @@ pub async fn insert_artist(conn: &mut PgConnection, d: &ArtistData, by: Uuid) ->
 
 pub async fn update_artist(conn: &mut PgConnection, id: Uuid, d: &ArtistData) -> Res<ArtistRow> {
     sqlx::query_as(&format!(
-        "UPDATE artists SET name = $2, kind = $3, disambiguation = $4, isni = $5,
-             version = version + 1, updated_at = now()
+        "UPDATE artists SET name = $2, kind = $3, disambiguation = $4, version = version + 1, updated_at = now()
          WHERE id = $1 RETURNING {ARTIST}"
     ))
     .bind(id)
     .bind(&d.name)
     .bind(&d.kind)
     .bind(&d.disambiguation)
-    .bind(&d.isni)
     .fetch_one(conn)
     .await
 }
@@ -188,10 +210,18 @@ pub async fn get_artist(conn: &mut PgConnection, id: Uuid, lock: bool) -> Res<Op
         .await
 }
 
+/// Who is reading a list. Songs awaiting their first published lyric are listed only for the person who
+/// added them and for moderators. Hidden records are listed for nobody.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Viewer {
+    pub user: Option<Uuid>,
+    pub moderator: bool,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ArtistFilter {
+    pub viewer: Viewer,
     pub kind: Option<String>,
-    pub isni: Option<String>,
     pub name_prefix: Option<String>,
 }
 
@@ -200,29 +230,47 @@ pub async fn list_artists(conn: &mut PgConnection, f: &ArtistFilter, after: Afte
     sqlx::query_as(&format!(
         "SELECT {ARTIST} FROM artists
          WHERE ($1::text IS NULL OR kind = $1)
-           AND ($2::text IS NULL OR isni = $2)
-           AND ($3::text IS NULL OR lower(name) LIKE $3)
-           AND ($4::timestamptz IS NULL OR (created_at, id) < ($4, $5))
-         ORDER BY created_at DESC, id DESC LIMIT $6"
+           AND ($2::text IS NULL OR lower(name) LIKE $2)
+           AND ($3::timestamptz IS NULL OR (created_at, id) < ($3, $4))
+           AND hidden_at IS NULL AND ($6 OR created_by = $7 OR entity_is_listed('artist', id))
+         ORDER BY created_at DESC, id DESC LIMIT $5"
     ))
     .bind(&f.kind)
-    .bind(&f.isni)
     .bind(like_prefix(f.name_prefix.as_deref()))
     .bind(ts)
     .bind(id)
     .bind(limit)
+    .bind(f.viewer.moderator)
+    .bind(f.viewer.user)
     .fetch_all(conn)
     .await
 }
 
-// ---------- compositions ----------
+/// Whether a hidden artist or album carries this name, so typing it does not bring it back as a new record.
+pub async fn hidden_named(conn: &mut PgConnection, kind: &'static str, name: &str) -> Res<bool> {
+    let (table, column) = match kind {
+        "artist" => ("artists", "name"),
+        _ => ("albums", "title"),
+    };
+    sqlx::query_scalar(&format!(
+        "SELECT EXISTS (SELECT 1 FROM {table} WHERE hidden_at IS NOT NULL
+             AND replace(lyrics_search_key({column}), ' ', '') = replace(lyrics_search_key($1), ' ', ''))"
+    ))
+    .bind(name)
+    .fetch_one(conn)
+    .await
+}
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CompositionData {
+// ---------- songs ----------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SongData {
     pub title: String,
-    pub iswc: Option<String>,
-    pub year: Option<i16>,
+    pub original_title: Option<String>,
     pub category: String,
+    pub language_id: Uuid,
+    pub album_id: Option<Uuid>,
+    pub year: Option<i16>,
     pub raga: Option<String>,
     pub religion: Option<String>,
     pub deity: Option<String>,
@@ -235,12 +283,17 @@ pub struct CompositionData {
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
-pub struct CompositionRow {
+pub struct SongRow {
     pub id: Uuid,
     pub title: String,
-    pub iswc: Option<String>,
-    pub year: Option<i16>,
+    pub original_title: Option<String>,
     pub category: String,
+    pub language_id: Uuid,
+    /// The song's language as a tag (`ml`, `kok`).
+    pub language: String,
+    pub album_id: Option<Uuid>,
+    pub album_title: Option<String>,
+    pub year: Option<i16>,
     pub raga: Option<String>,
     pub religion: Option<String>,
     pub deity: Option<String>,
@@ -255,13 +308,15 @@ pub struct CompositionRow {
     pub updated_at: DateTime<Utc>,
 }
 
-impl CompositionRow {
-    pub fn data(&self) -> CompositionData {
-        CompositionData {
+impl SongRow {
+    pub fn data(&self) -> SongData {
+        SongData {
             title: self.title.clone(),
-            iswc: self.iswc.clone(),
-            year: self.year,
+            original_title: self.original_title.clone(),
             category: self.category.clone(),
+            language_id: self.language_id,
+            album_id: self.album_id,
+            year: self.year,
             raga: self.raga.clone(),
             religion: self.religion.clone(),
             deity: self.deity.clone(),
@@ -275,14 +330,46 @@ impl CompositionRow {
 }
 
 /// A song's raga, deity and tags are catalogue entities; reads show their canonical names.
-const COMPOSITION: &str =
-    "compositions.id, compositions.title, compositions.iswc, compositions.year, compositions.category,
-    (SELECT r.name FROM ragas r WHERE r.id = compositions.raga_id) AS raga, compositions.religion,
-    (SELECT d.name FROM deities d WHERE d.id = compositions.deity_id) AS deity,
-    ARRAY(SELECT g.name FROM composition_tags ct JOIN tags g ON g.id = ct.tag_id
-          WHERE ct.composition_id = compositions.id ORDER BY ct.position, g.id) AS tags,
-    compositions.devotional_form, compositions.source_work, compositions.occasions, compositions.youtube_id,
-    compositions.version, compositions.created_by, compositions.created_at, compositions.updated_at";
+const SONG: &str = "songs.id, songs.title, songs.original_title, songs.category, songs.language_id,
+    (SELECT coalesce(l.iso639_1, l.iso639_3) FROM languages l WHERE l.id = songs.language_id) AS language,
+    songs.album_id, (SELECT al.title FROM albums al WHERE al.id = songs.album_id) AS album_title, songs.year,
+    (SELECT r.name FROM ragas r WHERE r.id = songs.raga_id) AS raga, songs.religion,
+    (SELECT d.name FROM deities d WHERE d.id = songs.deity_id) AS deity,
+    ARRAY(SELECT g.name FROM song_tags st JOIN tags g ON g.id = st.tag_id
+          WHERE st.song_id = songs.id ORDER BY st.position, g.id) AS tags,
+    songs.devotional_form, songs.source_work, songs.occasions, songs.youtube_id,
+    songs.version, songs.created_by, songs.created_at, songs.updated_at";
+
+/// Whether a song was taken down, and which song kept its lyrics if it was merged away.
+pub async fn song_state(conn: &mut PgConnection, id: Uuid) -> Res<Option<(bool, Option<Uuid>)>> {
+    sqlx::query_as("SELECT hidden_at IS NOT NULL, merged_into_id FROM songs WHERE id = $1")
+        .bind(id)
+        .fetch_optional(conn)
+        .await
+}
+
+/// Whether an artist or album was taken down. `kind` is a fixed internal name.
+pub async fn is_hidden(conn: &mut PgConnection, kind: &'static str, id: Uuid) -> Res<bool> {
+    let table = match kind {
+        "artist" => "artists",
+        "album" => "albums",
+        _ => "songs",
+    };
+    sqlx::query_scalar(&format!(
+        "SELECT EXISTS (SELECT 1 FROM {table} WHERE id = $1 AND hidden_at IS NOT NULL)"
+    ))
+    .bind(id)
+    .fetch_one(conn)
+    .await
+}
+
+pub async fn is_listed(conn: &mut PgConnection, kind: &'static str, id: Uuid) -> Res<bool> {
+    sqlx::query_scalar("SELECT entity_is_listed($1, $2)")
+        .bind(kind)
+        .bind(id)
+        .fetch_one(conn)
+        .await
+}
 
 /// Which entities a song's raga, deity and tags are.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -292,52 +379,46 @@ pub struct Terms {
     pub tag_ids: Vec<Uuid>,
 }
 
-pub async fn insert_composition(
-    conn: &mut PgConnection,
-    d: &CompositionData,
-    t: &Terms,
-    by: Uuid,
-) -> Res<CompositionRow> {
+pub async fn insert_song(conn: &mut PgConnection, d: &SongData, t: &Terms, by: Uuid) -> Res<SongRow> {
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO compositions (title, iswc, year, category, raga_id, religion, deity_id, created_by,
-                                   devotional_form, source_work, occasions, youtube_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id",
+        "INSERT INTO songs (title, original_title, category, language_id, album_id, year, raga_id, religion, deity_id,
+                            devotional_form, source_work, occasions, youtube_id, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id",
     )
     .bind(&d.title)
-    .bind(&d.iswc)
-    .bind(d.year)
+    .bind(&d.original_title)
     .bind(&d.category)
+    .bind(d.language_id)
+    .bind(d.album_id)
+    .bind(d.year)
     .bind(t.raga_id)
     .bind(&d.religion)
     .bind(t.deity_id)
-    .bind(by)
     .bind(&d.devotional_form)
     .bind(&d.source_work)
     .bind(&d.occasions)
     .bind(&d.youtube_id)
+    .bind(by)
     .fetch_one(&mut *conn)
     .await?;
     set_tags(conn, id, &t.tag_ids).await?;
-    Ok(get_composition(conn, id, false).await?.expect("just inserted"))
+    Ok(get_song(conn, id, false).await?.expect("just inserted"))
 }
 
-pub async fn update_composition(
-    conn: &mut PgConnection,
-    id: Uuid,
-    d: &CompositionData,
-    t: &Terms,
-) -> Res<CompositionRow> {
+pub async fn update_song(conn: &mut PgConnection, id: Uuid, d: &SongData, t: &Terms) -> Res<SongRow> {
     sqlx::query(
-        "UPDATE compositions SET title = $2, iswc = $3, year = $4, category = $5, raga_id = $6, religion = $7,
-                deity_id = $8, devotional_form = $9, source_work = $10, occasions = $11, youtube_id = $12,
-                version = version + 1, updated_at = now()
+        "UPDATE songs SET title = $2, original_title = $3, category = $4, language_id = $5, album_id = $6, year = $7,
+                raga_id = $8, religion = $9, deity_id = $10, devotional_form = $11, source_work = $12, occasions = $13,
+                youtube_id = $14, version = version + 1, updated_at = now()
          WHERE id = $1",
     )
     .bind(id)
     .bind(&d.title)
-    .bind(&d.iswc)
-    .bind(d.year)
+    .bind(&d.original_title)
     .bind(&d.category)
+    .bind(d.language_id)
+    .bind(d.album_id)
+    .bind(d.year)
     .bind(t.raga_id)
     .bind(&d.religion)
     .bind(t.deity_id)
@@ -348,20 +429,20 @@ pub async fn update_composition(
     .execute(&mut *conn)
     .await?;
     set_tags(conn, id, &t.tag_ids).await?;
-    Ok(get_composition(conn, id, false).await?.expect("just updated"))
+    Ok(get_song(conn, id, false).await?.expect("just updated"))
 }
 
 /// Replaces a song's tags, keeping the order given.
 async fn set_tags(conn: &mut PgConnection, id: Uuid, tags: &[Uuid]) -> Res<()> {
-    sqlx::query("DELETE FROM composition_tags WHERE composition_id = $1 AND NOT (tag_id = ANY($2))")
+    sqlx::query("DELETE FROM song_tags WHERE song_id = $1 AND NOT (tag_id = ANY($2))")
         .bind(id)
         .bind(tags)
         .execute(&mut *conn)
         .await?;
     for (i, tag) in tags.iter().enumerate() {
         sqlx::query(
-            "INSERT INTO composition_tags (composition_id, tag_id, position) VALUES ($1, $2, $3)
-             ON CONFLICT (composition_id, tag_id) DO UPDATE SET position = EXCLUDED.position",
+            "INSERT INTO song_tags (song_id, tag_id, position) VALUES ($1, $2, $3)
+             ON CONFLICT (song_id, tag_id) DO UPDATE SET position = EXCLUDED.position",
         )
         .bind(id)
         .bind(tag)
@@ -372,9 +453,9 @@ async fn set_tags(conn: &mut PgConnection, id: Uuid, tags: &[Uuid]) -> Res<()> {
     Ok(())
 }
 
-pub async fn get_composition(conn: &mut PgConnection, id: Uuid, lock: bool) -> Res<Option<CompositionRow>> {
-    let lock = if lock { " FOR UPDATE OF compositions" } else { "" };
-    sqlx::query_as(&format!("SELECT {COMPOSITION} FROM compositions WHERE id = $1{lock}"))
+pub async fn get_song(conn: &mut PgConnection, id: Uuid, lock: bool) -> Res<Option<SongRow>> {
+    let lock = if lock { " FOR UPDATE OF songs" } else { "" };
+    sqlx::query_as(&format!("SELECT {SONG} FROM songs WHERE id = $1{lock}"))
         .bind(id)
         .fetch_optional(conn)
         .await
@@ -431,9 +512,12 @@ pub async fn find_terms(conn: &mut PgConnection, kind: &'static str, text: &str)
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct CompositionFilter {
+pub struct SongFilter {
+    pub viewer: Viewer,
     pub artist_id: Option<Uuid>,
-    pub iswc: Option<String>,
+    pub album_id: Option<Uuid>,
+    /// A language code: `ml` or `mal`.
+    pub language: Option<String>,
     pub title_prefix: Option<String>,
     pub category: Option<String>,
     pub raga: Option<String>,
@@ -441,12 +525,7 @@ pub struct CompositionFilter {
     pub tag: Option<String>,
 }
 
-pub async fn list_compositions(
-    conn: &mut PgConnection,
-    f: &CompositionFilter,
-    after: After,
-    limit: i64,
-) -> Res<Vec<CompositionRow>> {
+pub async fn list_songs(conn: &mut PgConnection, f: &SongFilter, after: After, limit: i64) -> Res<Vec<SongRow>> {
     let (ts, id) = after.unzip();
     // Filter text means the entities it names, whatever the spelling or script.
     let raga = match &f.raga {
@@ -462,19 +541,22 @@ pub async fn list_compositions(
         None => None,
     };
     sqlx::query_as(&format!(
-        "SELECT {COMPOSITION} FROM compositions
-         WHERE ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM credits k WHERE k.composition_id = compositions.id AND k.artist_id = $1))
-           AND ($2::text IS NULL OR iswc = $2)
+        "SELECT {SONG} FROM songs
+         WHERE ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM song_credits k WHERE k.song_id = songs.id AND k.artist_id = $1))
+           AND ($2::uuid IS NULL OR album_id = $2)
            AND ($3::text IS NULL OR lower(title) LIKE $3)
            AND ($4::timestamptz IS NULL OR (created_at, id) < ($4, $5))
            AND ($7::text IS NULL OR category = $7)
            AND ($8::uuid[] IS NULL OR raga_id = ANY($8))
            AND ($9::uuid[] IS NULL OR deity_id = ANY($9))
-           AND ($10::uuid[] IS NULL OR EXISTS (SELECT 1 FROM composition_tags ct WHERE ct.composition_id = compositions.id AND ct.tag_id = ANY($10)))
+           AND ($10::uuid[] IS NULL OR EXISTS (SELECT 1 FROM song_tags st WHERE st.song_id = songs.id AND st.tag_id = ANY($10)))
+           AND ($11::text IS NULL OR language_id IN (SELECT l.id FROM languages l
+                WHERE lower(l.iso639_1) = lower($11) OR l.iso639_3 = lower($11)))
+           AND hidden_at IS NULL AND ($12 OR created_by = $13 OR entity_is_listed('song', id))
          ORDER BY created_at DESC, id DESC LIMIT $6"
     ))
     .bind(f.artist_id)
-    .bind(&f.iswc)
+    .bind(f.album_id)
     .bind(like_prefix(f.title_prefix.as_deref()))
     .bind(ts)
     .bind(id)
@@ -483,284 +565,14 @@ pub async fn list_compositions(
     .bind(raga)
     .bind(deity)
     .bind(tag)
+    .bind(&f.language)
+    .bind(f.viewer.moderator)
+    .bind(f.viewer.user)
     .fetch_all(conn)
     .await
-}
-
-// ---------- recordings ----------
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RecordingData {
-    pub composition_id: Uuid,
-    pub title: String,
-    pub isrc: Option<String>,
-    pub duration_ms: Option<i32>,
-    pub year: Option<i16>,
-}
-
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
-pub struct RecordingRow {
-    pub id: Uuid,
-    pub composition_id: Uuid,
-    pub title: String,
-    pub isrc: Option<String>,
-    pub duration_ms: Option<i32>,
-    pub year: Option<i16>,
-    pub version: i32,
-    pub created_by: Uuid,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-impl RecordingRow {
-    pub fn data(&self) -> RecordingData {
-        RecordingData {
-            composition_id: self.composition_id,
-            title: self.title.clone(),
-            isrc: self.isrc.clone(),
-            duration_ms: self.duration_ms,
-            year: self.year,
-        }
-    }
-}
-
-const RECORDING: &str =
-    "id, composition_id, title, isrc, duration_ms, year, version, created_by, created_at, updated_at";
-
-pub async fn insert_recording(conn: &mut PgConnection, d: &RecordingData, by: Uuid) -> Res<RecordingRow> {
-    sqlx::query_as(&format!(
-        "INSERT INTO recordings (composition_id, title, isrc, duration_ms, year, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING {RECORDING}"
-    ))
-    .bind(d.composition_id)
-    .bind(&d.title)
-    .bind(&d.isrc)
-    .bind(d.duration_ms)
-    .bind(d.year)
-    .bind(by)
-    .fetch_one(conn)
-    .await
-}
-
-pub async fn update_recording(conn: &mut PgConnection, id: Uuid, d: &RecordingData) -> Res<RecordingRow> {
-    sqlx::query_as(&format!(
-        "UPDATE recordings SET composition_id = $2, title = $3, isrc = $4, duration_ms = $5, year = $6,
-             version = version + 1, updated_at = now()
-         WHERE id = $1 RETURNING {RECORDING}"
-    ))
-    .bind(id)
-    .bind(d.composition_id)
-    .bind(&d.title)
-    .bind(&d.isrc)
-    .bind(d.duration_ms)
-    .bind(d.year)
-    .fetch_one(conn)
-    .await
-}
-
-pub async fn get_recording(conn: &mut PgConnection, id: Uuid, lock: bool) -> Res<Option<RecordingRow>> {
-    let lock = if lock { " FOR UPDATE" } else { "" };
-    sqlx::query_as(&format!("SELECT {RECORDING} FROM recordings WHERE id = $1{lock}"))
-        .bind(id)
-        .fetch_optional(conn)
-        .await
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct RecordingFilter {
-    pub composition_id: Option<Uuid>,
-    pub artist_id: Option<Uuid>,
-    pub album_id: Option<Uuid>,
-    pub isrc: Option<String>,
-    pub title_prefix: Option<String>,
-}
-
-pub async fn list_recordings(
-    conn: &mut PgConnection,
-    f: &RecordingFilter,
-    after: After,
-    limit: i64,
-) -> Res<Vec<RecordingRow>> {
-    let (ts, id) = after.unzip();
-    sqlx::query_as(&format!(
-        "SELECT {RECORDING} FROM recordings r
-         WHERE ($1::uuid IS NULL OR composition_id = $1)
-           AND ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM credits k WHERE k.recording_id = r.id AND k.artist_id = $2))
-           AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM album_tracks t WHERE t.recording_id = r.id AND t.album_id = $3))
-           AND ($4::text IS NULL OR isrc = $4)
-           AND ($5::text IS NULL OR lower(title) LIKE $5)
-           AND ($6::timestamptz IS NULL OR (created_at, id) < ($6, $7))
-         ORDER BY created_at DESC, id DESC LIMIT $8"
-    ))
-    .bind(f.composition_id)
-    .bind(f.artist_id)
-    .bind(f.album_id)
-    .bind(&f.isrc)
-    .bind(like_prefix(f.title_prefix.as_deref()))
-    .bind(ts)
-    .bind(id)
-    .bind(limit)
-    .fetch_all(conn)
-    .await
-}
-
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
-pub struct RecordingSummaryRow {
-    pub id: Uuid,
-    pub title: String,
-    pub composition_id: Uuid,
-    pub isrc: Option<String>,
-    pub duration_ms: Option<i32>,
-}
-
-/// Recordings of a composition (newest first), capped, plus the total count.
-pub async fn composition_recordings(
-    conn: &mut PgConnection,
-    composition_id: Uuid,
-    cap: i64,
-) -> Res<(Vec<RecordingSummaryRow>, i64)> {
-    let rows = sqlx::query_as(
-        "SELECT id, title, composition_id, isrc, duration_ms FROM recordings
-         WHERE composition_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2",
-    )
-    .bind(composition_id)
-    .bind(cap)
-    .fetch_all(&mut *conn)
-    .await?;
-    let total = sqlx::query_scalar("SELECT count(*) FROM recordings WHERE composition_id = $1")
-        .bind(composition_id)
-        .fetch_one(conn)
-        .await?;
-    Ok((rows, total))
-}
-
-/// Compositions of the given recordings, read under a key-share lock so they cannot be
-/// re-pointed to another composition until this transaction ends.
-pub async fn recording_compositions(conn: &mut PgConnection, ids: &[Uuid]) -> Res<Vec<(Uuid, Uuid)>> {
-    sqlx::query_as("SELECT id, composition_id FROM recordings WHERE id = ANY($1) ORDER BY id FOR KEY SHARE")
-        .bind(ids)
-        .fetch_all(conn)
-        .await
-}
-
-// ---------- recording relationships ----------
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct RelationshipData {
-    pub kind: String,
-    pub related_recording_id: Uuid,
-    /// Set iff the kind requires both recordings to share a composition.
-    pub composition_id: Option<Uuid>,
-}
-
-#[derive(Debug, Clone, sqlx::FromRow)]
-pub struct RelationshipRow {
-    pub kind: String,
-    /// The recording on the other side of the relationship.
-    pub other_id: Uuid,
-    pub other_title: String,
-    pub other_composition_id: Uuid,
-}
-
-pub async fn outgoing_relationships(conn: &mut PgConnection, recording_id: Uuid) -> Res<Vec<RelationshipRow>> {
-    sqlx::query_as(
-        "SELECT rel.kind, r.id AS other_id, r.title AS other_title, r.composition_id AS other_composition_id
-         FROM recording_relationships rel JOIN recordings r ON r.id = rel.related_recording_id
-         WHERE rel.recording_id = $1 ORDER BY rel.created_at, rel.id",
-    )
-    .bind(recording_id)
-    .fetch_all(conn)
-    .await
-}
-
-pub async fn incoming_relationships(conn: &mut PgConnection, recording_id: Uuid) -> Res<Vec<RelationshipRow>> {
-    sqlx::query_as(
-        "SELECT rel.kind, r.id AS other_id, r.title AS other_title, r.composition_id AS other_composition_id
-         FROM recording_relationships rel JOIN recordings r ON r.id = rel.recording_id
-         WHERE rel.related_recording_id = $1 ORDER BY rel.created_at, rel.id",
-    )
-    .bind(recording_id)
-    .fetch_all(conn)
-    .await
-}
-
-/// Number of relationships (either direction) that pin this recording to its composition.
-pub async fn composition_bound_relationships(conn: &mut PgConnection, recording_id: Uuid) -> Res<i64> {
-    sqlx::query_scalar(
-        "SELECT count(*) FROM recording_relationships
-         WHERE composition_id IS NOT NULL AND (recording_id = $1 OR related_recording_id = $1)",
-    )
-    .bind(recording_id)
-    .fetch_one(conn)
-    .await
-}
-
-pub async fn current_relationships(conn: &mut PgConnection, recording_id: Uuid) -> Res<Vec<RelationshipData>> {
-    let rows: Vec<(String, Uuid, Option<Uuid>)> = sqlx::query_as(
-        "SELECT kind, related_recording_id, composition_id FROM recording_relationships
-         WHERE recording_id = $1 ORDER BY created_at, id",
-    )
-    .bind(recording_id)
-    .fetch_all(conn)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|(kind, related_recording_id, composition_id)| RelationshipData {
-            kind,
-            related_recording_id,
-            composition_id,
-        })
-        .collect())
-}
-
-pub async fn delete_relationships(conn: &mut PgConnection, recording_id: Uuid) -> Res<()> {
-    sqlx::query("DELETE FROM recording_relationships WHERE recording_id = $1")
-        .bind(recording_id)
-        .execute(conn)
-        .await
-        .map(|_| ())
-}
-
-pub async fn insert_relationships(
-    conn: &mut PgConnection,
-    recording_id: Uuid,
-    rels: &[RelationshipData],
-    by: Uuid,
-) -> Res<()> {
-    for r in rels {
-        sqlx::query(
-            "INSERT INTO recording_relationships (kind, recording_id, related_recording_id, composition_id, created_by)
-             VALUES ($1, $2, $3, $4, $5)",
-        )
-        .bind(&r.kind)
-        .bind(recording_id)
-        .bind(r.related_recording_id)
-        .bind(r.composition_id)
-        .bind(by)
-        .execute(&mut *conn)
-        .await?;
-    }
-    Ok(())
 }
 
 // ---------- credits ----------
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CreditOwner {
-    Composition(Uuid),
-    Recording(Uuid),
-    Album(Uuid),
-}
-
-impl CreditOwner {
-    fn column(self) -> (&'static str, Uuid) {
-        match self {
-            Self::Composition(id) => ("composition_id", id),
-            Self::Recording(id) => ("recording_id", id),
-            Self::Album(id) => ("album_id", id),
-        }
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CreditData {
@@ -778,44 +590,39 @@ pub struct CreditRow {
     pub role_label: String,
 }
 
-pub async fn list_credits(conn: &mut PgConnection, owner: CreditOwner) -> Res<Vec<CreditRow>> {
-    let (col, id) = owner.column();
-    sqlx::query_as(&format!(
+pub async fn list_credits(conn: &mut PgConnection, song_id: Uuid) -> Res<Vec<CreditRow>> {
+    sqlx::query_as(
         "SELECT k.artist_id, a.name AS artist_name, k.role, r.id AS role_id, r.category AS role_category,
                 r.label_en AS role_label
-         FROM credits k JOIN artists a ON a.id = k.artist_id JOIN credit_roles r ON r.code = k.role
-         WHERE k.{col} = $1 ORDER BY k.position"
-    ))
-    .bind(id)
+         FROM song_credits k JOIN artists a ON a.id = k.artist_id JOIN credit_roles r ON r.code = k.role
+         WHERE k.song_id = $1 ORDER BY k.position, k.id",
+    )
+    .bind(song_id)
     .fetch_all(conn)
     .await
 }
 
 /// Replaces the whole credit list (order preserved).
-pub async fn replace_credits(conn: &mut PgConnection, owner: CreditOwner, credits: &[CreditData]) -> Res<()> {
-    let (col, id) = owner.column();
-    sqlx::query(&format!("DELETE FROM credits WHERE {col} = $1"))
-        .bind(id)
+pub async fn replace_credits(conn: &mut PgConnection, song_id: Uuid, credits: &[CreditData]) -> Res<()> {
+    sqlx::query("DELETE FROM song_credits WHERE song_id = $1")
+        .bind(song_id)
         .execute(&mut *conn)
         .await?;
     for (i, c) in credits.iter().enumerate() {
-        sqlx::query(&format!(
-            "INSERT INTO credits (artist_id, role, {col}, position) VALUES ($1, $2, $3, $4)"
-        ))
-        .bind(c.artist_id)
-        .bind(&c.role)
-        .bind(id)
-        .bind(i as i32)
-        .execute(&mut *conn)
-        .await?;
+        sqlx::query("INSERT INTO song_credits (song_id, artist_id, role, position) VALUES ($1, $2, $3, $4)")
+            .bind(song_id)
+            .bind(c.artist_id)
+            .bind(&c.role)
+            .bind(i as i32)
+            .execute(&mut *conn)
+            .await?;
     }
     Ok(())
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ArtistCreditRow {
-    pub target_type: String,
-    pub target_id: Uuid,
+    pub song_id: Uuid,
     pub title: String,
     pub role: String,
     pub role_id: Uuid,
@@ -823,24 +630,26 @@ pub struct ArtistCreditRow {
     pub role_label: String,
 }
 
-/// What an artist is credited on, newest first, capped.
-pub async fn artist_credits(conn: &mut PgConnection, artist_id: Uuid, cap: i64) -> Res<Vec<ArtistCreditRow>> {
+/// The songs an artist is credited on, newest first, capped.
+pub async fn artist_credits(
+    conn: &mut PgConnection,
+    artist_id: Uuid,
+    v: Viewer,
+    cap: i64,
+) -> Res<Vec<ArtistCreditRow>> {
     sqlx::query_as(
-        "SELECT CASE WHEN k.composition_id IS NOT NULL THEN 'composition'
-                     WHEN k.recording_id IS NOT NULL THEN 'recording' ELSE 'album' END AS target_type,
-                coalesce(k.composition_id, k.recording_id, k.album_id) AS target_id,
-                coalesce(c.title, r.title, al.title) AS title,
-                k.role, cr.id AS role_id, cr.category AS role_category, cr.label_en AS role_label
-         FROM credits k
+        "SELECT s.id AS song_id, s.title, k.role, cr.id AS role_id, cr.category AS role_category, cr.label_en AS role_label
+         FROM song_credits k
          JOIN credit_roles cr ON cr.code = k.role
-         LEFT JOIN compositions c ON c.id = k.composition_id
-         LEFT JOIN recordings r ON r.id = k.recording_id
-         LEFT JOIN albums al ON al.id = k.album_id
-         WHERE k.artist_id = $1
+         JOIN songs s ON s.id = k.song_id
+         WHERE k.artist_id = $1 AND s.hidden_at IS NULL
+           AND ($3 OR s.created_by = $4 OR entity_is_listed('song', s.id))
          ORDER BY k.created_at DESC, k.id DESC LIMIT $2",
     )
     .bind(artist_id)
     .bind(cap)
+    .bind(v.moderator)
+    .bind(v.user)
     .fetch_all(conn)
     .await
 }
@@ -852,7 +661,6 @@ pub struct AlbumData {
     pub title: String,
     pub kind: String,
     pub release_year: Option<i16>,
-    pub barcode: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -861,7 +669,6 @@ pub struct AlbumRow {
     pub title: String,
     pub kind: String,
     pub release_year: Option<i16>,
-    pub barcode: Option<String>,
     pub version: i32,
     pub created_by: Uuid,
     pub created_at: DateTime<Utc>,
@@ -874,21 +681,19 @@ impl AlbumRow {
             title: self.title.clone(),
             kind: self.kind.clone(),
             release_year: self.release_year,
-            barcode: self.barcode.clone(),
         }
     }
 }
 
-const ALBUM: &str = "id, title, kind, release_year, barcode, version, created_by, created_at, updated_at";
+const ALBUM: &str = "id, title, kind, release_year, version, created_by, created_at, updated_at";
 
 pub async fn insert_album(conn: &mut PgConnection, d: &AlbumData, by: Uuid) -> Res<AlbumRow> {
     sqlx::query_as(&format!(
-        "INSERT INTO albums (title, kind, release_year, barcode, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING {ALBUM}"
+        "INSERT INTO albums (title, kind, release_year, created_by) VALUES ($1, $2, $3, $4) RETURNING {ALBUM}"
     ))
     .bind(&d.title)
     .bind(&d.kind)
     .bind(d.release_year)
-    .bind(&d.barcode)
     .bind(by)
     .fetch_one(conn)
     .await
@@ -896,15 +701,13 @@ pub async fn insert_album(conn: &mut PgConnection, d: &AlbumData, by: Uuid) -> R
 
 pub async fn update_album(conn: &mut PgConnection, id: Uuid, d: &AlbumData) -> Res<AlbumRow> {
     sqlx::query_as(&format!(
-        "UPDATE albums SET title = $2, kind = $3, release_year = $4, barcode = $5,
-             version = version + 1, updated_at = now()
+        "UPDATE albums SET title = $2, kind = $3, release_year = $4, version = version + 1, updated_at = now()
          WHERE id = $1 RETURNING {ALBUM}"
     ))
     .bind(id)
     .bind(&d.title)
     .bind(&d.kind)
     .bind(d.release_year)
-    .bind(&d.barcode)
     .fetch_one(conn)
     .await
 }
@@ -919,9 +722,10 @@ pub async fn get_album(conn: &mut PgConnection, id: Uuid, lock: bool) -> Res<Opt
 
 #[derive(Debug, Clone, Default)]
 pub struct AlbumFilter {
+    pub viewer: Viewer,
+    /// Albums with a song this artist is credited on.
     pub artist_id: Option<Uuid>,
     pub kind: Option<String>,
-    pub barcode: Option<String>,
     pub title_prefix: Option<String>,
 }
 
@@ -929,82 +733,43 @@ pub async fn list_albums(conn: &mut PgConnection, f: &AlbumFilter, after: After,
     let (ts, id) = after.unzip();
     sqlx::query_as(&format!(
         "SELECT {ALBUM} FROM albums al
-         WHERE ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM credits k WHERE k.album_id = al.id AND k.artist_id = $1))
+         WHERE ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM songs s JOIN song_credits k ON k.song_id = s.id
+                                            WHERE s.album_id = al.id AND k.artist_id = $1))
            AND ($2::text IS NULL OR kind = $2)
-           AND ($3::text IS NULL OR barcode = $3)
-           AND ($4::text IS NULL OR lower(title) LIKE $4)
-           AND ($5::timestamptz IS NULL OR (created_at, id) < ($5, $6))
-         ORDER BY created_at DESC, id DESC LIMIT $7"
+           AND ($3::text IS NULL OR lower(title) LIKE $3)
+           AND ($4::timestamptz IS NULL OR (created_at, id) < ($4, $5))
+           AND hidden_at IS NULL AND ($7 OR created_by = $8 OR entity_is_listed('album', id))
+         ORDER BY created_at DESC, id DESC LIMIT $6"
     ))
     .bind(f.artist_id)
     .bind(&f.kind)
-    .bind(&f.barcode)
     .bind(like_prefix(f.title_prefix.as_deref()))
     .bind(ts)
     .bind(id)
     .bind(limit)
+    .bind(f.viewer.moderator)
+    .bind(f.viewer.user)
     .fetch_all(conn)
     .await
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
-pub struct TrackRow {
-    pub position: i32,
-    pub recording_id: Uuid,
+pub struct AlbumSongRow {
+    pub id: Uuid,
     pub title: String,
-    pub composition_id: Uuid,
-    pub duration_ms: Option<i32>,
 }
 
-pub async fn list_tracks(conn: &mut PgConnection, album_id: Uuid) -> Res<Vec<TrackRow>> {
+/// The songs on an album, in the order they were added, capped.
+pub async fn album_songs(conn: &mut PgConnection, album_id: Uuid, v: Viewer, cap: i64) -> Res<Vec<AlbumSongRow>> {
     sqlx::query_as(
-        "SELECT t.position, r.id AS recording_id, r.title, r.composition_id, r.duration_ms
-         FROM album_tracks t JOIN recordings r ON r.id = t.recording_id
-         WHERE t.album_id = $1 ORDER BY t.position",
+        "SELECT id, title FROM songs WHERE album_id = $1 AND hidden_at IS NULL
+           AND ($3 OR created_by = $4 OR entity_is_listed('song', id))
+         ORDER BY created_at, id LIMIT $2",
     )
     .bind(album_id)
-    .fetch_all(conn)
-    .await
-}
-
-pub async fn track_ids(conn: &mut PgConnection, album_id: Uuid) -> Res<Vec<Uuid>> {
-    sqlx::query_scalar("SELECT recording_id FROM album_tracks WHERE album_id = $1 ORDER BY position")
-        .bind(album_id)
-        .fetch_all(conn)
-        .await
-}
-
-/// Replaces the track list; positions are 1-based in the given order.
-pub async fn replace_tracks(conn: &mut PgConnection, album_id: Uuid, recordings: &[Uuid]) -> Res<()> {
-    sqlx::query("DELETE FROM album_tracks WHERE album_id = $1")
-        .bind(album_id)
-        .execute(&mut *conn)
-        .await?;
-    sqlx::query(
-        "INSERT INTO album_tracks (album_id, position, recording_id)
-         SELECT $1, ord::int, rid FROM unnest($2::uuid[]) WITH ORDINALITY AS u(rid, ord)",
-    )
-    .bind(album_id)
-    .bind(recordings)
-    .execute(conn)
-    .await
-    .map(|_| ())
-}
-
-#[derive(Debug, Clone, sqlx::FromRow)]
-pub struct AppearanceRow {
-    pub album_id: Uuid,
-    pub title: String,
-    pub position: i32,
-}
-
-pub async fn recording_albums(conn: &mut PgConnection, recording_id: Uuid) -> Res<Vec<AppearanceRow>> {
-    sqlx::query_as(
-        "SELECT al.id AS album_id, al.title, t.position
-         FROM album_tracks t JOIN albums al ON al.id = t.album_id
-         WHERE t.recording_id = $1 ORDER BY al.created_at, al.id LIMIT 100",
-    )
-    .bind(recording_id)
+    .bind(cap)
+    .bind(v.moderator)
+    .bind(v.user)
     .fetch_all(conn)
     .await
 }

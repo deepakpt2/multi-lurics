@@ -22,7 +22,7 @@ groups:
         annotations: { summary: "More than 2% of requests fail with 5xx", runbook: "docs/operations.md#elevated-5xx" }
       - alert: SlowPublicReads
         expr: |
-          histogram_quantile(0.95, sum by (le) (rate(lyrics_http_request_duration_seconds_bucket{method="GET",route=~"/api/v1/(contributions|recordings|search).*"}[5m]))) > 0.3
+          histogram_quantile(0.95, sum by (le) (rate(lyrics_http_request_duration_seconds_bucket{method="GET",route=~"/api/v1/(contributions|songs|search).*"}[5m]))) > 0.3
         for: 10m
         labels: { severity: ticket }
         annotations: { summary: "Public read p95 above 300 ms (SLO: 150 ms)", runbook: "docs/operations.md#slow-reads" }

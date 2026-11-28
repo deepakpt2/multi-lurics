@@ -22,8 +22,7 @@ export default function robots(): MetadataRoute.Robots {
         "/*/contributions",
         "/*/names",
         "/*/search",
-        "/*/compositions",
-        "/*/recordings",
+        "/*/songs",
         "/*/artists",
         "/*/albums",
         // Query-string variants are never separate pages.

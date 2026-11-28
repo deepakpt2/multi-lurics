@@ -26,7 +26,7 @@ describe("home sections", () => {
     for (const name of ["Editors' picks", "Most popular songs", "New songs", "Popular albums", "New albums", "Most viewed artists"])
       expect(await screen.findByRole("heading", { name })).toBeInTheDocument();
     expect(screen.getAllByText("Nothing to see here yet.")).toHaveLength(6); // the editors' picks section explains itself instead of offering to add
-    expect(screen.getAllByRole("link", { name: "Add a song now" })[0]).toHaveAttribute("href", "/compositions/new");
+    expect(screen.getAllByRole("link", { name: "Add a song now" })[0]).toHaveAttribute("href", "/contribute");
     expect(screen.getAllByRole("link", { name: "Add an album now" })).toHaveLength(2);
   });
 

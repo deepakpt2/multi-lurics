@@ -19,8 +19,7 @@ macro_rules! closed_enum {
 closed_enum!(
     /// Songwriters and translators are artists credited in those roles: one person, one id.
     EntityType {
-        Composition => "composition", Recording => "recording", Artist => "artist", Album => "album",
-        Label => "label", Publisher => "publisher", Genre => "genre", CreditRole => "credit_role",
+        Song => "song", Artist => "artist", Album => "album", CreditRole => "credit_role",
         Raga => "raga", Deity => "deity", Tag => "tag",
     }
 );
@@ -29,13 +28,9 @@ impl EntityType {
     /// Fixed table names (never user input), used to read `default_language_id`.
     pub fn table(self) -> &'static str {
         match self {
-            Self::Composition => "compositions",
-            Self::Recording => "recordings",
+            Self::Song => "songs",
             Self::Artist => "artists",
             Self::Album => "albums",
-            Self::Label => "labels",
-            Self::Publisher => "publishers",
-            Self::Genre => "genres",
             Self::CreditRole => "credit_roles",
             Self::Raga => "ragas",
             Self::Deity => "deities",
@@ -313,6 +308,6 @@ mod tests {
         assert!(name("a\u{0007}").is_err());
         assert!(source(None, true).is_err() && source(Some(" "), false).unwrap().is_none());
         assert!(check_provenance(EntityType::Artist, Provenance::Machine).is_err());
-        assert!(check_provenance(EntityType::Genre, Provenance::Machine).is_ok());
+        assert!(check_provenance(EntityType::Tag, Provenance::Machine).is_ok());
     }
 }

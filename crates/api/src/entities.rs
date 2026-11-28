@@ -21,7 +21,7 @@ use uuid::Uuid;
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct SuggestQuery {
-    /// `artist`, `album`, `label`, `publisher`, `genre`, `language` or `script`. Songwriters and
+    /// `artist`, `album`, `raga`, `deity`, `tag`, `language` or `script`. Songwriters and
     /// translators are artists.
     #[serde(rename = "type", default)]
     pub kind: String,
@@ -50,7 +50,7 @@ pub struct LocalizedName {
 
 #[derive(Serialize, ToSchema)]
 pub struct RelatedWork {
-    /// `composition`, `recording`, `album` or `artist`.
+    /// `song`, `album` or `artist`.
     pub kind: String,
     pub id: Uuid,
     pub title: String,
@@ -134,7 +134,7 @@ pub async fn suggest(State(app): State<App>, ApiQuery(q): ApiQuery<SuggestQuery>
 
 #[derive(Deserialize, ToSchema)]
 pub struct ProposalCreate {
-    /// `artist`, `album`, `label`, `publisher` or `genre`.
+    /// `artist`, `album`, `raga`, `deity` or `tag`.
     #[serde(default)]
     pub entity_type: String,
     #[serde(default)]
@@ -341,7 +341,7 @@ proposal_decision!(
 
 #[derive(Deserialize, ToSchema)]
 pub struct MergeCreate {
-    /// `artist`, `album`, `label`, `publisher` or `genre`. Languages and scripts are never merged.
+    /// `artist`, `album`, `raga`, `deity` or `tag`. Languages and scripts are never merged.
     #[serde(default)]
     pub entity_type: String,
     /// The duplicate; it disappears and its id redirects to `into_id`.
@@ -358,7 +358,8 @@ pub struct MergeCreate {
 pub struct MergeMoved {
     pub credits: u64,
     pub duplicate_credits_dropped: u64,
-    pub tracks: u64,
+    /// Songs moved to the surviving album.
+    pub songs: u64,
     pub localizations: u64,
     pub localizations_retired: u64,
     pub aliases: u64,
@@ -381,7 +382,7 @@ pub struct MergeOutcome {
     (status = 403, body = Problem, content_type = "application/problem+json"),
     (status = 404, body = Problem, content_type = "application/problem+json"),
     (status = 409, body = Problem, content_type = "application/problem+json",
-        description = "`version_conflict`, `already_merged`, or an ambiguity that is never merged: `identifier_mismatch`, `kind_mismatch`, `track_conflict`"),
+        description = "`version_conflict`, `already_merged`, or an ambiguity that is never merged: `kind_mismatch`"),
     (status = 422, body = Problem, content_type = "application/problem+json")))]
 pub async fn merge_entities(
     State(app): State<App>,
@@ -411,7 +412,7 @@ pub async fn merge_entities(
         moved: MergeMoved {
             credits: m.credits,
             duplicate_credits_dropped: m.duplicate_credits_dropped,
-            tracks: m.tracks,
+            songs: m.songs,
             localizations: m.localizations,
             localizations_retired: m.localizations_retired,
             aliases: m.aliases,

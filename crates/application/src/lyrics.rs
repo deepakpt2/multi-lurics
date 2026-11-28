@@ -220,8 +220,8 @@ async fn publish_head(
     revision: Uuid,
     note: Option<&str>,
 ) -> Result<bool, AppError> {
-    repo::lock_slot(conn, c.recording_id, &c.kind, c.language_id, c.script_id).await?;
-    let primary = repo::slot_primary(conn, c.recording_id, &c.kind, c.language_id, c.script_id)
+    repo::lock_slot(conn, c.song_id, &c.kind, c.language_id, c.script_id).await?;
+    let primary = repo::slot_primary(conn, c.song_id, &c.kind, c.language_id, c.script_id)
         .await?
         .is_none();
     repo::publish(conn, c.id, revision, p.user_id, primary, note).await?;
@@ -244,7 +244,7 @@ async fn publish_head(
         "lyrics.published",
         "contribution",
         c.id,
-        json!({ "contribution_id": c.id, "revision_id": revision, "recording_id": c.recording_id, "primary": c.is_primary || primary }),
+        json!({ "contribution_id": c.id, "revision_id": revision, "song_id": c.song_id, "primary": c.is_primary || primary }),
     )
     .await?;
     Ok(primary)
@@ -313,9 +313,9 @@ pub async fn get_contribution(app: &App, viewer: Option<&Principal>, id: Uuid) -
     view(&mut conn, row, viewer).await
 }
 
-pub async fn list_for_recording(
+pub async fn list_for_song(
     app: &App,
-    recording_id: Uuid,
+    song_id: Uuid,
     kind: Option<&str>,
     language: Option<&str>,
     cursor: Option<&str>,
@@ -331,8 +331,8 @@ pub async fn list_for_recording(
         })
         .transpose()?;
     let mut conn = app.pool.acquire().await?;
-    if !repo::recording_exists(&mut conn, recording_id).await? {
-        return Err(AppError::NotFound { entity: "recording" });
+    if !repo::song_exists(&mut conn, song_id).await? {
+        return Err(AppError::NotFound { entity: "song" });
     }
     let language = match language {
         Some(code) => Some(
@@ -343,7 +343,7 @@ pub async fn list_for_recording(
         ),
         None => None,
     };
-    let mut rows = repo::list_published(&mut conn, recording_id, kind, language, after, limit + 1).await?;
+    let mut rows = repo::list_published(&mut conn, song_id, kind, language, after, limit + 1).await?;
     hide_private_sources(&mut conn, &mut rows).await?;
     Ok(page(rows, limit, |r| Cursor {
         ts: r.created_at,
@@ -483,17 +483,84 @@ async fn resolve_slot(
     })
 }
 
-/// Creates a contribution with its first revision. Translations and transliterations never
-/// need an original to exist first; `source_contribution_id` is only a pointer.
+/// Creates a contribution with its first revision inside the caller's transaction. Translations and
+/// transliterations never need an original to exist first; `source_contribution_id` is only a pointer.
+/// The caller has checked that the song exists.
+pub(crate) async fn create_in_tx(
+    conn: &mut PgConnection,
+    p: &Principal,
+    meta: &RequestMeta,
+    song_id: Uuid,
+    i: &ContributionInput,
+) -> Result<Uuid, AppError> {
+    if infrastructure::catalogue::is_hidden(conn, "song", song_id).await? {
+        return Err(removed("song_hidden"));
+    }
+    let mut v = Violations::default();
+    let slot = resolve_slot(conn, &mut v, i).await?;
+    let body = v.check(dl::body(&i.body));
+    let note = v
+        .check(dl::note("note", i.note.as_deref(), dl::MAX_NOTE_CHARS))
+        .flatten();
+    if let (Some(source), Some((kind, ..))) = (i.source_contribution_id, slot) {
+        let src = repo::get_contribution(conn, source, false)
+            .await?
+            .filter(|s| s.song_id == song_id && (s.published_revision_id.is_some() || privileged(Some(p), s)));
+        if src.is_none() {
+            v.push("source_contribution_id", "invalid_source");
+        } else if kind == ContributionType::Original {
+            v.push("source_contribution_id", "not_allowed_for_original");
+        }
+    }
+    v.finish()?;
+    let ((kind, language_id, script_id), body) = (slot.expect("valid"), body.expect("valid"));
+
+    let auto = auto_publishes(conn, p).await?;
+    if auto {
+        // Before inserting: whoever creates into a slot queues behind the current decider.
+        repo::lock_slot(conn, song_id, kind.as_str(), language_id, script_id).await?;
+    }
+    let id = repo::insert_contribution(
+        conn,
+        &NewContribution {
+            song_id,
+            kind: kind.as_str().to_owned(),
+            language_id,
+            script_id,
+            source_contribution_id: i.source_contribution_id,
+            created_by: p.user_id,
+        },
+    )
+    .await?;
+    let rev = repo::insert_revision(conn, id, None, &body, note.as_deref(), None, p.user_id).await?;
+    repo::set_head(conn, id, rev, Status::Pending.as_str(), None).await?;
+    let row = repo::get_contribution(conn, id, false).await?.ok_or_else(not_found)?;
+    record(
+        conn,
+        p,
+        meta,
+        "contribution.created",
+        "contribution",
+        id,
+        None,
+        Some(json!({ "song_id": song_id, "type": kind.as_str(), "language": row.language, "script": row.script, "revision_id": rev })),
+    )
+    .await?;
+    if auto {
+        publish_head(conn, p, meta, &row, rev, None).await?;
+    }
+    Ok(id)
+}
+
 pub async fn create_contribution(
     app: &App,
     p: &Principal,
     meta: &RequestMeta,
-    recording_id: Uuid,
+    song_id: Uuid,
     idempotency_key: Option<&str>,
     i: ContributionInput,
 ) -> Result<Outcome<ContributionView>, AppError> {
-    let parts = json!({ "op": "create", "recording": recording_id, "in": [&i.kind, &i.language, &i.script, &i.body, &i.note, i.source_contribution_id] });
+    let parts = json!({ "op": "create", "song": song_id, "in": [&i.kind, &i.language, &i.script, &i.body, &i.note, i.source_contribution_id] });
     let id = settle(
         async {
             let mut tx = AppTx::begin(&app.pool).await?;
@@ -501,60 +568,10 @@ pub async fn create_contribution(
             if let Some(id) = idem.replay {
                 return Ok((id, true));
             }
-            if !repo::recording_exists(&mut tx, recording_id).await? {
-                return Err(AppError::NotFound { entity: "recording" });
+            if !repo::song_exists(&mut tx, song_id).await? {
+                return Err(AppError::NotFound { entity: "song" });
             }
-            let mut v = Violations::default();
-            let slot = resolve_slot(&mut tx, &mut v, &i).await?;
-            let body = v.check(dl::body(&i.body));
-            let note = v.check(dl::note("note", i.note.as_deref(), dl::MAX_NOTE_CHARS)).flatten();
-            if let (Some(source), Some((kind, ..))) = (i.source_contribution_id, slot) {
-                let src = repo::get_contribution(&mut tx, source, false)
-                    .await?
-                    .filter(|s| s.recording_id == recording_id && (s.published_revision_id.is_some() || privileged(Some(p), s)));
-                if src.is_none() {
-                    v.push("source_contribution_id", "invalid_source");
-                } else if kind == ContributionType::Original {
-                    v.push("source_contribution_id", "not_allowed_for_original");
-                }
-            }
-            v.finish()?;
-            let ((kind, language_id, script_id), body) = (slot.expect("valid"), body.expect("valid"));
-
-            let auto = auto_publishes(&mut tx, p).await?;
-            if auto {
-                // Before inserting: whoever creates into a slot queues behind the current decider.
-                repo::lock_slot(&mut tx, recording_id, kind.as_str(), language_id, script_id).await?;
-            }
-            let id = repo::insert_contribution(
-                &mut tx,
-                &NewContribution {
-                    recording_id,
-                    kind: kind.as_str().to_owned(),
-                    language_id,
-                    script_id,
-                    source_contribution_id: i.source_contribution_id,
-                    created_by: p.user_id,
-                },
-            )
-            .await?;
-            let rev = repo::insert_revision(&mut tx, id, None, &body, note.as_deref(), None, p.user_id).await?;
-            repo::set_head(&mut tx, id, rev, Status::Pending.as_str(), None).await?;
-            let row = repo::get_contribution(&mut tx, id, false).await?.ok_or_else(not_found)?;
-            record(
-                &mut tx,
-                p,
-                meta,
-                "contribution.created",
-                "contribution",
-                id,
-                None,
-                Some(json!({ "recording_id": recording_id, "type": kind.as_str(), "language": row.language, "script": row.script, "revision_id": rev })),
-            )
-            .await?;
-            if auto {
-                publish_head(&mut tx, p, meta, &row, rev, None).await?;
-            }
+            let id = create_in_tx(&mut tx, p, meta, song_id, &i).await?;
             end_idem(&mut tx, p, &idem, "contribution", id).await?;
             tx.commit().await?;
             Ok((id, false))
@@ -570,6 +587,13 @@ pub async fn create_contribution(
         value: view(&mut conn, row, Some(p)).await?,
         replayed,
     })
+}
+
+fn removed(code: &'static str) -> AppError {
+    AppError::Conflict {
+        code,
+        current_revision_id: None,
+    }
 }
 
 fn check_parent(expected: Option<Uuid>, row: &ContributionRow) -> Result<(), AppError> {
@@ -595,8 +619,91 @@ fn require_author(p: &Principal, row: &ContributionRow) -> Result<(), AppError> 
     }
 }
 
-/// Appends a revision (a new body, or a restore of an older one). Restoring never rewrites
-/// history: it is a new revision whose body equals the old one.
+/// Appends a revision (a new body, or a restore of an older one) inside the caller's transaction.
+/// Restoring never rewrites history: it is a new revision whose body equals the old one.
+pub(crate) async fn revise_in_tx(
+    conn: &mut PgConnection,
+    p: &Principal,
+    meta: &RequestMeta,
+    id: Uuid,
+    i: &RevisionInput,
+) -> Result<(), AppError> {
+    let row = repo::get_contribution(conn, id, true).await?.ok_or_else(not_found)?;
+    require_author(p, &row)?;
+    // Taken down: restoring it is a moderator's decision, not something a new revision undoes.
+    if row.status == "removed" {
+        return Err(removed("removed"));
+    }
+    check_parent(i.expected_parent_revision_id, &row)?;
+
+    let mut v = Violations::default();
+    let note = v
+        .check(dl::note("note", i.note.as_deref(), dl::MAX_NOTE_CHARS))
+        .flatten();
+    let (body, restored_from) = match (&i.body, i.restore_from_revision_id) {
+        (Some(b), None) => (v.check(dl::body(b)), None),
+        (None, Some(r)) => match repo::get_revision(conn, r).await?.filter(|x| x.contribution_id == id) {
+            Some(old) => (Some(old.body), Some(r)),
+            None => {
+                v.push("restore_from_revision_id", "invalid_revision");
+                (None, None)
+            }
+        },
+        (None, None) => {
+            v.push("body", "required");
+            (None, None)
+        }
+        (Some(_), Some(_)) => {
+            v.push("restore_from_revision_id", "conflicts_with_body");
+            (None, None)
+        }
+    };
+    let head = match row.current_revision_id {
+        Some(h) => repo::get_revision(conn, h).await?,
+        None => None,
+    };
+    if body
+        .as_deref()
+        .is_some_and(|b| head.as_ref().is_some_and(|h| h.body == b))
+    {
+        v.push("body", "unchanged");
+    }
+    v.finish()?;
+    let body = body.expect("valid");
+
+    let rev = repo::insert_revision(
+        conn,
+        id,
+        row.current_revision_id,
+        &body,
+        note.as_deref(),
+        restored_from,
+        p.user_id,
+    )
+    .await?;
+    repo::set_head(conn, id, rev, Status::Pending.as_str(), None).await?;
+    record(
+        conn,
+        p,
+        meta,
+        if restored_from.is_some() {
+            "contribution.restored"
+        } else {
+            "contribution.revised"
+        },
+        "contribution",
+        id,
+        Some(json!({ "revision_id": row.current_revision_id, "status": row.status })),
+        Some(json!({ "revision_id": rev, "restored_from": restored_from })),
+    )
+    .await?;
+    if auto_publishes(conn, p).await? {
+        let fresh = repo::get_contribution(conn, id, false).await?.ok_or_else(not_found)?;
+        publish_head(conn, p, meta, &fresh, rev, None).await?;
+    }
+    Ok(())
+}
+
 pub async fn add_revision(
     app: &App,
     p: &Principal,
@@ -613,80 +720,7 @@ pub async fn add_revision(
             if let Some(done) = idem.replay {
                 return Ok((done, true));
             }
-            let row = repo::get_contribution(&mut tx, id, true).await?.ok_or_else(not_found)?;
-            require_author(p, &row)?;
-            check_parent(i.expected_parent_revision_id, &row)?;
-
-            let mut v = Violations::default();
-            let note = v
-                .check(dl::note("note", i.note.as_deref(), dl::MAX_NOTE_CHARS))
-                .flatten();
-            let (body, restored_from) = match (&i.body, i.restore_from_revision_id) {
-                (Some(b), None) => (v.check(dl::body(b)), None),
-                (None, Some(r)) => match repo::get_revision(&mut tx, r)
-                    .await?
-                    .filter(|x| x.contribution_id == id)
-                {
-                    Some(old) => (Some(old.body), Some(r)),
-                    None => {
-                        v.push("restore_from_revision_id", "invalid_revision");
-                        (None, None)
-                    }
-                },
-                (None, None) => {
-                    v.push("body", "required");
-                    (None, None)
-                }
-                (Some(_), Some(_)) => {
-                    v.push("restore_from_revision_id", "conflicts_with_body");
-                    (None, None)
-                }
-            };
-            let head = match row.current_revision_id {
-                Some(h) => repo::get_revision(&mut tx, h).await?,
-                None => None,
-            };
-            if body
-                .as_deref()
-                .is_some_and(|b| head.as_ref().is_some_and(|h| h.body == b))
-            {
-                v.push("body", "unchanged");
-            }
-            v.finish()?;
-            let body = body.expect("valid");
-
-            let rev = repo::insert_revision(
-                &mut tx,
-                id,
-                row.current_revision_id,
-                &body,
-                note.as_deref(),
-                restored_from,
-                p.user_id,
-            )
-            .await?;
-            repo::set_head(&mut tx, id, rev, Status::Pending.as_str(), None).await?;
-            record(
-                &mut tx,
-                p,
-                meta,
-                if restored_from.is_some() {
-                    "contribution.restored"
-                } else {
-                    "contribution.revised"
-                },
-                "contribution",
-                id,
-                Some(json!({ "revision_id": row.current_revision_id, "status": row.status })),
-                Some(json!({ "revision_id": rev, "restored_from": restored_from })),
-            )
-            .await?;
-            if auto_publishes(&mut tx, p).await? {
-                let fresh = repo::get_contribution(&mut tx, id, false)
-                    .await?
-                    .ok_or_else(not_found)?;
-                publish_head(&mut tx, p, meta, &fresh, rev, None).await?;
-            }
+            revise_in_tx(&mut tx, p, meta, id, &i).await?;
             end_idem(&mut tx, p, &idem, "contribution", id).await?;
             tx.commit().await?;
             Ok((id, false))

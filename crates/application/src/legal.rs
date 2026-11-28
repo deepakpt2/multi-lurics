@@ -169,11 +169,11 @@ pub async fn decide_notice(
         let c = lyr_repo::get_contribution(&mut tx, target, true)
             .await?
             .ok_or(AppError::NotFound { entity: "contribution" })?;
-        lyr_repo::lock_slot(&mut tx, c.recording_id, &c.kind, c.language_id, c.script_id).await?;
+        lyr_repo::lock_slot(&mut tx, c.song_id, &c.kind, c.language_id, c.script_id).await?;
         let published = c.published_revision_id.ok_or_else(|| conflict("not_published"))?;
         revision = Some(published);
         was_primary = c.is_primary;
-        repo::withdraw(&mut tx, target, &format!("taken down: {}", n.reference)).await?;
+        repo::withdraw(&mut tx, target, "rejected", &format!("taken down: {}", n.reference)).await?;
         record(
             &mut tx,
             p,
@@ -190,7 +190,7 @@ pub async fn decide_notice(
             "lyrics.unpublished",
             "contribution",
             target,
-            json!({ "contribution_id": target, "recording_id": c.recording_id }),
+            json!({ "contribution_id": target, "song_id": c.song_id }),
         )
         .await?;
     }
@@ -331,7 +331,11 @@ pub async fn decide_appeal(
         let c = lyr_repo::get_contribution(&mut tx, target, true)
             .await?
             .ok_or(AppError::NotFound { entity: "contribution" })?;
-        lyr_repo::lock_slot(&mut tx, c.recording_id, &c.kind, c.language_id, c.script_id).await?;
+        // A moderator removed it since the takedown: that removal has to be undone first.
+        if c.status == "removed" {
+            return Err(conflict("removed"));
+        }
+        lyr_repo::lock_slot(&mut tx, c.song_id, &c.kind, c.language_id, c.script_id).await?;
         let primary = repo::reinstate(
             &mut tx,
             target,
@@ -355,7 +359,7 @@ pub async fn decide_appeal(
             "lyrics.published",
             "contribution",
             target,
-            json!({ "contribution_id": target, "revision_id": revision, "recording_id": c.recording_id, "primary": primary }),
+            json!({ "contribution_id": target, "revision_id": revision, "song_id": c.song_id, "primary": primary }),
         )
         .await?;
         repo::set_notice_status(&mut tx, n.id, "reinstated").await?;
@@ -382,4 +386,56 @@ pub async fn decide_appeal(
     let row = repo::get_appeal(&mut tx, id, false).await?.expect("just updated");
     tx.commit().await?;
     Ok(row)
+}
+
+// ---------- what a notice is about ----------
+
+/// A notice with the song it concerns, for the people entitled to read it.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct About {
+    pub notice_id: Uuid,
+    pub reference: String,
+    pub kind: String,
+    pub statement: String,
+    pub status: String,
+    pub decided_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub decision_note: Option<String>,
+    pub contribution_id: Option<Uuid>,
+    pub song_id: Option<Uuid>,
+    pub song_title: Option<String>,
+    /// The latest appeal against it: `open`, `upheld` or `denied`.
+    pub appeal_status: Option<String>,
+}
+
+const ABOUT: &str = "SELECT n.id AS notice_id, n.reference, n.kind, n.statement, n.status, n.decided_at,
+        n.decision_note, n.contribution_id, c.song_id, s.title AS song_title,
+        (SELECT a.status FROM takedown_appeals a WHERE a.notice_id = n.id
+         ORDER BY a.created_at DESC, a.id DESC LIMIT 1) AS appeal_status
+    FROM legal_notices n
+    LEFT JOIN contributions c ON c.id = n.contribution_id
+    LEFT JOIN songs s ON s.id = c.song_id";
+
+/// Details of the notices in a queue page. Call only after the queue has authorised the reader.
+pub async fn about(app: &App, notices: &[Uuid]) -> Result<std::collections::HashMap<Uuid, About>, AppError> {
+    let rows: Vec<About> = sqlx::query_as(&format!("{ABOUT} WHERE n.id = ANY($1)"))
+        .bind(notices)
+        .fetch_all(&app.pool)
+        .await?;
+    Ok(rows.into_iter().map(|a| (a.notice_id, a)).collect())
+}
+
+/// Takedowns of the caller's own work, newest first, so they can appeal. The complainant's words and
+/// identity are not shared.
+pub async fn my_notices(app: &App, p: &Principal) -> Result<Vec<About>, AppError> {
+    let mut rows: Vec<About> = sqlx::query_as(&format!(
+        "{ABOUT} WHERE c.created_by = $1 AND n.status IN ('taken_down', 'reinstated')
+         ORDER BY n.decided_at DESC, n.id LIMIT 100"
+    ))
+    .bind(p.user_id)
+    .fetch_all(&app.pool)
+    .await?;
+    for row in &mut rows {
+        row.statement.clear();
+    }
+    Ok(rows)
 }

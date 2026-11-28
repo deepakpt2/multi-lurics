@@ -18,20 +18,9 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 /// Every type the picker can search. Languages and scripts are governed reference data.
-pub const SUGGEST_TYPES: [&str; 10] = [
-    "artist",
-    "album",
-    "label",
-    "publisher",
-    "genre",
-    "raga",
-    "deity",
-    "tag",
-    "language",
-    "script",
-];
+pub const SUGGEST_TYPES: [&str; 7] = ["artist", "album", "raga", "deity", "tag", "language", "script"];
 /// Types that can be proposed and merged.
-pub const EDITABLE_TYPES: [&str; 8] = ["artist", "album", "label", "publisher", "genre", "raga", "deity", "tag"];
+pub const EDITABLE_TYPES: [&str; 5] = ["artist", "album", "raga", "deity", "tag"];
 /// Similarity at or above which an existing entity counts as a likely match.
 const LIKELY: f32 = 0.5;
 const SUGGEST_DEFAULT: i64 = 8;
@@ -460,7 +449,6 @@ async fn create_entity(
                     name: prop.name.clone(),
                     kind: prop.kind.clone().unwrap_or_default(),
                     disambiguation: prop.disambiguation.clone(),
-                    isni: None,
                 },
                 prop.created_by,
             )
@@ -474,7 +462,6 @@ async fn create_entity(
                     title: prop.name.clone(),
                     kind: prop.kind.clone().unwrap_or_default(),
                     release_year: None,
-                    barcode: None,
                 },
                 prop.created_by,
             )
@@ -483,8 +470,8 @@ async fn create_entity(
         }
         _ => {
             let (table, _) = repo::table_of(kind).ok_or(AppError::BadRequest("unsupported_entity_type"))?;
-            let r = loc::insert_taxonomy(tx, table, &prop.name, prop.created_by).await?;
-            (r.id, snapshot(&r))
+            let (id, row) = repo::insert_term(tx, table, &prop.name, prop.created_by).await?;
+            (id, Some(row))
         }
     };
     record(tx, p, meta, &format!("{kind}.created"), kind, id, None, row).await?;
@@ -536,8 +523,8 @@ fn conflict(code: &'static str) -> AppError {
     }
 }
 
-/// Privileged and explicit. Records that disagree on a strong identifier, kind, or track listing
-/// are never merged; the admin must resolve those first.
+/// Privileged and explicit. Records that disagree on their kind are never merged; the admin must
+/// resolve that first.
 pub async fn merge(app: &App, p: &Principal, meta: &RequestMeta, i: MergeInput) -> Result<MergeResult, AppError> {
     authz::require_role(p, Role::Admin)?;
     settle(
@@ -575,14 +562,14 @@ pub async fn merge(app: &App, p: &Principal, meta: &RequestMeta, i: MergeInput) 
                     return Err(AppError::StaleVersion { current_version: have });
                 }
             }
-            if matches!((&from.strong_id, &into.strong_id), (Some(a), Some(b)) if a != b) {
-                return Err(conflict("identifier_mismatch"));
-            }
             if from.kind != into.kind {
                 return Err(conflict("kind_mismatch"));
             }
-            if kind == "album" && repo::track_conflicts(&mut tx, from.id, into.id).await? > 0 {
-                return Err(conflict("track_conflict"));
+            // A removed record is restored before it can take part in a merge.
+            if let hidden @ ("artist" | "album") = kind {
+                for id in [from.id, into.id] {
+                    crate::catalogue::refuse_hidden(&mut tx, hidden, id).await?;
+                }
             }
             let moved = repo::merge_into(&mut tx, kind, from, into, p.user_id, note.as_deref()).await?;
             let retired_images = images::on_merge(&mut tx, kind, from.id, into.id).await?;

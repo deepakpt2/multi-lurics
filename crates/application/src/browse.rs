@@ -23,6 +23,7 @@ pub use infrastructure::browse::{Facet as FacetKind, Sort};
 pub const DEFAULT_PAGE_SIZE: i64 = 20;
 pub const MAX_PAGE_SIZE: i64 = 50;
 const MAX_FILTERS: usize = 12;
+const MAX_WORD_FILTERS: usize = 5;
 const MAX_SLUG_CHARS: usize = 200;
 const MAX_QUERY_CHARS: usize = 200;
 pub const SUGGEST_DEFAULT: i64 = 10;
@@ -31,21 +32,27 @@ const PER_KIND: i64 = 4;
 const SINGERS_SHOWN: usize = 4;
 const ALBUMS_SHOWN: usize = 3;
 
-/// What the client sent: filters as (facet, slug) in the order given.
+/// What the client sent: filters as (facet, slug) in the order given, and words to search for.
 #[derive(Debug, Clone, Default)]
-pub struct Selection(pub Vec<(Facet, String)>);
+pub struct Selection {
+    pub filters: Vec<(Facet, String)>,
+    pub words: Vec<String>,
+}
 
 impl Selection {
     fn check(&self, v: &mut Violations) {
-        if self.0.len() > MAX_FILTERS {
+        if self.filters.len() > MAX_FILTERS || self.words.len() > MAX_WORD_FILTERS {
             v.push("filters", "too_many");
         }
         if self
-            .0
+            .filters
             .iter()
             .any(|(_, s)| s.is_empty() || s.chars().count() > MAX_SLUG_CHARS)
         {
             v.push("filters", "invalid_value");
+        }
+        if self.words.iter().any(|w| w.chars().count() > MAX_QUERY_CHARS) {
+            v.push("text", "too_long");
         }
     }
 }
@@ -171,23 +178,22 @@ pub(crate) async fn ensure_slugs(
     Ok(found)
 }
 
-async fn resolve(
-    app: &App,
-    conn: &mut PgConnection,
-    sel: &Selection,
-    lang: Option<&str>,
-) -> Result<Resolved, AppError> {
+/// Takes its own connections, one at a time: a request that held one while waiting for a second could
+/// use up the pool against itself once enough requests arrive together.
+async fn resolve(app: &App, sel: &Selection, lang: Option<&str>) -> Result<Resolved, AppError> {
+    let mut pooled = app.pool.acquire().await?;
+    let conn: &mut PgConnection = &mut pooled;
     let req = resolve_requested(conn, lang).await?;
     let mut filters = Vec::new();
     let mut pending: Vec<(Facet, String, Option<Uuid>, Option<String>)> = Vec::new();
     let mut all = true;
-    for (facet, raw) in &sel.0 {
+    for (facet, raw) in &sel.filters {
         let slug = normalize_incoming(raw);
         match facet.kind() {
             Kind::Entity(entity_type) => {
                 let id = repo::resolve_slug(conn, entity_type, &slug).await?;
                 if let Some(id) = id {
-                    let f = Filter {
+                    let f = Filter::Is {
                         facet: *facet,
                         value: Value::Entity(id),
                     };
@@ -202,7 +208,7 @@ async fn resolve(
             Kind::Text => {
                 let label = repo::text_label(conn, *facet, &slug).await?;
                 if label.is_some() {
-                    let f = Filter {
+                    let f = Filter::Is {
                         facet: *facet,
                         value: Value::Text(slug.clone()),
                     };
@@ -216,7 +222,10 @@ async fn resolve(
             }
         }
     }
+    let words = sel.words.iter().map(|w| w.trim()).filter(|w| !w.is_empty());
+    filters.extend(words.map(|w| Filter::Words(w.to_owned())));
     // Current slugs and display names of the resolved entities.
+    drop(pooled);
     let mut current: HashMap<(&'static str, Uuid), String> = HashMap::new();
     for entity_type in ["artist", "album", "raga", "deity", "tag"] {
         let ids: Vec<Uuid> = pending
@@ -230,6 +239,8 @@ async fn resolve(
             }
         }
     }
+    let mut pooled = app.pool.acquire().await?;
+    let conn: &mut PgConnection = &mut pooled;
     let mut refs = Vec::new();
     for (facet, _, id, _) in &pending {
         if let (Some(id), Kind::Entity(t)) = (id, facet.kind()) {
@@ -351,19 +362,21 @@ pub(crate) async fn cards(app: &App, rows: Vec<repo::SongRow>, lang: Option<&str
     let locale = locale_for(&cfg, lang);
 
     // Public pages: any song missing its slug gets one now (the worker normally has).
-    let mut slugs = seo_repo::current_slugs(&mut conn, "composition", &ids).await?;
+    let mut slugs = seo_repo::current_slugs(&mut conn, "song", &ids).await?;
     let missing: Vec<Uuid> = ids
         .iter()
         .copied()
         .filter(|id| !slugs.iter().any(|s| s.entity_id == *id))
         .collect();
     if !missing.is_empty() {
+        drop(conn);
         let mut tx = app.pool.begin().await?;
         for id in missing {
-            seo_repo::sync(&mut tx, "composition", id).await?;
+            seo_repo::sync(&mut tx, "song", id).await?;
         }
         tx.commit().await?;
-        slugs = seo_repo::current_slugs(&mut conn, "composition", &ids).await?;
+        conn = app.pool.acquire().await?;
+        slugs = seo_repo::current_slugs(&mut conn, "song", &ids).await?;
     }
 
     let singers = repo::singers(&mut conn, &ids).await?;
@@ -378,10 +391,8 @@ pub(crate) async fn cards(app: &App, rows: Vec<repo::SongRow>, lang: Option<&str
         images::current_for(&mut conn, "artist", &singers.iter().map(|s| s.id).collect::<Vec<_>>()).await?;
     let album_images =
         images::current_for(&mut conn, "album", &albums.iter().map(|a| a.id).collect::<Vec<_>>()).await?;
-    let mut refs: Vec<(EntityType, Uuid, String)> = rows
-        .iter()
-        .map(|r| (EntityType::Composition, r.id, r.title.clone()))
-        .collect();
+    let mut refs: Vec<(EntityType, Uuid, String)> =
+        rows.iter().map(|r| (EntityType::Song, r.id, r.title.clone())).collect();
     refs.extend(singers.iter().map(|s| (EntityType::Artist, s.id, s.name.clone())));
     refs.extend(albums.iter().map(|a| (EntityType::Album, a.id, a.title.clone())));
     let shown = names(&mut conn, &req, &refs).await?;
@@ -394,7 +405,10 @@ pub(crate) async fn cards(app: &App, rows: Vec<repo::SongRow>, lang: Option<&str
                 code: l.code.clone(),
                 name: l.name.clone(),
             };
-            let original = lang_of("original").next().map(to_lang);
+            let original = Some(Language {
+                code: r.language_code.clone(),
+                name: r.language_name.clone(),
+            });
             let mut translations: Vec<Language> = Vec::new();
             for l in lang_of("translation").map(to_lang) {
                 if original.as_ref().map(|o| &o.code) != Some(&l.code) && !translations.iter().any(|t| t.code == l.code)
@@ -404,7 +418,7 @@ pub(crate) async fn cards(app: &App, rows: Vec<repo::SongRow>, lang: Option<&str
             }
             Song {
                 page: pick_slug(&slugs, r.id, &langs, &locale, &cfg),
-                title: shown.get(EntityType::Composition, r.id, &r.title),
+                title: shown.get(EntityType::Song, r.id, &r.title),
                 year: r.year,
                 singers: singers
                     .iter()
@@ -461,8 +475,7 @@ pub async fn songs(
         }
     };
     v.finish()?;
-    let mut conn = app.pool.acquire().await?;
-    let resolved = resolve(app, &mut conn, sel, lang).await?;
+    let resolved = resolve(app, sel, lang).await?;
     if !resolved.all {
         return Ok(Paged {
             items: Vec::new(),
@@ -473,6 +486,7 @@ pub async fn songs(
         });
     }
     let offset = (page - 1) * size;
+    let mut conn = app.pool.acquire().await?;
     let rows = repo::list_songs(&mut conn, &resolved.filters, sort, size, offset).await?;
     let total = match rows.first() {
         Some(r) => r.total,
@@ -515,8 +529,7 @@ pub async fn values(
     let (page, size) = paging(&mut v, page, page_size);
     let q = clean_q(&mut v, q);
     v.finish()?;
-    let mut conn = app.pool.acquire().await?;
-    let resolved = resolve(app, &mut conn, sel, lang).await?;
+    let resolved = resolve(app, sel, lang).await?;
     if !resolved.all {
         return Ok(Paged {
             items: Vec::new(),
@@ -527,6 +540,7 @@ pub async fn values(
         });
     }
     let offset = (page - 1) * size;
+    let mut conn = app.pool.acquire().await?;
     let (items, total) = match facet.kind() {
         Kind::Entity(entity_type) => {
             let rows = repo::list_entities(&mut conn, facet, q.as_deref(), &resolved.filters, size, offset).await?;
@@ -636,11 +650,11 @@ pub async fn suggest(
     };
     v.finish()?;
     let max_age = settings.cache_max_age_secs;
-    let mut conn = app.pool.acquire().await?;
-    let resolved = resolve(app, &mut conn, sel, lang).await?;
+    let resolved = resolve(app, sel, lang).await?;
     if !resolved.all {
         return Ok((Vec::new(), max_age));
     }
+    let mut conn = app.pool.acquire().await?;
     let ranking = search_repo::load_ranking(&mut conn).await?;
     let req = resolve_requested(&mut conn, lang).await?;
     let cfg = seo_repo::load_config(&mut conn).await?;
@@ -669,7 +683,7 @@ pub async fn suggest(
         }
     };
     let (songs, albums, artists, ragas, deities, tags, values) = tokio::try_join!(
-        fetch("composition"),
+        fetch("song"),
         fetch("album"),
         fetch("artist"),
         fetch("raga"),
@@ -682,7 +696,7 @@ pub async fn suggest(
     let mut refs: Vec<(EntityType, Uuid, String)> = Vec::new();
     let mut bases: HashMap<Uuid, String> = HashMap::new();
     for (t, hits) in [
-        (EntityType::Composition, &songs),
+        (EntityType::Song, &songs),
         (EntityType::Album, &albums),
         (EntityType::Artist, &artists),
         (EntityType::Raga, &ragas),
@@ -690,7 +704,7 @@ pub async fn suggest(
         (EntityType::Tag, &tags),
     ] {
         let table = match t {
-            EntityType::Composition => "SELECT id, title FROM compositions WHERE id = ANY($1)",
+            EntityType::Song => "SELECT id, title FROM songs WHERE id = ANY($1)",
             EntityType::Album => "SELECT id, title FROM albums WHERE id = ANY($1)",
             EntityType::Raga => "SELECT id, name FROM ragas WHERE id = ANY($1)",
             EntityType::Deity => "SELECT id, name FROM deities WHERE id = ANY($1)",
@@ -707,7 +721,7 @@ pub async fn suggest(
     let shown = names(&mut conn, &req, &refs).await?;
     let mut song_slugs = seo_repo::current_slugs(
         &mut conn,
-        "composition",
+        "song",
         &songs.iter().map(|h| h.entity_id).collect::<Vec<_>>(),
     )
     .await?;
@@ -720,13 +734,13 @@ pub async fn suggest(
     if !missing.is_empty() {
         let mut tx = app.pool.begin().await?;
         for id in missing.iter().copied() {
-            seo_repo::sync(&mut tx, "composition", id).await?;
+            seo_repo::sync(&mut tx, "song", id).await?;
         }
         tx.commit().await?;
         let mut conn = app.pool.acquire().await?;
         song_slugs = seo_repo::current_slugs(
             &mut conn,
-            "composition",
+            "song",
             &songs.iter().map(|h| h.entity_id).collect::<Vec<_>>(),
         )
         .await?;
@@ -750,7 +764,7 @@ pub async fn suggest(
                 kind: "song",
                 slug: page.slug,
                 locale: Some(page.locale),
-                label: shown.get(EntityType::Composition, h.entity_id, &base),
+                label: shown.get(EntityType::Song, h.entity_id, &base),
                 matched: h.display.clone(),
                 via: via(&h.origin),
                 score: h.score,

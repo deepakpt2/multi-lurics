@@ -14,9 +14,6 @@ pub fn table_of(kind: &str) -> Option<(&'static str, &'static str)> {
     Some(match kind {
         "artist" => ("artists", "name"),
         "album" => ("albums", "title"),
-        "label" => ("labels", "name"),
-        "publisher" => ("publishers", "name"),
-        "genre" => ("genres", "name"),
         "raga" => ("ragas", "name"),
         "deity" => ("deities", "name"),
         "tag" => ("tags", "name"),
@@ -82,9 +79,6 @@ pub async fn facts(conn: &mut PgConnection, kind: &str, ids: &[Uuid]) -> Res<Vec
     let sql = match kind {
         "artist" => "SELECT id, name, kind, disambiguation AS detail, NULL::smallint AS year, NULL::text AS code FROM artists WHERE id = ANY($1)",
         "album" => "SELECT id, title AS name, kind, NULL::text AS detail, release_year AS year, NULL::text AS code FROM albums WHERE id = ANY($1)",
-        "label" => "SELECT id, name, NULL::text AS kind, NULL::text AS detail, NULL::smallint AS year, NULL::text AS code FROM labels WHERE id = ANY($1)",
-        "publisher" => "SELECT id, name, NULL::text AS kind, NULL::text AS detail, NULL::smallint AS year, NULL::text AS code FROM publishers WHERE id = ANY($1)",
-        "genre" => "SELECT id, name, NULL::text AS kind, NULL::text AS detail, NULL::smallint AS year, NULL::text AS code FROM genres WHERE id = ANY($1)",
         "raga" => "SELECT id, name, NULL::text AS kind, NULL::text AS detail, NULL::smallint AS year, NULL::text AS code FROM ragas WHERE id = ANY($1)",
         "deity" => "SELECT id, name, NULL::text AS kind, NULL::text AS detail, NULL::smallint AS year, NULL::text AS code FROM deities WHERE id = ANY($1)",
         "tag" => "SELECT id, name, NULL::text AS kind, NULL::text AS detail, NULL::smallint AS year, NULL::text AS code FROM tags WHERE id = ANY($1)",
@@ -103,29 +97,24 @@ pub struct Related {
     pub title: String,
 }
 
-/// Up to three related works per entity (artists: what they are credited on; albums: who made them).
+/// Up to three related records per entity (artists: songs they are credited on; albums: who made them).
 pub async fn related(conn: &mut PgConnection, kind: &str, ids: &[Uuid]) -> Res<Vec<Related>> {
     let sql = match kind {
         "artist" => {
             "SELECT entity_id, kind, target_id, title FROM (
-                SELECT c.artist_id AS entity_id, 'composition' AS kind, p.id AS target_id, p.title,
-                       row_number() OVER (PARTITION BY c.artist_id ORDER BY c.created_at DESC, c.id) AS rn
-                FROM credits c JOIN compositions p ON p.id = c.composition_id WHERE c.artist_id = ANY($1)
-                UNION ALL
-                SELECT c.artist_id, 'recording', p.id, p.title,
-                       row_number() OVER (PARTITION BY c.artist_id ORDER BY c.created_at DESC, c.id)
-                FROM credits c JOIN recordings p ON p.id = c.recording_id WHERE c.artist_id = ANY($1)
-                UNION ALL
-                SELECT c.artist_id, 'album', p.id, p.title,
-                       row_number() OVER (PARTITION BY c.artist_id ORDER BY c.created_at DESC, c.id)
-                FROM credits c JOIN albums p ON p.id = c.album_id WHERE c.artist_id = ANY($1)
+                SELECT c.artist_id AS entity_id, 'song' AS kind, p.id AS target_id, p.title,
+                       row_number() OVER (PARTITION BY c.artist_id ORDER BY max(c.created_at) DESC, p.id) AS rn
+                FROM song_credits c JOIN songs p ON p.id = c.song_id WHERE c.artist_id = ANY($1)
+                GROUP BY c.artist_id, p.id, p.title
              ) w WHERE rn <= 3 ORDER BY entity_id, rn, kind, target_id"
         }
         "album" => {
             "SELECT entity_id, kind, target_id, title FROM (
-                SELECT c.album_id AS entity_id, 'artist' AS kind, a.id AS target_id, a.name AS title,
-                       row_number() OVER (PARTITION BY c.album_id ORDER BY c.position, c.id) AS rn
-                FROM credits c JOIN artists a ON a.id = c.artist_id WHERE c.album_id = ANY($1)
+                SELECT s.album_id AS entity_id, 'artist' AS kind, a.id AS target_id, a.name AS title,
+                       row_number() OVER (PARTITION BY s.album_id
+                           ORDER BY bool_or(c.role = 'composer') DESC, count(*) DESC, a.id) AS rn
+                FROM songs s JOIN song_credits c ON c.song_id = s.id JOIN artists a ON a.id = c.artist_id
+                WHERE s.album_id = ANY($1) GROUP BY s.album_id, a.id, a.name
              ) w WHERE rn <= 3 ORDER BY entity_id, rn"
         }
         _ => return Ok(Vec::new()),
@@ -257,6 +246,17 @@ pub async fn entity_exists(conn: &mut PgConnection, kind: &str, id: Uuid) -> Res
         .await
 }
 
+/// A new raga, deity or tag. `table` is a fixed name from [`table_of`].
+pub async fn insert_term(conn: &mut PgConnection, table: &'static str, name: &str, by: Uuid) -> Res<(Uuid, Value)> {
+    sqlx::query_as(&format!(
+        "INSERT INTO {table} AS t (name, created_by) VALUES ($1, $2) RETURNING t.id, to_jsonb(t)"
+    ))
+    .bind(name)
+    .bind(by)
+    .fetch_one(conn)
+    .await
+}
+
 // ---------- merge ----------
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -264,7 +264,6 @@ pub struct Locked {
     pub id: Uuid,
     pub version: i32,
     pub kind: Option<String>,
-    pub strong_id: Option<String>,
     pub name: String,
     pub snapshot: Value,
 }
@@ -272,14 +271,11 @@ pub struct Locked {
 /// Locks both rows in id order (no deadlock between opposite merges) and returns what exists.
 pub async fn lock_pair(conn: &mut PgConnection, kind: &str, a: Uuid, b: Uuid) -> Res<Vec<Locked>> {
     let sql = match kind {
-        "artist" => "SELECT id, version, kind, isni AS strong_id, name, to_jsonb(t) AS snapshot FROM artists t WHERE id = ANY($1) ORDER BY id FOR UPDATE",
-        "album" => "SELECT id, version, kind, barcode AS strong_id, title AS name, to_jsonb(t) AS snapshot FROM albums t WHERE id = ANY($1) ORDER BY id FOR UPDATE",
-        "label" => "SELECT id, version, NULL::text AS kind, NULL::text AS strong_id, name, to_jsonb(t) AS snapshot FROM labels t WHERE id = ANY($1) ORDER BY id FOR UPDATE",
-        "publisher" => "SELECT id, version, NULL::text AS kind, NULL::text AS strong_id, name, to_jsonb(t) AS snapshot FROM publishers t WHERE id = ANY($1) ORDER BY id FOR UPDATE",
-        "genre" => "SELECT id, version, NULL::text AS kind, NULL::text AS strong_id, name, to_jsonb(t) AS snapshot FROM genres t WHERE id = ANY($1) ORDER BY id FOR UPDATE",
-        "raga" => "SELECT id, version, NULL::text AS kind, NULL::text AS strong_id, name, to_jsonb(t) AS snapshot FROM ragas t WHERE id = ANY($1) ORDER BY id FOR UPDATE",
-        "deity" => "SELECT id, version, NULL::text AS kind, NULL::text AS strong_id, name, to_jsonb(t) AS snapshot FROM deities t WHERE id = ANY($1) ORDER BY id FOR UPDATE",
-        "tag" => "SELECT id, version, NULL::text AS kind, NULL::text AS strong_id, name, to_jsonb(t) AS snapshot FROM tags t WHERE id = ANY($1) ORDER BY id FOR UPDATE",
+        "artist" => "SELECT id, version, kind, name, to_jsonb(t) AS snapshot FROM artists t WHERE id = ANY($1) ORDER BY id FOR UPDATE",
+        "album" => "SELECT id, version, kind, title AS name, to_jsonb(t) AS snapshot FROM albums t WHERE id = ANY($1) ORDER BY id FOR UPDATE",
+        "raga" => "SELECT id, version, NULL::text AS kind, name, to_jsonb(t) AS snapshot FROM ragas t WHERE id = ANY($1) ORDER BY id FOR UPDATE",
+        "deity" => "SELECT id, version, NULL::text AS kind, name, to_jsonb(t) AS snapshot FROM deities t WHERE id = ANY($1) ORDER BY id FOR UPDATE",
+        "tag" => "SELECT id, version, NULL::text AS kind, name, to_jsonb(t) AS snapshot FROM tags t WHERE id = ANY($1) ORDER BY id FOR UPDATE",
         _ => return Ok(Vec::new()),
     };
     sqlx::query_as(sql).bind(vec![a, b]).fetch_all(conn).await
@@ -308,24 +304,12 @@ pub async fn resolve_redirect(conn: &mut PgConnection, kind: &str, from: Uuid) -
     .await
 }
 
-/// Album tracks that cannot be carried over: same position, or the same recording, on both albums.
-pub async fn track_conflicts(conn: &mut PgConnection, from: Uuid, into: Uuid) -> Res<i64> {
-    sqlx::query_scalar(
-        "SELECT count(*) FROM album_tracks f JOIN album_tracks t
-           ON t.album_id = $2 AND (t.position = f.position OR t.recording_id = f.recording_id)
-         WHERE f.album_id = $1",
-    )
-    .bind(from)
-    .bind(into)
-    .fetch_one(conn)
-    .await
-}
-
 #[derive(Debug, Default, Serialize)]
 pub struct Moved {
     pub credits: u64,
     pub duplicate_credits_dropped: u64,
-    pub tracks: u64,
+    /// Songs moved to the surviving album.
+    pub songs: u64,
     pub localizations: u64,
     pub localizations_retired: u64,
     pub aliases: u64,
@@ -346,55 +330,38 @@ pub async fn merge_into(
     let (f, i) = (from.id, into.id);
     let mut m = Moved::default();
 
-    if kind == "artist" || kind == "album" {
+    match kind {
         // Credits: the same fact twice collapses to one; the rest moves.
-        let col = if kind == "artist" { "artist_id" } else { "album_id" };
-        if kind == "artist" {
+        "artist" => {
             m.duplicate_credits_dropped = sqlx::query(
-                "DELETE FROM credits c USING credits k
-                 WHERE c.artist_id = $1 AND k.artist_id = $2 AND k.role = c.role
-                   AND k.composition_id IS NOT DISTINCT FROM c.composition_id
-                   AND k.recording_id IS NOT DISTINCT FROM c.recording_id
-                   AND k.album_id IS NOT DISTINCT FROM c.album_id",
+                "DELETE FROM song_credits c USING song_credits k
+                 WHERE c.artist_id = $1 AND k.artist_id = $2 AND k.role = c.role AND k.song_id = c.song_id",
             )
             .bind(f)
             .bind(i)
             .execute(&mut *conn)
             .await?
             .rows_affected();
-        } else {
-            m.duplicate_credits_dropped = sqlx::query(
-                "DELETE FROM credits c USING credits k
-                 WHERE c.album_id = $1 AND k.album_id = $2 AND k.role = c.role AND k.artist_id = c.artist_id",
-            )
-            .bind(f)
-            .bind(i)
-            .execute(&mut *conn)
-            .await?
-            .rows_affected();
-        }
-        m.credits = sqlx::query(&format!("UPDATE credits SET {col} = $2 WHERE {col} = $1"))
-            .bind(f)
-            .bind(i)
-            .execute(&mut *conn)
-            .await?
-            .rows_affected();
-        if kind == "album" {
-            m.tracks = sqlx::query("UPDATE album_tracks SET album_id = $2 WHERE album_id = $1")
+            m.credits = sqlx::query("UPDATE song_credits SET artist_id = $2 WHERE artist_id = $1")
                 .bind(f)
                 .bind(i)
                 .execute(&mut *conn)
                 .await?
                 .rows_affected();
         }
-    }
-
-    // Songs that used the merged raga, deity or tag now use the survivor (a tag a song already has is not doubled).
-    match kind {
+        "album" => {
+            m.songs = sqlx::query("UPDATE songs SET album_id = $2, updated_at = now() WHERE album_id = $1")
+                .bind(f)
+                .bind(i)
+                .execute(&mut *conn)
+                .await?
+                .rows_affected();
+        }
+        // Songs that used the merged raga, deity or tag now use the survivor (a tag a song already has is not doubled).
         "raga" | "deity" => {
             let col = if kind == "raga" { "raga_id" } else { "deity_id" };
             sqlx::query(&format!(
-                "UPDATE compositions SET {col} = $2, updated_at = now() WHERE {col} = $1"
+                "UPDATE songs SET {col} = $2, updated_at = now() WHERE {col} = $1"
             ))
             .bind(f)
             .bind(i)
@@ -403,14 +370,14 @@ pub async fn merge_into(
         }
         "tag" => {
             sqlx::query(
-                "DELETE FROM composition_tags d USING composition_tags k
-                 WHERE d.tag_id = $1 AND k.tag_id = $2 AND k.composition_id = d.composition_id",
+                "DELETE FROM song_tags d USING song_tags k
+                 WHERE d.tag_id = $1 AND k.tag_id = $2 AND k.song_id = d.song_id",
             )
             .bind(f)
             .bind(i)
             .execute(&mut *conn)
             .await?;
-            sqlx::query("UPDATE composition_tags SET tag_id = $2 WHERE tag_id = $1")
+            sqlx::query("UPDATE song_tags SET tag_id = $2 WHERE tag_id = $1")
                 .bind(f)
                 .bind(i)
                 .execute(&mut *conn)

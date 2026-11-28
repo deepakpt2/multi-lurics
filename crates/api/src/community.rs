@@ -25,10 +25,8 @@ use uuid::Uuid;
 /// The published text of one contribution, with enough context to label a panel.
 #[derive(Serialize, ToSchema)]
 pub struct PanelContent {
-    pub recording_id: Uuid,
-    pub recording_title: String,
-    pub composition_id: Uuid,
-    pub composition_title: String,
+    pub song_id: Uuid,
+    pub song_title: String,
     #[serde(rename = "type")]
     pub kind: String,
     pub language: String,
@@ -63,10 +61,8 @@ fn panel(p: Panel) -> ResolvedPanel {
         id: p.id,
         available: p.content.is_some(),
         content: p.content.map(|r| PanelContent {
-            recording_id: r.recording_id,
-            recording_title: r.recording_title,
-            composition_id: r.composition_id,
-            composition_title: r.composition_title,
+            song_id: r.song_id,
+            song_title: r.song_title,
             kind: r.kind,
             language: r.language,
             script: r.script,
@@ -638,10 +634,38 @@ pub struct Report {
     pub resolution_note: Option<String>,
     pub resolved_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
+    /// What was reported. Given in the moderation queue.
+    pub target: Option<TargetPreview>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct TargetPreview {
+    /// The comment, or the start of the reported lyric.
+    pub text: String,
+    pub author_id: Uuid,
+    pub author_name: String,
+    pub song_id: Uuid,
+    pub song_title: String,
+    pub contribution_id: Uuid,
+    /// `visible`, `hidden` or `removed` for a comment; the review status for a lyric.
+    pub state: String,
+}
+
+fn preview(t: &uc::Target) -> TargetPreview {
+    TargetPreview {
+        text: t.text.clone(),
+        author_id: t.author_id,
+        author_name: t.author_name.clone(),
+        song_id: t.song_id,
+        song_title: t.song_title.clone(),
+        contribution_id: t.contribution_id,
+        state: t.state.clone(),
+    }
 }
 
 fn report(r: ReportRow) -> Report {
     Report {
+        target: None,
         id: r.id,
         reporter_id: r.reporter_id,
         target_type: r.target_type,
@@ -720,10 +744,19 @@ pub async fn report_queue(
     RequireUser(p): RequireUser,
     ApiQuery(q): ApiQuery<ReportQueueQuery>,
 ) -> ApiResult<Json<ReportPage>> {
-    let page = uc::report_queue(&app, &p, &meta, q.status.as_deref(), q.cursor.as_deref(), q.limit).await?;
+    let found = uc::report_queue(&app, &p, &meta, q.status.as_deref(), q.cursor.as_deref(), q.limit).await?;
+    let targets = found.targets;
     Ok(Json(ReportPage {
-        items: page.items.into_iter().map(report).collect(),
-        next_cursor: page.next_cursor,
+        items: found
+            .page
+            .items
+            .into_iter()
+            .map(|r| {
+                let target = targets.get(&r.target_id).map(preview);
+                Report { target, ..report(r) }
+            })
+            .collect(),
+        next_cursor: found.page.next_cursor,
     }))
 }
 
@@ -731,7 +764,7 @@ pub async fn report_queue(
 pub struct ResolveReport {
     /// `upheld` or `dismissed`.
     pub resolution: String,
-    /// `none` (default) or `hide_comment` (only with `upheld`, on a comment report).
+    /// `none` (default), or with `upheld`: `hide_comment` on a comment report, `remove_lyric` on a lyric report.
     pub action: Option<String>,
     pub note: Option<String>,
 }
@@ -760,9 +793,10 @@ pub async fn resolve_report(
             )
         }
     };
-    let hide_comment = match b.action.as_deref().unwrap_or("none") {
-        "none" => false,
-        "hide_comment" => true,
+    let (hide_comment, remove_lyric) = match b.action.as_deref().unwrap_or("none") {
+        "none" => (false, false),
+        "hide_comment" => (true, false),
+        "remove_lyric" => (false, true),
         _ => return Err(application::AppError::from(domain::DomainError::invalid("action", "invalid_choice")).into()),
     };
     Ok(Json(report(
@@ -774,6 +808,7 @@ pub async fn resolve_report(
             Resolution {
                 upheld,
                 hide_comment,
+                remove_lyric,
                 note: b.note,
             },
         )
@@ -813,6 +848,7 @@ pub struct Note {
     pub subject_type: String,
     pub subject_id: Uuid,
     pub author_id: Uuid,
+    pub author_name: String,
     pub body: String,
     pub created_at: DateTime<Utc>,
 }
@@ -823,6 +859,7 @@ fn note(n: NoteRow) -> Note {
         subject_type: n.subject_type,
         subject_id: n.subject_id,
         author_id: n.author_id,
+        author_name: n.author_name,
         body: n.body,
         created_at: n.created_at,
     }
@@ -912,10 +949,13 @@ pub struct Appeal {
     pub decision_note: Option<String>,
     pub decided_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
+    /// The comment under appeal. Given in the moderation queue.
+    pub target: Option<TargetPreview>,
 }
 
 fn appeal(a: AppealRow) -> Appeal {
     Appeal {
+        target: None,
         id: a.id,
         appellant_id: a.appellant_id,
         target_type: a.target_type,
@@ -993,10 +1033,19 @@ pub async fn appeal_queue(
     RequireUser(p): RequireUser,
     ApiQuery(q): ApiQuery<PageQuery>,
 ) -> ApiResult<Json<AppealPage>> {
-    let page = uc::appeal_queue(&app, &p, &meta, q.cursor.as_deref(), q.limit).await?;
+    let found = uc::appeal_queue(&app, &p, &meta, q.cursor.as_deref(), q.limit).await?;
+    let targets = found.targets;
     Ok(Json(AppealPage {
-        items: page.items.into_iter().map(appeal).collect(),
-        next_cursor: page.next_cursor,
+        items: found
+            .page
+            .items
+            .into_iter()
+            .map(|r| {
+                let target = targets.get(&r.target_id).map(preview);
+                Appeal { target, ..appeal(r) }
+            })
+            .collect(),
+        next_cursor: found.page.next_cursor,
     }))
 }
 

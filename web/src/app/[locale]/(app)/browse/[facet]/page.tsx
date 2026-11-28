@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { FacetList } from "@/components/browse/facet-list";
-import { fetchBrowse, isFacet, parseState, toQuery, type FacetResponse } from "@/lib/browse";
+import { fetchBrowse, isFacet, isNarrowed, parseState, toQuery, type FacetResponse } from "@/lib/browse";
 import { siteUrl } from "@/lib/seo";
 
 type Props = {
@@ -22,7 +22,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     description: t("metaDescription"),
     // The plain list is the page to index; searches and filtered views are not.
     alternates: { canonical: `${siteUrl()}/${locale}/browse/${facet}` },
-    robots: { index: parseState(sp).filters.length === 0 && !qOf(sp.q), follow: true },
+    robots: { index: !isNarrowed(parseState(sp)) && !qOf(sp.q), follow: true },
   };
 }
 

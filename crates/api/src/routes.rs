@@ -8,6 +8,7 @@ use axum::Json;
 use axum_extra::extract::cookie::{Cookie, SameSite};
 use axum_extra::extract::CookieJar;
 use chrono::{DateTime, Utc};
+use infrastructure::audit::AuditFilter;
 use infrastructure::db::{migration_state, MigrationState};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -114,6 +115,7 @@ pub struct AuditEvent {
     pub id: Uuid,
     pub occurred_at: DateTime<Utc>,
     pub actor_id: Option<Uuid>,
+    pub actor_name: Option<String>,
     pub action: String,
     pub target_type: String,
     pub target_id: Option<Uuid>,
@@ -300,7 +302,19 @@ pub async fn me(State(app): State<App>, RequireUser(p): RequireUser) -> ApiResul
 
 // ---------- admin ----------
 
-#[utoipa::path(get, path = "/api/v1/admin/audit-events", tag = "admin", params(PageQuery),
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct AuditQuery {
+    /// Who acted.
+    pub actor_id: Option<Uuid>,
+    /// The start of an action name, such as `comment.` or `admin.user_disabled`.
+    pub action: Option<String>,
+    /// What was acted on, such as `contribution` or `user`.
+    pub target_type: Option<String>,
+    pub target_id: Option<Uuid>,
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/audit-events", tag = "admin", params(PageQuery, AuditQuery),
     security(("session" = [])), responses(
     (status = 200, body = AuditEventPage),
     (status = 400, body = Problem, content_type = "application/problem+json"),
@@ -311,8 +325,15 @@ pub async fn list_audit_events(
     State(app): State<App>,
     RequireRole(p, ..): RequireRole<Admin>,
     ApiQuery(q): ApiQuery<PageQuery>,
+    ApiQuery(f): ApiQuery<AuditQuery>,
 ) -> ApiResult<Json<AuditEventPage>> {
-    let page = admin::list_audit(&app, &p, q.cursor.as_deref(), q.limit).await?;
+    let filter = AuditFilter {
+        actor_id: f.actor_id,
+        action: f.action,
+        target_type: f.target_type,
+        target_id: f.target_id,
+    };
+    let page = admin::list_audit(&app, &p, filter, q.cursor.as_deref(), q.limit).await?;
     Ok(Json(AuditEventPage {
         items: page
             .items
@@ -321,6 +342,7 @@ pub async fn list_audit_events(
                 id: r.id,
                 occurred_at: r.occurred_at,
                 actor_id: r.actor_id,
+                actor_name: r.actor_name,
                 action: r.action,
                 target_type: r.target_type,
                 target_id: r.target_id,
@@ -382,6 +404,10 @@ pub struct AdminUserPage {
 pub struct UserQuery {
     /// Case-insensitive substring of email or display name.
     pub q: Option<String>,
+    /// `moderator` or `admin`.
+    pub role: Option<String>,
+    /// `unverified`, `active` or `disabled`.
+    pub status: Option<String>,
     pub cursor: Option<String>,
     /// Page size, 1–100 (default 25).
     pub limit: Option<i64>,
@@ -399,7 +425,12 @@ pub async fn list_users(
     RequireRole(p, ..): RequireRole<Admin>,
     ApiQuery(q): ApiQuery<UserQuery>,
 ) -> ApiResult<Json<AdminUserPage>> {
-    let page = admin::list_users(&app, &p, q.q.as_deref(), q.cursor.as_deref(), q.limit).await?;
+    let filter = admin::UserFilter {
+        q: q.q,
+        role: q.role,
+        status: q.status,
+    };
+    let page = admin::list_users(&app, &p, filter, q.cursor.as_deref(), q.limit).await?;
     Ok(Json(AdminUserPage {
         items: page.items.into_iter().map(Into::into).collect(),
         next_cursor: page.next_cursor,
@@ -423,7 +454,7 @@ macro_rules! user_change {
             ApiPath(path): ApiPath<UserRolePath>,
         ) -> ApiResult<Json<AdminUser>> {
             let $role = path.role.as_deref().map(admin::parse_role).transpose()?;
-            Ok(Json(admin::change_user(&app, &p, &meta, path.id, $change).await?.into()))
+            Ok(Json(admin::change_role(&app, &p, &meta, path.id, $change).await?.into()))
         }
     };
 }
@@ -451,20 +482,4 @@ user_change!(
     |role| admin::Change::Revoke(role.expect("route has role")),
     ("id" = Uuid, Path),
     ("role" = String, Path)
-);
-user_change!(
-    disable_user,
-    post,
-    "/api/v1/admin/users/{id}/disable",
-    "Disables the account and ends all its sessions. Idempotent; audited.",
-    |_role| admin::Change::Disable,
-    ("id" = Uuid, Path)
-);
-user_change!(
-    enable_user,
-    post,
-    "/api/v1/admin/users/{id}/enable",
-    "Re-enables a disabled account. Idempotent; audited.",
-    |_role| admin::Change::Enable,
-    ("id" = Uuid, Path)
 );

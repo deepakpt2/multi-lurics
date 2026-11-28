@@ -31,6 +31,11 @@ pub fn app_with(pool: PgPool, tweak: impl FnOnce(&mut Config)) -> App {
         session_ttl_hours: 1,
         cookie_secure: true,
         db_max_connections: 5,
+        worker_db_max_connections: 2,
+        db_min_connections: 0,
+        db_acquire_timeout_secs: 5,
+        db_idle_timeout_secs: 600,
+        db_max_lifetime_secs: 1800,
         dev_mailbox_dir: None,
         search_rate_per_min: 600,
         auth_rate_per_min: 100_000,
@@ -56,7 +61,16 @@ pub fn app_with(pool: PgPool, tweak: impl FnOnce(&mut Config)) -> App {
         home_refresh_secs: 3600,
     };
     tweak(&mut config);
-    App::new(pool, Arc::new(config))
+    App::new(one_connection(&pool), Arc::new(config))
+}
+
+/// The app under test gets a single database connection. A request that held one while waiting for another
+/// would time out here, instead of using up the real pool only once enough requests arrive together.
+fn one_connection(pool: &PgPool) -> PgPool {
+    sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(std::time::Duration::from_secs(10))
+        .connect_lazy_with((*pool.connect_options()).clone())
 }
 
 pub fn router(pool: &PgPool) -> Router {
@@ -183,4 +197,66 @@ pub async fn signed_in(pool: &PgPool, r: &Router, email: &str, role: Option<Role
     .await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
     (user_id, res.session_cookie().expect("session cookie"))
+}
+
+/// A song made directly through the shared save path, so a test can have one without lyrics (the form
+/// itself asks for them). `body` takes the fields of `POST /api/v1/songs`; `category` defaults to
+/// `non_film` and `language` to English. Returns the song as the API shows it.
+pub async fn new_song(pool: &PgPool, cookie: &str, mut body: Value) -> Value {
+    let app = app(pool.clone());
+    let fields = body.as_object_mut().expect("a song is an object");
+    fields.entry("category").or_insert_with(|| json!("non_film"));
+    fields.entry("language").or_insert_with(|| json!("en"));
+    let token = cookie.split_once('=').expect("session cookie").1;
+    let who = application::auth::authenticate(&app, token)
+        .await
+        .unwrap()
+        .expect("signed in");
+    let parsed: api::songs::SongCreate = serde_json::from_value(body.clone()).expect("song fields");
+    let (input, blocks, allow_duplicate) = parsed.into_parts();
+    let meta = application::RequestMeta {
+        request_id: None,
+        user_agent: None,
+    };
+    let saved = application::songs::save_new(&app, &who, &meta, input, &blocks, allow_duplicate)
+        .await
+        .unwrap_or_else(|e| panic!("song {body}: {e:?}"));
+    let res = get(&api::router(app), &format!("/api/v1/songs/{}", saved.id), Some(cookie)).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+    res.body
+}
+
+/// Publishes lyrics on a song, which is what makes it public. The text is made of nothing a search test
+/// looks for.
+pub async fn publish_lyrics(r: &Router, moderator: &str, song: &str) -> Value {
+    let res = post(
+        r,
+        &format!("/api/v1/songs/{song}/contributions"),
+        json!({ "type": "translation", "language": "fr", "script": "Latn", "body": "qqxv jjkw" }),
+        Some(moderator),
+    )
+    .await;
+    assert_eq!(res.body["status"], "published", "{}", res.body);
+    res.body
+}
+
+/// A complete `POST /api/v1/songs` request (the required fields and one set of lyrics) with `extra` on top.
+pub fn song_form(extra: Value) -> Value {
+    let mut body = json!({ "title": "Song", "category": "non_film", "language": "en",
+                           "lyrics": [{ "type": "original", "body": "words" }] });
+    for (k, v) in extra.as_object().expect("song fields") {
+        body[k] = v.clone();
+    }
+    body
+}
+
+/// Edits a song. On success the answer is the song as it now reads, otherwise the refusal.
+pub async fn patch_song(r: &Router, id: &str, body: Value, cookie: Option<&str>) -> Res {
+    let uri = format!("/api/v1/songs/{id}");
+    let res = send(r, Method::PATCH, &uri, Some(body), cookie).await;
+    if res.status == StatusCode::OK {
+        get(r, &uri, cookie).await
+    } else {
+        res
+    }
 }

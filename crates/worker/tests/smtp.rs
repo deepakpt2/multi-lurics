@@ -80,9 +80,21 @@ async fn verification_mail_is_delivered_with_its_link(pool: PgPool) {
         json!({ "to": "reader@example.org", "display_name": "Reader", "locale": "en", "link": "https://lyrics.example/en/verify#token=abc123" }),
     )
     .await;
-    assert_eq!(run_once(&pool, &smtp).await.unwrap(), 1);
-    let sent = server.await.unwrap();
-    assert!(processed(&pool, id).await);
+    let second = enqueue(
+        &pool,
+        "email.password_changed",
+        json!({ "to": "reader@example.org", "locale": "en" }),
+    )
+    .await;
+    assert_eq!(run_once(&pool, &smtp).await.unwrap(), 2);
+    // Both went over one connection (the fake server accepts only one), which closes with the mailer.
+    assert!(processed(&pool, id).await && processed(&pool, second).await);
+    drop(smtp);
+    let sent = tokio::time::timeout(std::time::Duration::from_secs(10), server)
+        .await
+        .expect("the mailer closes its connection")
+        .unwrap();
+    assert!(sent.contains("Subject: Your password was changed"), "{sent}");
     assert!(sent.contains("Subject: Confirm your email"), "{sent}");
     assert!(sent.contains("https://lyrics.example/en/verify#token=abc123"), "{sent}");
     assert!(sent.contains("reader@example.org"));

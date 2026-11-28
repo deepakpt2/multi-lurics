@@ -8,8 +8,12 @@ export type Pane = { key: string; type: LyricType; lyricId: string | null };
 
 export const isType = (s: string): s is LyricType => (TYPES as readonly string[]).includes(s);
 
-let counter = 0;
-const nextKey = () => `pane-${++counter}`;
+/**
+ * Column keys come from the columns themselves. A running counter would keep climbing on the server
+ * while every browser starts from one, and the served page would not match what the browser draws.
+ */
+const keyOf = (n: number) => `pane-${n}`;
+const nextKey = (panes: Pane[]) => keyOf(1 + Math.max(0, ...panes.map((p) => Number(p.key.slice("pane-".length)) || 0)));
 
 /** The lyrics of one type, in the order the page lists them (the primary original first). */
 export const ofType = (lyrics: Lyric[], type: LyricType) => lyrics.filter((l) => l.type === type);
@@ -18,15 +22,15 @@ export const ofType = (lyrics: Lyric[], type: LyricType) => lyrics.filter((l) =>
 export function initialPanes(lyrics: Lyric[], wanted?: string[]): Pane[] {
   const picked = (wanted ?? []).map((id) => lyrics.find((l) => l.id === id)).filter((l): l is Lyric => !!l);
   const first = picked.length > 0 ? picked : lyrics.slice(0, 1);
-  if (first.length === 0) return [{ key: nextKey(), type: "original", lyricId: null }];
-  return first.map((l) => ({ key: nextKey(), type: l.type as LyricType, lyricId: l.id }));
+  if (first.length === 0) return [{ key: keyOf(1), type: "original", lyricId: null }];
+  return first.map((l, i) => ({ key: keyOf(i + 1), type: l.type as LyricType, lyricId: l.id }));
 }
 
 /** A new, empty column. Its type is the first one that still has something not shown, so the picker starts useful. */
 export function emptyPane(lyrics: Lyric[], panes: Pane[]): Pane {
   const shown = new Set(panes.map((p) => p.lyricId));
   const type = TYPES.find((t) => ofType(lyrics, t).some((l) => !shown.has(l.id))) ?? "translation";
-  return { key: nextKey(), type, lyricId: null };
+  return { key: nextKey(panes), type, lyricId: null };
 }
 
 /** Changing a column's type keeps its lyric only when that lyric is of the new type. */

@@ -6,8 +6,8 @@ export type ImportResult = components["schemas"]["ImportRowResult"];
 
 /** The columns of the import file, in the order the template shows them. */
 export const COLUMNS = [
-  "title", "language", "script", "lyrics", "album", "album_kind", "year", "singers", "composers", "lyricists", "category",
-  "religion", "deity", "raga", "devotional_form", "source_work", "occasions", "tags", "youtube",
+  "title", "original_title", "category", "language", "singers", "composers", "lyricists", "album", "album_kind", "year",
+  "religion", "deity", "devotional_form", "source_work", "occasions", "raga", "tags", "youtube", "script", "lyrics",
 ] as const;
 export type Column = (typeof COLUMNS)[number];
 
@@ -15,11 +15,12 @@ const LISTS: ReadonlySet<Column> = new Set(["singers", "composers", "lyricists",
 
 /** Other names a column goes by in spreadsheets people already have. */
 const ALIASES: Record<string, Column> = {
-  song: "title", song_title: "title", name: "title",
+  song: "title", song_title: "title", name: "title", english_title: "title", name_in_english: "title",
+  native_title: "original_title", title_in_language: "original_title",
   lang: "language", lyrics_language: "language",
   lyric: "lyrics", text: "lyrics", body: "lyrics", lyrics_text: "lyrics",
   film: "album", movie: "album", album_name: "album", film_name: "album",
-  type: "album_kind", kind: "album_kind",
+  type: "category", song_type: "category", kind: "album_kind",
   singer: "singers", artist: "singers", artists: "singers", vocals: "singers",
   composer: "composers", music: "composers", music_director: "composers",
   lyricist: "lyricists", writer: "lyricists", written_by: "lyricists", lyrics_by: "lyricists",
@@ -60,7 +61,8 @@ export function parseImport(text: string): Parsed {
         if (v !== "") row.year = Number.isFinite(n) ? n : -1;
       } else if (col === "lyrics") row.lyrics = (cells[i] ?? "").replace(/\r\n?/g, "\n").trim();
       else if (LISTS.has(col)) row[col] = list(v);
-      else row[col] = col === "category" ? v.toLowerCase() : v;
+      // "Non-film", "non film" and "non_film" are the same type.
+      else row[col] = col === "category" ? normalize(v) : v;
     });
     if (film && row.album && !row.album_kind) row.album_kind = "soundtrack";
     return row as ImportRow;
@@ -68,9 +70,16 @@ export function parseImport(text: string): Parsed {
   return { rows, columns, ignored };
 }
 
-/** A starting file: the header, one film song, one devotional piece. */
+/** A starting file: the header, one film song, one devotional song. */
 export function template(): string {
-  const film = ["Kaatrin Mozhi", "ml", "", "ഒന്നാം വരി\nരണ്ടാം വരി", "Kireedam", "soundtrack", "1989", "M. G. Sreekumar; K. S. Chithra", "Johnson", "Kaithapram", "mainstream", "", "", "", "", "", "", "film; duet", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"];
-  const bhajan = ["Hanuman Chalisa", "hi", "", "श्रीगुरु चरन सरोज रज\nनिज मनु मुकुरु सुधारि", "", "", "", "", "", "Tulsidas", "devotional", "hindu", "Hanuman", "", "chalisa", "Ramcharitmanas", "Tuesday; Hanuman Jayanti", "bhajan; morning", ""];
-  return toCsv([[...COLUMNS], film, bhajan]);
+  const row = (values: Partial<Record<Column, string>>) => COLUMNS.map((c) => values[c] ?? "");
+  const film = row({
+    title: "Kaatrin Mozhi", original_title: "കാറ്റിൻ മൊഴി", category: "film", language: "ml", singers: "M. G. Sreekumar; K. S. Chithra", composers: "Johnson",
+    lyricists: "Kaithapram", album: "Kireedam", album_kind: "soundtrack", year: "1989", tags: "duet", youtube: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", lyrics: "ഒന്നാം വരി\nരണ്ടാം വരി",
+  });
+  const chalisa = row({
+    title: "Hanuman Chalisa", original_title: "हनुमान चालीसा", category: "devotional", language: "hi", lyricists: "Tulsidas", religion: "hindu", deity: "Hanuman",
+    devotional_form: "chalisa", source_work: "Ramcharitmanas", occasions: "Tuesday; Hanuman Jayanti", tags: "bhajan; morning", lyrics: "श्रीगुरु चरन सरोज रज\nनिज मनु मुकुरु सुधारि",
+  });
+  return toCsv([[...COLUMNS], film, chalisa]);
 }

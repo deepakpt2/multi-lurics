@@ -93,11 +93,7 @@ pub async fn home(app: &App, lang: Option<&str>) -> Result<Home, AppError> {
     let artist_ids = ids_of("popular_artists");
 
     // Songs: the same cards the browse page shows (title, singers, public page).
-    let song_rows: Vec<SongRow> =
-        sqlx::query_as("SELECT id, title, year, 0::bigint AS total FROM compositions WHERE id = ANY($1)")
-            .bind(&song_ids)
-            .fetch_all(&mut *conn)
-            .await?;
+    let song_rows: Vec<SongRow> = infrastructure::browse::songs_by_id(&mut conn, &song_ids).await?;
     drop(conn);
     let song_cards = cards(app, song_rows.clone(), lang).await?;
     let cards_by_id: HashMap<Uuid, _> = song_rows.iter().map(|r| r.id).zip(song_cards).collect();

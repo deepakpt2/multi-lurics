@@ -1,12 +1,12 @@
 //! HTTP adapter: routing, extractors, problem+json, OpenAPI. No business rules here.
 
+pub mod accounts;
 pub mod articles;
 pub mod browse;
 pub mod captcha;
-pub mod corrections;
 pub mod catalogue;
 pub mod community;
-pub mod contribute;
+pub mod corrections;
 pub mod entities;
 pub mod extract;
 pub mod home;
@@ -18,13 +18,16 @@ pub mod lyrics;
 pub mod metadata;
 pub mod metrics;
 pub mod middleware;
+pub mod moderation;
 pub mod oauth;
 pub mod problem;
 pub mod ratelimit;
 pub mod routes;
 pub mod search;
 pub mod seo;
+pub mod songs;
 
+use accounts as acc;
 use application::App;
 use articles as art;
 use axum::routing::{get, post};
@@ -33,7 +36,6 @@ use browse as brw;
 use captcha as cpt;
 use catalogue as cat;
 use community as com;
-use contribute as ctb;
 use entities as ent;
 use home as hm;
 use images as img;
@@ -41,8 +43,10 @@ use import as imp;
 use localization as loc;
 use lyrics as lyr;
 use metadata as mdt;
+use moderation as mdn;
 use search as srch;
 use seo as seo_api;
+use songs as sng;
 use tower_http::trace::TraceLayer;
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
 use utoipa::{Modify, OpenApi};
@@ -56,17 +60,18 @@ use utoipa::{Modify, OpenApi};
         routes::request_password_reset, routes::confirm_password_reset,
         oauth::providers, oauth::google_start, oauth::google_callback,
         routes::me, routes::list_audit_events,
-        routes::list_users, routes::grant_user_role, routes::revoke_user_role, routes::disable_user, routes::enable_user,
+        routes::list_users, routes::grant_user_role, routes::revoke_user_role,
+        acc::user_activity, acc::disable_user, acc::enable_user, acc::verify_user_email, acc::send_user_password_reset,
+        mdn::create_removal, mdn::list_removals, mdn::restore_removal, mdn::summary, mdn::merge_songs,
+        mdn::list_terms, mdn::rename_term, loc::alias_queue, legal::my_takedowns,
         catalogue::list_artists, catalogue::create_artist, catalogue::get_artist, catalogue::update_artist,
-        catalogue::list_compositions, catalogue::create_composition, catalogue::get_composition,
-        catalogue::update_composition,
-        catalogue::list_recordings, catalogue::create_recording, catalogue::get_recording, catalogue::update_recording,
+        sng::list_songs, sng::create_song, sng::get_song, sng::update_song, sng::song_lyrics, sng::add_song_lyrics,
         catalogue::list_albums, catalogue::create_album, catalogue::get_album, catalogue::update_album,
         loc::list_languages, loc::list_scripts,
         loc::create_localization, loc::list_entity_localizations, loc::get_localization, loc::update_localization,
         loc::verify_localization, loc::reject_localization, loc::list_revisions, loc::moderation_queue,
         loc::create_alias, loc::list_aliases, loc::verify_alias, loc::reject_alias,
-        loc::set_default_language, loc::list_taxonomy, loc::create_taxonomy, loc::get_taxonomy,
+        loc::set_default_language,
         lyr::create_contribution, lyr::list_contributions, lyr::get_contribution, lyr::create_revision,
         lyr::list_revisions, lyr::get_revision, lyr::diff_revisions, lyr::approve_contribution,
         lyr::publish_contribution, lyr::reject_contribution, lyr::contribution_queue, lyr::my_contributions,
@@ -76,7 +81,7 @@ use utoipa::{Modify, OpenApi};
         ent::merge_entities,
         brw::songs, brw::facet, brw::suggest,
         hm::home, hm::record_view, hm::pick_state, hm::pick, hm::unpick,
-        imp::import_songs, ctb::contribute_song, ctb::add_song_lyrics, mdt::create_metadata,
+        imp::import_songs, mdt::create_metadata,
         cpt::config, art::list, art::home, art::read, art::create, art::update, art::set_home, art::delete, art::images, art::upload_image, art::delete_image,
         img::limits, img::upload, img::withdraw, img::entity_images, img::media, img::queue, img::approve, img::reject,
         srch::search, srch::suggest, srch::suggestion_accepted, srch::metrics,
@@ -115,7 +120,7 @@ pub fn router(app: App) -> Router {
     // Lyric responses depend on who is asking: never stored by a shared cache or CDN.
     let lyrics = Router::new()
         .route(
-            "/recordings/{id}/contributions",
+            "/songs/{id}/contributions",
             get(lyr::list_contributions).post(lyr::create_contribution),
         )
         .route("/contributions/{id}", get(lyr::get_contribution))
@@ -138,6 +143,27 @@ pub fn router(app: App) -> Router {
             "/admin/trust-policy",
             get(lyr::get_trust_policy).put(lyr::set_trust_policy),
         )
+        .layer(axum::middleware::from_fn(middleware::no_store));
+
+    // What songs, artists and albums show depends on the caller (unreviewed and removed records), and songs
+    // say whether the caller may change them: never stored by a shared cache.
+    let songs = Router::new()
+        .route("/songs", get(sng::list_songs))
+        .route(
+            "/songs",
+            post(sng::create_song).layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)),
+        )
+        .route(
+            "/songs/{id}",
+            get(sng::get_song)
+                .patch(sng::update_song)
+                .layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)),
+        )
+        .route("/songs/{id}/lyrics", get(sng::song_lyrics).post(sng::add_song_lyrics))
+        .route("/artists", get(cat::list_artists).post(cat::create_artist))
+        .route("/artists/{id}", get(cat::get_artist).patch(cat::update_artist))
+        .route("/albums", get(cat::list_albums).post(cat::create_album))
+        .route("/albums/{id}", get(cat::get_album).patch(cat::update_album))
         .layer(axum::middleware::from_fn(middleware::no_store));
 
     // Comparison and community: caller-specific or must reflect unpublishing at once.
@@ -186,6 +212,25 @@ pub fn router(app: App) -> Router {
         )
         .layer(axum::middleware::from_fn(middleware::no_store));
 
+    // Staff tools and account administration: caller-specific.
+    let staff = Router::new()
+        .route(
+            "/moderation/removals",
+            get(mdn::list_removals).post(mdn::create_removal),
+        )
+        .route("/moderation/removals/{id}/restore", post(mdn::restore_removal))
+        .route("/moderation/summary", get(mdn::summary))
+        .route("/moderation/song-merges", post(mdn::merge_songs))
+        .route("/moderation/terms/{kind}", get(mdn::list_terms))
+        .route("/moderation/terms/{kind}/{id}", axum::routing::patch(mdn::rename_term))
+        .route("/moderation/aliases", get(loc::alias_queue))
+        .route("/admin/users/{id}/activity", get(acc::user_activity))
+        .route("/admin/users/{id}/disable", post(acc::disable_user))
+        .route("/admin/users/{id}/enable", post(acc::enable_user))
+        .route("/admin/users/{id}/verify-email", post(acc::verify_user_email))
+        .route("/admin/users/{id}/password-reset", post(acc::send_user_password_reset))
+        .layer(axum::middleware::from_fn(middleware::no_store));
+
     // Legal: filing is public but throttled per client; staff and appeal steps are caller-specific.
     let legal_limiter = std::sync::Arc::new(ratelimit::RateLimiter::new(app.config.auth_rate_per_min));
     let legal = Router::new()
@@ -199,6 +244,7 @@ pub fn router(app: App) -> Router {
         )
         .route("/admin/legal/appeals", get(legal::takedown_appeal_queue))
         .route("/admin/legal/appeals/{id}/decide", post(legal::decide_takedown_appeal))
+        .route("/me/legal-notices", get(legal::my_takedowns))
         .layer(axum::middleware::from_fn(middleware::no_store));
 
     // Typeahead is public and cheap to abuse: a per-client bucket sits in front of it.
@@ -234,22 +280,6 @@ pub fn router(app: App) -> Router {
             "/admin/users/{id}/roles/{role}",
             axum::routing::put(routes::grant_user_role).delete(routes::revoke_user_role),
         )
-        .route("/admin/users/{id}/disable", post(routes::disable_user))
-        .route("/admin/users/{id}/enable", post(routes::enable_user))
-        .route("/artists", get(cat::list_artists).post(cat::create_artist))
-        .route("/artists/{id}", get(cat::get_artist).patch(cat::update_artist))
-        .route(
-            "/compositions",
-            get(cat::list_compositions).post(cat::create_composition),
-        )
-        .route(
-            "/compositions/{id}",
-            get(cat::get_composition).patch(cat::update_composition),
-        )
-        .route("/recordings", get(cat::list_recordings).post(cat::create_recording))
-        .route("/recordings/{id}", get(cat::get_recording).patch(cat::update_recording))
-        .route("/albums", get(cat::list_albums).post(cat::create_album))
-        .route("/albums/{id}", get(cat::get_album).patch(cat::update_album))
         .route("/languages", get(loc::list_languages))
         .route("/scripts", get(loc::list_scripts))
         .route(
@@ -274,8 +304,6 @@ pub fn router(app: App) -> Router {
         .route("/aliases/{id}/verify", post(loc::verify_alias))
         .route("/aliases/{id}/reject", post(loc::reject_alias))
         .route("/moderation/localizations", get(loc::moderation_queue))
-        .route("/taxonomy/{kind}", get(loc::list_taxonomy).post(loc::create_taxonomy))
-        .route("/taxonomy/{kind}/{id}", get(loc::get_taxonomy))
         .route("/entities/suggest", get(ent::suggest))
         .route("/entities/proposals", post(ent::create_proposal))
         .route("/entities/proposals/{id}/approve", post(ent::approve_proposal))
@@ -294,11 +322,6 @@ pub fn router(app: App) -> Router {
             "/import/songs",
             post(imp::import_songs).layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
         )
-        .route(
-            "/contribute/song",
-            post(ctb::contribute_song).layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)),
-        )
-        .route("/compositions/{id}/lyrics", post(ctb::add_song_lyrics))
         .route("/admin/metadata", post(mdt::create_metadata))
         .route("/articles", get(art::list).post(art::create))
         .route("/articles/home", get(art::home))
@@ -336,7 +359,9 @@ pub fn router(app: App) -> Router {
         .merge(typeahead)
         .merge(community)
         .merge(legal)
-        .merge(lyrics);
+        .merge(lyrics)
+        .merge(songs)
+        .merge(staff);
 
     Router::new()
         .route("/healthz", get(routes::healthz))

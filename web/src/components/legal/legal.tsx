@@ -131,12 +131,13 @@ function NoticeRow({ n, onDone }: { n: S["Notice"]; onDone: () => void }) {
       <p>
         <span className="badge">{t(`kindsShort.${n.kind as "copyright"}`)}</span> <span className="badge">{t(`statuses.${n.status as "open"}`)}</span>{" "}
         <span dir="ltr">{n.reference}</span>{" "}
-        {n.contribution_id && <Link href={`/contributions/${n.contribution_id}`}>{t("open")}</Link>}
+        {n.contribution_id && <Link href={`/contributions/${n.contribution_id}`}>{n.song_title ?? t("open")}</Link>}
       </p>
       <p className="muted">
         <bdi>{t("from", { name: n.contact_name, email: n.contact_email })}</bdi>
       </p>
       <p dir="auto">{n.statement}</p>
+      {n.status !== "open" && n.decision_note && <p dir="auto">{t("decisionNote", { note: n.decision_note })}</p>}
       {n.status === "open" && (
         <>
           <div className="field">
@@ -163,24 +164,47 @@ function NoticeRow({ n, onDone }: { n: S["Notice"]; onDone: () => void }) {
   );
 }
 
+const NOTICE_STATUSES = ["open", "taken_down", "rejected", "closed", "reinstated"] as const;
+
 export function NoticeQueue() {
   const t = useTranslations("legal");
   const tm = useTranslations("catalogue");
-  const list = usePaged<S["Notice"]>("legal-notices", (cursor) => call(api.GET("/api/v1/moderation/legal/notices", { params: { query: { cursor } } })));
-  if (list.status === "loading") return <LoadingState />;
-  if (list.status === "error") return <ProblemAlert error={list.error} onReload={list.retry} />;
-  if (list.items.length === 0) return <EmptyState title={t("noNotices")} />;
+  const id = useId();
+  const [status, setStatus] = useState<(typeof NOTICE_STATUSES)[number]>("open");
+  const list = usePaged<S["Notice"]>(`legal-notices:${status}`, (cursor) => call(api.GET("/api/v1/moderation/legal/notices", { params: { query: { status, cursor } } })));
   return (
     <>
-      <ul className="proposals">
-        {list.items.map((n) => (
-          <NoticeRow key={n.id} n={n} onDone={list.retry} />
-        ))}
-      </ul>
-      {list.hasMore && (
-        <button type="button" className="button" onClick={list.loadMore}>
-          {tm("loadMore")}
-        </button>
+      <div className="filters">
+        <div className="field">
+          <label htmlFor={id}>{t("show")}</label>
+          <select id={id} value={status} onChange={(e) => setStatus(e.target.value as (typeof NOTICE_STATUSES)[number])}>
+            {NOTICE_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {t(`statuses.${s}`)}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      {list.status === "loading" ? (
+        <LoadingState />
+      ) : list.status === "error" ? (
+        <ProblemAlert error={list.error} onReload={list.retry} />
+      ) : list.items.length === 0 ? (
+        <EmptyState title={status === "open" ? t("noNotices") : t("noneListed")} />
+      ) : (
+        <>
+          <ul className="proposals">
+            {list.items.map((n) => (
+              <NoticeRow key={n.id} n={n} onDone={list.retry} />
+            ))}
+          </ul>
+          {list.hasMore && (
+            <button type="button" className="button" onClick={list.loadMore}>
+              {tm("loadMore")}
+            </button>
+          )}
+        </>
       )}
     </>
   );

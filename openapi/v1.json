@@ -34,6 +34,43 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "actor_id",
+            "in": "query",
+            "description": "Who acted.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "description": "The start of an action name, such as `comment.` or `admin.user_disabled`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "target_type",
+            "in": "query",
+            "description": "What was acted on, such as `contribution` or `user`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "target_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -604,6 +641,24 @@
             }
           },
           {
+            "name": "role",
+            "in": "query",
+            "description": "`moderator` or `admin`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "`unverified`, `active` or `disabled`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
@@ -681,13 +736,12 @@
         ]
       }
     },
-    "/api/v1/admin/users/{id}/disable": {
-      "post": {
+    "/api/v1/admin/users/{id}/activity": {
+      "get": {
         "tags": [
           "admin"
         ],
-        "description": "Disables the account and ends all its sessions. Idempotent; audited.",
-        "operationId": "disable_user",
+        "operationId": "user_activity",
         "parameters": [
           {
             "name": "id",
@@ -705,7 +759,84 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminUser"
+                  "$ref": "#/components/schemas/UserActivity"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/disable": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "description": "Disables the account, ends its sessions and removes the chosen contributions. Calling it again removes more. Audited.",
+        "operationId": "disable_user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserDisable"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountChange"
                 }
               }
             }
@@ -773,7 +904,7 @@
         "tags": [
           "admin"
         ],
-        "description": "Re-enables a disabled account. Idempotent; audited.",
+        "description": "Re-enables a disabled account and undoes the chosen removals. Audited.",
         "operationId": "enable_user",
         "parameters": [
           {
@@ -786,13 +917,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserEnable"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminUser"
+                  "$ref": "#/components/schemas/AccountChange"
                 }
               }
             }
@@ -828,7 +969,7 @@
             }
           },
           "409": {
-            "description": "`own_account`: admins cannot change their own account",
+            "description": "`own_account`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -839,6 +980,75 @@
           },
           "422": {
             "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/password-reset": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "send_user_password_reset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "A password reset message was queued"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`account_disabled`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1043,6 +1253,83 @@
         ]
       }
     },
+    "/api/v1/admin/users/{id}/verify-email": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "description": "Confirms the email address on the person's behalf.",
+        "operationId": "verify_user_email",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUser"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`own_account` or `account_disabled`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/albums": {
       "get": {
         "tags": [
@@ -1072,7 +1359,7 @@
           {
             "name": "artist_id",
             "in": "query",
-            "description": "Albums crediting this artist.",
+            "description": "Albums with a song this artist is credited on.",
             "required": false,
             "schema": {
               "type": "string",
@@ -1085,14 +1372,6 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/AlbumKind"
-            }
-          },
-          {
-            "name": "barcode",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
             }
           },
           {
@@ -2078,14 +2357,6 @@
             }
           },
           {
-            "name": "isni",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "prefix",
             "in": "query",
             "description": "Case-insensitive name prefix.",
@@ -2737,9 +3008,18 @@
             }
           },
           {
+            "name": "text",
+            "in": "query",
+            "description": "Words to search for in song, singer, writer, composer and album names, raga, deity, tags and published\nlyrics. May repeat (up to 5); all must be found.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "artist",
             "in": "query",
-            "description": "Filters: each is the slug of an artist, singer, lyricist, composer or album, or the value of a raga,\ndeity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match (AND).",
+            "description": "Filters: each is the slug of an artist, singer, lyricist, composer or album, or the value of a raga,\ndeity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match, except that\nseveral values of a kind a song has only one of (album, raga, deity, religion, category, form, language)\nmatch any of them.",
             "required": false,
             "schema": {
               "type": "string"
@@ -2917,9 +3197,18 @@
             }
           },
           {
+            "name": "text",
+            "in": "query",
+            "description": "Words to search for in song, singer, writer, composer and album names, raga, deity, tags and published\nlyrics. May repeat (up to 5); all must be found.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "artist",
             "in": "query",
-            "description": "Filters: each is the slug of an artist, singer, lyricist, composer or album, or the value of a raga,\ndeity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match (AND).",
+            "description": "Filters: each is the slug of an artist, singer, lyricist, composer or album, or the value of a raga,\ndeity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match, except that\nseveral values of a kind a song has only one of (album, raga, deity, religion, category, form, language)\nmatch any of them.",
             "required": false,
             "schema": {
               "type": "string"
@@ -3025,7 +3314,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Songs with a published lyric that match every filter.",
+            "description": "Songs with a published lyric that match the filters.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3087,9 +3376,18 @@
             }
           },
           {
+            "name": "text",
+            "in": "query",
+            "description": "Words to search for in song, singer, writer, composer and album names, raga, deity, tags and published\nlyrics. May repeat (up to 5); all must be found.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "artist",
             "in": "query",
-            "description": "Filters: each is the slug of an artist, singer, lyricist, composer or album, or the value of a raga,\ndeity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match (AND).",
+            "description": "Filters: each is the slug of an artist, singer, lyricist, composer or album, or the value of a raga,\ndeity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match, except that\nseveral values of a kind a song has only one of (album, raga, deity, religion, category, form, language)\nmatch any of them.",
             "required": false,
             "schema": {
               "type": "string"
@@ -3452,485 +3750,6 @@
             }
           }
         }
-      }
-    },
-    "/api/v1/compositions": {
-      "get": {
-        "tags": [
-          "catalogue"
-        ],
-        "operationId": "list_compositions",
-        "parameters": [
-          {
-            "name": "cursor",
-            "in": "query",
-            "description": "Opaque cursor from a previous page's `next_cursor`.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "Page size, 1–100 (default 25).",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          },
-          {
-            "name": "artist_id",
-            "in": "query",
-            "description": "Compositions crediting this artist.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "iswc",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "prefix",
-            "in": "query",
-            "description": "Case-insensitive title prefix.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "category",
-            "in": "query",
-            "description": "`mainstream` or `devotional`.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "raga",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "deity",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "tag",
-            "in": "query",
-            "description": "Songs carrying this tag.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "lang",
-            "in": "query",
-            "description": "Display language tag: `ml`, `ar-EG`, `sr-Latn`. Unknown languages are rejected (422).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CompositionPage"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "catalogue"
-        ],
-        "operationId": "create_composition",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CompositionCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CompositionDetail"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/api/v1/compositions/{id}": {
-      "get": {
-        "tags": [
-          "catalogue"
-        ],
-        "operationId": "get_composition",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "lang",
-            "in": "query",
-            "description": "Display language tag: `ml`, `ar-EG`, `sr-Latn`. Unknown languages are rejected (422).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CompositionDetail"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      },
-      "patch": {
-        "tags": [
-          "catalogue"
-        ],
-        "operationId": "update_composition",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CompositionPatch"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CompositionDetail"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/api/v1/compositions/{id}/lyrics": {
-      "post": {
-        "tags": [
-          "contribute"
-        ],
-        "operationId": "add_song_lyrics",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LyricBlock"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LyricAdded"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/api/v1/contribute/song": {
-      "post": {
-        "tags": [
-          "contribute"
-        ],
-        "operationId": "contribute_song",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SongSubmission"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SongMade"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`possible_duplicate`: a song with this title is already on the album; `candidates` lists them.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
       }
     },
     "/api/v1/contributions/{id}": {
@@ -5247,7 +5066,7 @@
             }
           },
           "409": {
-            "description": "`version_conflict`, `already_merged`, or an ambiguity that is never merged: `identifier_mismatch`, `kind_mismatch`, `track_conflict`",
+            "description": "`version_conflict`, `already_merged`, or an ambiguity that is never merged: `kind_mismatch`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5521,7 +5340,7 @@
           {
             "name": "type",
             "in": "query",
-            "description": "`artist`, `album`, `label`, `publisher`, `genre`, `language` or `script`. Songwriters and\ntranslators are artists.",
+            "description": "`artist`, `album`, `raga`, `deity`, `tag`, `language` or `script`. Songwriters and\ntranslators are artists.",
             "required": false,
             "schema": {
               "type": "string"
@@ -7550,6 +7369,41 @@
         ]
       }
     },
+    "/api/v1/me/legal-notices": {
+      "get": {
+        "tags": [
+          "legal"
+        ],
+        "operationId": "my_takedowns",
+        "responses": {
+          "200": {
+            "description": "Takedowns of the caller's own work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakedownList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/me/profile": {
       "put": {
         "tags": [
@@ -7707,6 +7561,81 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/moderation/aliases": {
+      "get": {
+        "tags": [
+          "moderation"
+        ],
+        "operationId": "alias_queue",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–100 (default 25).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "`pending`, `verified` or `rejected`. Only moderators may ask for anything but `verified`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AliasPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
       }
     },
     "/api/v1/moderation/appeals": {
@@ -8716,6 +8645,266 @@
         ]
       }
     },
+    "/api/v1/moderation/removals": {
+      "get": {
+        "tags": [
+          "moderation"
+        ],
+        "operationId": "removals_list",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "description": "`removed` (default), `restored` or `all`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "description": "Content made by this account.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovalPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refusals are audited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "moderation"
+        ],
+        "operationId": "removals_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemovalCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Taken down",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Removal"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refusals are audited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`already_removed`, `comment_not_visible` or `invalid_state_transition`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/moderation/removals/{id}/restore": {
+      "post": {
+        "tags": [
+          "moderation"
+        ],
+        "operationId": "removals_restore",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Restored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Removal"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refusals are audited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`already_restored`, `song_hidden`, `replaced`, `merged` or `changed_since`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/moderation/reports": {
       "get": {
         "tags": [
@@ -8885,6 +9074,315 @@
         ]
       }
     },
+    "/api/v1/moderation/song-merges": {
+      "post": {
+        "tags": [
+          "moderation"
+        ],
+        "operationId": "song_merge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SongMergeCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Merged; it cannot be undone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SongMergeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`version_conflict` or `removed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/moderation/summary": {
+      "get": {
+        "tags": [
+          "moderation"
+        ],
+        "operationId": "moderation_summary",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModerationSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/moderation/terms/{kind}": {
+      "get": {
+        "tags": [
+          "moderation"
+        ],
+        "operationId": "terms_list",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`raga`, `deity` or `tag`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Names containing this.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Up to 100, by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TermList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/moderation/terms/{kind}/{id}": {
+      "patch": {
+        "tags": [
+          "moderation"
+        ],
+        "operationId": "terms_rename",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TermRename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Term"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`version_conflict`, or `name_taken` with the record that has the name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/pages/{scope}/{slug}": {
       "get": {
         "tags": [
@@ -8895,7 +9393,7 @@
           {
             "name": "scope",
             "in": "path",
-            "description": "`song`, `recording` or `artist`",
+            "description": "`song` or `artist`",
             "required": true,
             "schema": {
               "type": "string"
@@ -8952,502 +9450,6 @@
             }
           }
         }
-      }
-    },
-    "/api/v1/recordings": {
-      "get": {
-        "tags": [
-          "catalogue"
-        ],
-        "operationId": "list_recordings",
-        "parameters": [
-          {
-            "name": "cursor",
-            "in": "query",
-            "description": "Opaque cursor from a previous page's `next_cursor`.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "Page size, 1–100 (default 25).",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          },
-          {
-            "name": "composition_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "artist_id",
-            "in": "query",
-            "description": "Recordings crediting this artist.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "album_id",
-            "in": "query",
-            "description": "Recordings on this album.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "isrc",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "prefix",
-            "in": "query",
-            "description": "Case-insensitive title prefix.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "lang",
-            "in": "query",
-            "description": "Display language tag: `ml`, `ar-EG`, `sr-Latn`. Unknown languages are rejected (422).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecordingPage"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "catalogue"
-        ],
-        "operationId": "create_recording",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RecordingCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecordingDetail"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/api/v1/recordings/{id}": {
-      "get": {
-        "tags": [
-          "catalogue"
-        ],
-        "operationId": "get_recording",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "lang",
-            "in": "query",
-            "description": "Display language tag: `ml`, `ar-EG`, `sr-Latn`. Unknown languages are rejected (422).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecordingDetail"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      },
-      "patch": {
-        "tags": [
-          "catalogue"
-        ],
-        "operationId": "update_recording",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RecordingPatch"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecordingDetail"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/api/v1/recordings/{id}/contributions": {
-      "get": {
-        "tags": [
-          "lyrics"
-        ],
-        "operationId": "list_contributions",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "description": "Opaque cursor from a previous page's `next_cursor`.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "Page size, 1–100 (default 25).",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          },
-          {
-            "name": "type",
-            "in": "query",
-            "description": "`original`, `translation` or `transliteration`.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "language",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Published contributions only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ContributionPage"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "lyrics"
-        ],
-        "operationId": "create_contribution",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "description": "8–128 chars; a retry returns the first result",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ContributionCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Published at once when the trust policy allows, otherwise queued for review",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ContributionDetail"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
       }
     },
     "/api/v1/reports": {
@@ -9716,7 +9718,7 @@
           {
             "name": "type",
             "in": "query",
-            "description": "`compositions`, `recordings`, `artists`, `albums` or `contributors`. Required to use `cursor`.",
+            "description": "`songs`, `artists`, `albums` or `contributors`. Required to use `cursor`.",
             "required": false,
             "schema": {
               "type": "string"
@@ -9905,20 +9907,386 @@
         }
       }
     },
-    "/api/v1/taxonomy/{kind}": {
+    "/api/v1/songs": {
       "get": {
         "tags": [
-          "localization"
+          "songs"
         ],
-        "operationId": "list_taxonomy",
+        "operationId": "list_songs",
         "parameters": [
           {
-            "name": "kind",
-            "in": "path",
-            "description": "labels, publishers or genres",
-            "required": true,
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–100 (default 25).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "artist_id",
+            "in": "query",
+            "description": "Songs crediting this artist.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "album_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "description": "The song's language: `ml` or `mal`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "prefix",
+            "in": "query",
+            "description": "Case-insensitive title prefix.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SongCategory"
+            }
+          },
+          {
+            "name": "raga",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "deity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Display language tag: `ml`, `ar-EG`, `sr-Latn`. Unknown languages are rejected (422).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SongPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "songs"
+        ],
+        "operationId": "create_song",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SongCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SongSaved"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`possible_duplicate`: a song of this name is already on the album. `ambiguous_name`: a typed name means more than one record. `candidates` lists them.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/songs/{id}": {
+      "get": {
+        "tags": [
+          "songs"
+        ],
+        "operationId": "get_song",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Display language tag: `ml`, `ar-EG`, `sr-Latn`. Unknown languages are rejected (422).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SongDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "songs"
+        ],
+        "operationId": "update_song",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SongPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SongSaved"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/songs/{id}/contributions": {
+      "get": {
+        "tags": [
+          "lyrics"
+        ],
+        "operationId": "list_contributions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           },
           {
@@ -9941,9 +10309,17 @@
             }
           },
           {
-            "name": "lang",
+            "name": "type",
             "in": "query",
-            "description": "Display language tag: `ml`, `ar-EG`, `sr-Latn`. Unknown languages are rejected (422).",
+            "description": "`original`, `translation` or `transliteration`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
             "required": false,
             "schema": {
               "type": "string"
@@ -9952,11 +10328,11 @@
         ],
         "responses": {
           "200": {
-            "description": "",
+            "description": "Published contributions only",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaxonomyPage"
+                  "$ref": "#/components/schemas/ContributionPage"
                 }
               }
             }
@@ -9970,21 +10346,44 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       },
       "post": {
         "tags": [
-          "localization"
+          "lyrics"
         ],
-        "operationId": "create_taxonomy",
+        "operationId": "create_contribution",
         "parameters": [
           {
-            "name": "kind",
+            "name": "id",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "8–128 chars; a retry returns the first result",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           }
         ],
@@ -9992,7 +10391,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TaxonomyCreate"
+                "$ref": "#/components/schemas/ContributionCreate"
               }
             }
           },
@@ -10000,11 +10399,11 @@
         },
         "responses": {
           "201": {
-            "description": "",
+            "description": "Published at once when the trust policy allows, otherwise queued for review",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaxonomyItem"
+                  "$ref": "#/components/schemas/ContributionDetail"
                 }
               }
             }
@@ -10047,21 +10446,13 @@
         ]
       }
     },
-    "/api/v1/taxonomy/{kind}/{id}": {
+    "/api/v1/songs/{id}/lyrics": {
       "get": {
         "tags": [
-          "localization"
+          "songs"
         ],
-        "operationId": "get_taxonomy",
+        "operationId": "song_lyrics",
         "parameters": [
-          {
-            "name": "kind",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "id",
             "in": "path",
@@ -10070,30 +10461,28 @@
               "type": "string",
               "format": "uuid"
             }
-          },
-          {
-            "name": "lang",
-            "in": "query",
-            "description": "Display language tag: `ml`, `ar-EG`, `sr-Latn`. Unknown languages are rejected (422).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
           "200": {
-            "description": "",
+            "description": "The lyrics the caller may read, for the edit page",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaxonomyItem"
+                  "$ref": "#/components/schemas/SongLyrics"
                 }
               }
             }
           },
-          "301": {
-            "description": "Merged into another record; follow `Location`"
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "404": {
             "description": "",
@@ -10105,7 +10494,96 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "songs"
+        ],
+        "operationId": "add_song_lyrics",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LyricBlock"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SongSaved"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
       }
     },
     "/api/v1/users/{id}/profile": {
@@ -10254,6 +10732,38 @@
   },
   "components": {
     "schemas": {
+      "AccountChange": {
+        "type": "object",
+        "required": [
+          "user",
+          "removed",
+          "restored",
+          "not_restored"
+        ],
+        "properties": {
+          "not_restored": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Removals that could not be undone now, for example lyrics of a song that is still removed."
+          },
+          "removed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Contributions taken down."
+          },
+          "restored": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Removals undone."
+          },
+          "user": {
+            "$ref": "#/components/schemas/AdminUser"
+          }
+        }
+      },
       "AdminUser": {
         "type": "object",
         "required": [
@@ -10326,12 +10836,6 @@
           "updated_at"
         ],
         "properties": {
-          "barcode": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -10371,51 +10875,9 @@
           }
         }
       },
-      "AlbumAppearance": {
-        "type": "object",
-        "required": [
-          "display",
-          "album_id",
-          "title",
-          "position"
-        ],
-        "properties": {
-          "album_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "display": {
-            "$ref": "#/components/schemas/Display"
-          },
-          "position": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "title": {
-            "type": "string"
-          }
-        }
-      },
       "AlbumCreate": {
         "type": "object",
         "properties": {
-          "barcode": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "UPC/EAN (GTIN-8/12/13/14); check digit verified."
-          },
-          "credits": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/CreditInput"
-            },
-            "description": "Album credits (primary_artist, producer)."
-          },
           "kind": {
             "$ref": "#/components/schemas/AlbumKind"
           },
@@ -10428,17 +10890,6 @@
           },
           "title": {
             "type": "string"
-          },
-          "tracks": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Recording ids in track order (positions 1..n)."
           }
         }
       },
@@ -10450,21 +10901,15 @@
           {
             "type": "object",
             "required": [
-              "credits",
-              "tracks"
+              "songs"
             ],
             "properties": {
-              "credits": {
+              "songs": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/Credit"
-                }
-              },
-              "tracks": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/Track"
-                }
+                  "$ref": "#/components/schemas/AlbumSong"
+                },
+                "description": "The songs on the album, in the order they were added."
               }
             }
           }
@@ -10503,23 +10948,8 @@
       },
       "AlbumPatch": {
         "type": "object",
-        "description": "Absent fields are left unchanged; `null` clears; `credits`/`tracks`, when present, replace the list.",
+        "description": "Absent fields are left unchanged; `null` clears an optional field.",
         "properties": {
-          "barcode": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "credits": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/CreditInput"
-            }
-          },
           "expected_version": {
             "type": [
               "integer",
@@ -10549,16 +10979,26 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "AlbumSong": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "display"
+        ],
+        "properties": {
+          "display": {
+            "$ref": "#/components/schemas/Display"
           },
-          "tracks": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            }
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
@@ -10594,6 +11034,13 @@
           "entity_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "entity_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the record this is another name for."
           },
           "entity_type": {
             "type": "string"
@@ -10723,6 +11170,17 @@
           "status": {
             "type": "string",
             "description": "`open`, `upheld` or `denied`."
+          },
+          "target": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TargetPreview",
+                "description": "The comment under appeal. Given in the moderation queue."
+              }
+            ]
           },
           "target_id": {
             "type": "string",
@@ -11070,12 +11528,6 @@
             "type": "string",
             "format": "uuid"
           },
-          "isni": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "kind": {
             "$ref": "#/components/schemas/ArtistKind"
           },
@@ -11102,13 +11554,6 @@
               "null"
             ]
           },
-          "isni": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "ISNI; spaces and hyphens allowed, check digit verified."
-          },
           "kind": {
             "$ref": "#/components/schemas/ArtistKind"
           },
@@ -11119,9 +11564,9 @@
       },
       "ArtistCredit": {
         "type": "object",
+        "description": "One song the artist is credited on, in one role.",
         "required": [
-          "target_type",
-          "target_id",
+          "song_id",
           "title",
           "title_display",
           "role_id",
@@ -11143,13 +11588,9 @@
             "type": "string",
             "format": "uuid"
           },
-          "target_id": {
+          "song_id": {
             "type": "string",
             "format": "uuid"
-          },
-          "target_type": {
-            "type": "string",
-            "description": "`composition`, `recording` or `album`."
           },
           "title": {
             "type": "string"
@@ -11227,12 +11668,6 @@
             "format": "int32",
             "description": "The `version` the client last read. Stale → `409 version_conflict`."
           },
-          "isni": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "kind": {
             "oneOf": [
               {
@@ -11269,6 +11704,12 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "actor_name": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
             "type": "string",
@@ -11939,383 +12380,82 @@
           }
         }
       },
-      "Composition": {
+      "ContentItem": {
         "type": "object",
+        "description": "One thing a person added.",
         "required": [
+          "kind",
           "id",
-          "display",
-          "title",
-          "category",
-          "tags",
-          "occasions",
-          "version",
-          "created_by",
           "created_at",
-          "updated_at"
+          "state",
+          "removable",
+          "shared"
         ],
         "properties": {
-          "category": {
-            "type": "string"
+          "context": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "created_at": {
             "type": "string",
             "format": "date-time"
           },
-          "created_by": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "deity": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "devotional_form": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "display": {
-            "$ref": "#/components/schemas/Display",
-            "description": "Name resolved for the requested `lang` (see `fallback`)."
-          },
           "id": {
             "type": "string",
             "format": "uuid"
           },
-          "iswc": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "occasions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "raga": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "religion": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "source_work": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "tags": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "title": {
-            "type": "string"
-          },
-          "updated_at": {
+          "kind": {
             "type": "string",
-            "format": "date-time"
+            "description": "`song`, `artist`, `album`, `lyric`, `comment`, `image`, `translation` or `alias`."
           },
-          "version": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "year": {
+          "label": {
             "type": [
-              "integer",
+              "string",
               "null"
-            ],
-            "format": "int32"
+            ]
           },
-          "youtube_id": {
+          "removable": {
+            "type": "boolean",
+            "description": "It is up now, so it can be taken down."
+          },
+          "removal_id": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The song's YouTube video id (embed it; never store links)."
-          }
-        }
-      },
-      "CompositionCreate": {
-        "type": "object",
-        "properties": {
-          "category": {
+            "format": "uuid",
+            "description": "The removal holding it down, if one does."
+          },
+          "shared": {
+            "type": "boolean",
+            "description": "Other people's work depends on it. \"Remove everything\" leaves these in place."
+          },
+          "song_id": {
             "type": [
               "string",
               "null"
             ],
-            "description": "`mainstream` (film, album, independent; the default) or `devotional`."
+            "format": "uuid"
           },
-          "credits": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/CreditInput"
-            },
-            "description": "Work-level credits only: composer (the music director) and lyricist."
-          },
-          "deity": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Deity or revered figure, as written. Devotional songs only."
-          },
-          "devotional_form": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Devotional songs only: `bhajan`, `kirtan`, `stotra`, `aarti`, `mantra`, `chalisa`, `shabad`, `qawwali`,\n`hymn` and others (see the `devotional_forms` list in the web app)."
-          },
-          "iswc": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "ISWC, e.g. `T-034.524.680-1`; check digit verified."
-          },
-          "occasions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Devotional songs only: festivals and times it is sung at (at most 10)."
-          },
-          "raga": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Raga, as written (any script)."
-          },
-          "religion": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "`hindu`, `sikh`, `buddhist`, `jain`, `christian`, `muslim` or `other`. Devotional songs only."
-          },
-          "source_work": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Devotional songs only: the scripture or text it comes from, e.g. `Bhagavad Gita 2.47`."
-          },
-          "tags": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Free tags (at most 20, 40 characters each)."
-          },
-          "title": {
+          "state": {
             "type": "string"
-          },
-          "year": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32"
-          },
-          "youtube": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "A YouTube link in any common form (watch, youtu.be, shorts, embed) or a video id. Stored as the id."
           }
         }
       },
-      "CompositionDetail": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/Composition"
-          },
-          {
-            "type": "object",
-            "required": [
-              "credits",
-              "recordings",
-              "recording_count"
-            ],
-            "properties": {
-              "credits": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/Credit"
-                }
-              },
-              "recording_count": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "recordings": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/RecordingSummary"
-                },
-                "description": "Newest 100 recordings; page through `GET /recordings?composition_id=` for all."
-              }
-            }
-          }
-        ]
-      },
-      "CompositionPage": {
+      "ContentRef": {
         "type": "object",
         "required": [
-          "items"
+          "kind",
+          "id"
         ],
         "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Composition"
-            }
-          },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        }
-      },
-      "CompositionPatch": {
-        "type": "object",
-        "description": "Absent fields are left unchanged; `null` clears; `credits`, when present, replaces the list.",
-        "properties": {
-          "category": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "credits": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/CreditInput"
-            }
-          },
-          "deity": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "devotional_form": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "expected_version": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32"
-          },
-          "iswc": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "occasions": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "string"
-            },
-            "description": "When present, replaces all occasions."
-          },
-          "raga": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "religion": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "source_work": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "tags": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "string"
-            },
-            "description": "When present, replaces all tags."
-          },
-          "title": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "year": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32"
-          },
-          "youtube": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        }
-      },
-      "CompositionRef": {
-        "type": "object",
-        "required": [
-          "id",
-          "title",
-          "display"
-        ],
-        "properties": {
-          "display": {
-            "$ref": "#/components/schemas/Display"
-          },
           "id": {
             "type": "string",
             "format": "uuid"
           },
-          "title": {
+          "kind": {
             "type": "string"
           }
         }
@@ -12451,15 +12591,17 @@
           "pending",
           "approved",
           "published",
-          "rejected"
+          "rejected",
+          "removed"
         ]
       },
       "ContributionSummary": {
         "type": "object",
-        "description": "One lyric version in a slot (recording + type + language + script). Several contributions\nmay share a slot as alternatives; at most one is the primary.",
+        "description": "One lyric version in a slot (song + type + language + script). Several contributions\nmay share a slot as alternatives; at most one is the primary.",
         "required": [
           "id",
-          "recording_id",
+          "song_id",
+          "song_title",
           "type",
           "language",
           "script",
@@ -12494,13 +12636,17 @@
             "type": "string",
             "description": "Language tag of the lyrics (`ml`, `ar`)."
           },
-          "recording_id": {
-            "type": "string",
-            "format": "uuid"
-          },
           "script": {
             "type": "string",
             "description": "ISO 15924 script code (`Mlym`, `Arab`). Language and script are separate on purpose."
+          },
+          "song_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "song_title": {
+            "type": "string",
+            "description": "The song's English name."
           },
           "source_contribution_id": {
             "type": [
@@ -12579,11 +12725,18 @@
           "id",
           "contribution_id",
           "language",
+          "song_id",
+          "song_title",
+          "author_name",
           "body",
           "current_body",
           "created_at"
         ],
         "properties": {
+          "author_name": {
+            "type": "string",
+            "description": "Who suggested it."
+          },
           "body": {
             "type": "string",
             "description": "The suggested text."
@@ -12612,6 +12765,13 @@
               "string",
               "null"
             ]
+          },
+          "song_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "song_title": {
+            "type": "string"
           }
         }
       },
@@ -12670,34 +12830,12 @@
           }
         }
       },
-      "CreditInput": {
-        "type": "object",
-        "required": [
-          "artist_id",
-          "role"
-        ],
-        "properties": {
-          "artist_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "role": {
-            "$ref": "#/components/schemas/CreditRole"
-          }
-        }
-      },
       "CreditRole": {
         "type": "string",
-        "description": "Composition: composer, lyricist. Recording: performer, featured_performer, arranger, producer,\nconductor. Album: primary_artist, producer.",
         "enum": [
+          "singer",
           "composer",
-          "lyricist",
-          "performer",
-          "featured_performer",
-          "arranger",
-          "producer",
-          "conductor",
-          "primary_artist"
+          "lyricist"
         ]
       },
       "Decision": {
@@ -13329,6 +13467,7 @@
           "pending",
           "approved",
           "rejected",
+          "removed",
           "superseded"
         ]
       },
@@ -13439,7 +13578,7 @@
       },
       "ImportRow": {
         "type": "object",
-        "description": "One song. Everything but `title` is optional; a missing column is the same as an empty one.",
+        "description": "One song. `title`, `language`, `category`, `original_title` (unless English) and, for devotional songs,\n`religion` are required; a missing column is the same as an empty one.",
         "properties": {
           "album": {
             "type": "string",
@@ -13453,7 +13592,7 @@
           },
           "category": {
             "type": "string",
-            "description": "`mainstream` (default) or `devotional`.",
+            "description": "`film`, `non_film` or `devotional`. Required.",
             "default": ""
           },
           "composers": {
@@ -13473,7 +13612,7 @@
           },
           "language": {
             "type": "string",
-            "description": "Language of the lyrics: `ml`, `mal` or `Malayalam`. Needed when there are lyrics.",
+            "description": "The song's language: `ml`, `mal` or `Malayalam`. Required.",
             "default": ""
           },
           "lyricists": {
@@ -13494,6 +13633,11 @@
               "type": "string"
             },
             "default": []
+          },
+          "original_title": {
+            "type": "string",
+            "description": "The name in the song's own language. Required unless that language is English.",
+            "default": ""
           },
           "raga": {
             "type": "string",
@@ -13529,6 +13673,7 @@
           },
           "title": {
             "type": "string",
+            "description": "The name in English.",
             "default": ""
           },
           "year": {
@@ -13555,13 +13700,6 @@
           "problems"
         ],
         "properties": {
-          "composition_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
           "problems": {
             "type": "array",
             "items": {
@@ -13579,6 +13717,13 @@
             "type": "integer",
             "description": "Position in the request, from 1.",
             "minimum": 0
+          },
+          "song_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "status": {
             "$ref": "#/components/schemas/ImportStatus"
@@ -13768,7 +13913,7 @@
           },
           "entity_type": {
             "type": "string",
-            "description": "`composition`, `recording`, `artist`, `album`, `label`, `publisher`, `genre` or `credit_role`."
+            "description": "`song`, `artist`, `album`, `raga`, `deity`, `tag` or `credit_role`."
           },
           "id": {
             "type": "string",
@@ -13976,44 +14121,57 @@
           }
         }
       },
-      "LyricAdded": {
-        "type": "object",
-        "required": [
-          "status"
-        ],
-        "properties": {
-          "status": {
-            "type": "string",
-            "description": "`published` or `pending` (waiting for review)."
-          }
-        }
-      },
       "LyricBlock": {
         "type": "object",
-        "required": [
-          "type",
-          "language",
-          "body"
-        ],
+        "description": "One set of lyrics. Without a `contribution_id` it is a new lyric; with one, a new revision of that\nlyric (only its `body`, `note` and `expected_parent_revision_id` count).",
         "properties": {
           "body": {
-            "type": "string"
+            "type": "string",
+            "default": ""
+          },
+          "contribution_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "default": null
+          },
+          "expected_parent_revision_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The revision that was edited. Stale → `409 version_conflict`.",
+            "default": null
           },
           "language": {
             "type": "string",
-            "description": "`ml`, `hi`, `mal`… or the English name."
+            "description": "`ml`, `mal` or the English name. The song's language when blank.",
+            "default": ""
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
           },
           "script": {
             "type": "string",
-            "description": "The language's usual script when blank."
+            "description": "ISO 15924 code; the language's usual script when blank.",
+            "default": ""
           },
           "title": {
             "type": "string",
-            "description": "The song's title in this language. Asked for when the language is not English; stored as a title\nof the song in that language."
+            "description": "The song's name in this lyric's language, when that is neither English nor the song's own. Stored\nas a name of the song in that language.",
+            "default": ""
           },
           "type": {
             "type": "string",
-            "description": "`original`, `translation` or `transliteration`. A translation or transliteration needs no original."
+            "description": "`original`, `translation` or `transliteration`. A translation or transliteration needs no original.",
+            "default": ""
           }
         }
       },
@@ -14074,7 +14232,7 @@
         "properties": {
           "entity_type": {
             "type": "string",
-            "description": "`artist`, `album`, `label`, `publisher` or `genre`. Languages and scripts are never merged."
+            "description": "`artist`, `album`, `raga`, `deity` or `tag`. Languages and scripts are never merged."
           },
           "expected_from_version": {
             "type": [
@@ -14114,7 +14272,7 @@
         "required": [
           "credits",
           "duplicate_credits_dropped",
-          "tracks",
+          "songs",
           "localizations",
           "localizations_retired",
           "aliases",
@@ -14157,9 +14315,10 @@
             "format": "int64",
             "minimum": 0
           },
-          "tracks": {
+          "songs": {
             "type": "integer",
             "format": "int64",
+            "description": "Songs moved to the surviving album.",
             "minimum": 0
           }
         }
@@ -14341,6 +14500,65 @@
           }
         }
       },
+      "ModerationSummary": {
+        "type": "object",
+        "description": "Open items per queue.",
+        "required": [
+          "lyrics",
+          "corrections",
+          "reports",
+          "appeals",
+          "images",
+          "proposals",
+          "translations",
+          "aliases",
+          "legal_notices",
+          "legal_appeals"
+        ],
+        "properties": {
+          "aliases": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "appeals": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "corrections": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "images": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "legal_appeals": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Zero unless the caller is an administrator."
+          },
+          "legal_notices": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lyrics": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "proposals": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reports": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "translations": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "MyEngagement": {
         "type": "object",
         "required": [
@@ -14368,8 +14586,12 @@
       },
       "NameRef": {
         "type": "object",
-        "description": "A person or album that may already exist: the `id` of one chosen from suggestions, or just a `name`.",
+        "description": "A person or album that may already exist: the `id` of one chosen from suggestions, or just a `name`.\nA name that matches exactly one record means that record. A name that matches several is refused with\n`409 ambiguous_name` (`candidates` lists them): send the chosen `id`, or `create_new`.",
         "properties": {
+          "create_new": {
+            "type": "boolean",
+            "description": "The typed name is a different person or album from any that has it already."
+          },
           "id": {
             "type": [
               "string",
@@ -14389,6 +14611,7 @@
           "subject_type",
           "subject_id",
           "author_id",
+          "author_name",
           "body",
           "created_at"
         ],
@@ -14396,6 +14619,9 @@
           "author_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "author_name": {
+            "type": "string"
           },
           "body": {
             "type": "string"
@@ -14519,6 +14745,20 @@
           "reference": {
             "type": "string"
           },
+          "song_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The song concerned. Given in the queue."
+          },
+          "song_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "statement": {
             "type": "string"
           },
@@ -14626,6 +14866,23 @@
           }
         }
       },
+      "PageAlbum": {
+        "type": "object",
+        "description": "The album (for a film song, the film) a song is on.",
+        "required": [
+          "id",
+          "label"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "$ref": "#/components/schemas/Display"
+          }
+        }
+      },
       "PageCredit": {
         "type": "object",
         "required": [
@@ -14669,7 +14926,7 @@
           },
           "scope": {
             "type": "string",
-            "description": "`song`, `recording` or `artist`."
+            "description": "`song` or `artist`."
           }
         }
       },
@@ -14677,7 +14934,6 @@
         "type": "object",
         "required": [
           "id",
-          "recording_id",
           "type",
           "language",
           "script",
@@ -14703,10 +14959,6 @@
           "language": {
             "type": "string",
             "description": "Language tag (`ml`, `ar`) and script (`Mlym`, `Arab`): separate on purpose."
-          },
-          "recording_id": {
-            "type": "string",
-            "format": "uuid"
           },
           "revised_at": {
             "type": "string",
@@ -14760,10 +15012,8 @@
         "type": "object",
         "description": "The published text of one contribution, with enough context to label a panel.",
         "required": [
-          "recording_id",
-          "recording_title",
-          "composition_id",
-          "composition_title",
+          "song_id",
+          "song_title",
           "type",
           "language",
           "script",
@@ -14779,13 +15029,6 @@
           "body": {
             "type": "string"
           },
-          "composition_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "composition_title": {
-            "type": "string"
-          },
           "dir": {
             "$ref": "#/components/schemas/Dir"
           },
@@ -14794,13 +15037,6 @@
             "description": "The slot's primary; any other contribution in the slot is an alternative."
           },
           "language": {
-            "type": "string"
-          },
-          "recording_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "recording_title": {
             "type": "string"
           },
           "revised_at": {
@@ -14823,23 +15059,14 @@
             "format": "int64",
             "description": "How many published contributions share this slot (more than one means alternatives exist)."
           },
-          "type": {
-            "type": "string"
-          }
-        }
-      },
-      "ParentRef": {
-        "type": "object",
-        "required": [
-          "id",
-          "title"
-        ],
-        "properties": {
-          "id": {
+          "song_id": {
             "type": "string",
             "format": "uuid"
           },
-          "title": {
+          "song_title": {
+            "type": "string"
+          },
+          "type": {
             "type": "string"
           }
         }
@@ -14902,7 +15129,7 @@
               "type": "string",
               "format": "uuid"
             },
-            "description": "Present on `409 likely_duplicates`: entities that probably are the one being proposed."
+            "description": "Present on `409 likely_duplicates`, `possible_duplicate` and `ambiguous_name`: entities that probably are the one being proposed."
           },
           "code": {
             "type": "string",
@@ -15167,7 +15394,7 @@
           },
           "entity_type": {
             "type": "string",
-            "description": "`artist`, `album`, `label`, `publisher` or `genre`."
+            "description": "`artist`, `album`, `raga`, `deity` or `tag`."
           },
           "image_id": {
             "type": [
@@ -15272,11 +15499,21 @@
           "related",
           "credits",
           "songs",
-          "recordings",
           "lyrics",
           "updated_at"
         ],
         "properties": {
+          "album": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PageAlbum",
+                "description": "Song only."
+              }
+            ]
+          },
           "alternates": {
             "type": "array",
             "items": {
@@ -15293,14 +15530,7 @@
               "string",
               "null"
             ],
-            "description": "Song only: `mainstream` or `devotional`."
-          },
-          "code": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "ISWC (song), ISRC (recording) or ISNI (artist)."
+            "description": "Song only: `film`, `non_film` or `devotional`."
           },
           "credits": {
             "type": "array",
@@ -15329,13 +15559,6 @@
             ],
             "description": "Song only, devotional songs: `bhajan`, `stotra`, `aarti`…"
           },
-          "duration_ms": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32"
-          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -15346,6 +15569,13 @@
               "null"
             ],
             "description": "Artist kind."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Song only: the language it is sung in, as a tag."
           },
           "locale": {
             "type": "string"
@@ -15364,16 +15594,12 @@
             },
             "description": "Song only, devotional songs: festivals and times it is sung at."
           },
-          "parent": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/PageLink",
-                "description": "A recording's song."
-              }
-            ]
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Song only: its name in its own language."
           },
           "raga": {
             "type": [
@@ -15381,13 +15607,6 @@
               "null"
             ],
             "description": "Song only."
-          },
-          "recordings": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PageLink"
-            },
-            "description": "A song's or an artist's recordings."
           },
           "related": {
             "type": "array",
@@ -15405,7 +15624,7 @@
           },
           "scope": {
             "type": "string",
-            "description": "`song`, `recording` or `artist`."
+            "description": "`song` or `artist`."
           },
           "songs": {
             "type": "array",
@@ -15502,299 +15721,6 @@
           }
         }
       },
-      "Recording": {
-        "type": "object",
-        "required": [
-          "id",
-          "display",
-          "composition_id",
-          "title",
-          "version",
-          "created_by",
-          "created_at",
-          "updated_at"
-        ],
-        "properties": {
-          "composition_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "created_by": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "display": {
-            "$ref": "#/components/schemas/Display",
-            "description": "Name resolved for the requested `lang` (see `fallback`)."
-          },
-          "duration_ms": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32"
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "isrc": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "title": {
-            "type": "string"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "version": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "year": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32"
-          }
-        }
-      },
-      "RecordingCreate": {
-        "type": "object",
-        "properties": {
-          "composition_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "The existing composition this is a recording of (covers reuse the original's composition)."
-          },
-          "credits": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/CreditInput"
-            },
-            "description": "Performance-level credits (performer, featured_performer, arranger, producer, conductor)."
-          },
-          "duration_ms": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
-          },
-          "isrc": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "ISRC, e.g. `US-RC1-76-07839`."
-          },
-          "relationships": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/RelationshipInput"
-            },
-            "description": "Links from this recording to others (e.g. this is a `cover` of `related_recording_id`)."
-          },
-          "title": {
-            "type": "string"
-          },
-          "year": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32"
-          }
-        }
-      },
-      "RecordingDetail": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/Recording"
-          },
-          {
-            "type": "object",
-            "required": [
-              "composition",
-              "credits",
-              "relationships",
-              "related_from",
-              "albums"
-            ],
-            "properties": {
-              "albums": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/AlbumAppearance"
-                }
-              },
-              "composition": {
-                "$ref": "#/components/schemas/CompositionRef"
-              },
-              "credits": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/Credit"
-                }
-              },
-              "related_from": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/RelatedRecording"
-                },
-                "description": "Others → this recording (e.g. … is a `cover` of it)."
-              },
-              "relationships": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/RelatedRecording"
-                },
-                "description": "This recording → others (e.g. it is a `cover` of …)."
-              }
-            }
-          }
-        ]
-      },
-      "RecordingPage": {
-        "type": "object",
-        "required": [
-          "items"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Recording"
-            }
-          },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        }
-      },
-      "RecordingPatch": {
-        "type": "object",
-        "description": "Absent fields are left unchanged; `null` clears; `credits`/`relationships`, when present, replace the list.",
-        "properties": {
-          "composition_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "credits": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/CreditInput"
-            }
-          },
-          "duration_ms": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
-          },
-          "expected_version": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32"
-          },
-          "isrc": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "relationships": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/RelationshipInput"
-            }
-          },
-          "title": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "year": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32"
-          }
-        }
-      },
-      "RecordingSummary": {
-        "type": "object",
-        "required": [
-          "id",
-          "title",
-          "display",
-          "composition_id"
-        ],
-        "properties": {
-          "composition_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "display": {
-            "$ref": "#/components/schemas/Display"
-          },
-          "duration_ms": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32"
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "isrc": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "title": {
-            "type": "string"
-          }
-        }
-      },
       "RegisterRequest": {
         "type": "object",
         "properties": {
@@ -15823,35 +15749,6 @@
           }
         }
       },
-      "RelatedRecording": {
-        "type": "object",
-        "required": [
-          "display",
-          "kind",
-          "recording_id",
-          "title",
-          "composition_id"
-        ],
-        "properties": {
-          "composition_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "display": {
-            "$ref": "#/components/schemas/Display"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/RelationshipKind"
-          },
-          "recording_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "title": {
-            "type": "string"
-          }
-        }
-      },
       "RelatedWork": {
         "type": "object",
         "required": [
@@ -15866,39 +15763,150 @@
           },
           "kind": {
             "type": "string",
-            "description": "`composition`, `recording`, `album` or `artist`."
+            "description": "`song`, `album` or `artist`."
           },
           "title": {
             "type": "string"
           }
         }
       },
-      "RelationshipInput": {
+      "Removal": {
         "type": "object",
+        "description": "Content that was taken down. Nothing is deleted: a removal can be restored.",
         "required": [
+          "id",
           "kind",
-          "related_recording_id"
+          "target_id",
+          "removed_by",
+          "removed_by_name",
+          "reason",
+          "removed_at"
         ],
         "properties": {
-          "kind": {
-            "$ref": "#/components/schemas/RelationshipKind"
+          "batch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Set when it was removed while disabling an account."
           },
-          "related_recording_id": {
+          "context": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it belongs to: a song's name, a record's name."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`song`, `artist`, `album`, `lyric`, `comment`, `image`, `translation` or `alias`."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The words that identify the content."
+          },
+          "reason": {
+            "type": "string"
+          },
+          "removed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "removed_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "removed_by_name": {
+            "type": "string"
+          },
+          "restored_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "restored_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "song_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "subject_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject_user": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who made the content."
+          },
+          "target_id": {
             "type": "string",
             "format": "uuid"
           }
         }
       },
-      "RelationshipKind": {
-        "type": "string",
-        "description": "All kinds except `related_performance` require both recordings to share a composition.",
-        "enum": [
-          "cover",
-          "remake",
-          "live",
-          "alternate_arrangement",
-          "related_performance"
-        ]
+      "RemovalCreate": {
+        "type": "object",
+        "required": [
+          "kind",
+          "target_id",
+          "reason"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`song`, `artist`, `album`, `lyric`, `comment`, `image`, `translation` or `alias`."
+          },
+          "reason": {
+            "type": "string"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "RemovalPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Removal"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "Report": {
         "type": "object",
@@ -15952,6 +15960,59 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "description": "`open`, `upheld` or `dismissed`."
+          },
+          "target": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TargetPreview",
+                "description": "What was reported. Given in the moderation queue."
+              }
+            ]
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_type": {
+            "type": "string",
+            "description": "`contribution` or `comment`."
+          }
+        }
+      },
+      "ReportAgainst": {
+        "type": "object",
+        "required": [
+          "id",
+          "target_type",
+          "target_id",
+          "reason",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
           },
           "status": {
             "type": "string",
@@ -16090,7 +16151,7 @@
               "string",
               "null"
             ],
-            "description": "`none` (default) or `hide_comment` (only with `upheld`, on a comment report)."
+            "description": "`none` (default), or with `upheld`: `hide_comment` on a comment report, `remove_lyric` on a lyric report."
           },
           "note": {
             "type": [
@@ -16523,7 +16584,7 @@
           },
           "type": {
             "type": "string",
-            "description": "`compositions`, `recordings`, `artists`, `albums` or `contributors`."
+            "description": "`songs`, `artists`, `albums` or `contributors`."
           }
         }
       },
@@ -16541,7 +16602,7 @@
               "string",
               "null"
             ],
-            "description": "Artist disambiguation or composition ISWC."
+            "description": "Artist disambiguation, or the album a song is on."
           },
           "display": {
             "$ref": "#/components/schemas/Display"
@@ -16553,27 +16614,16 @@
           "match": {
             "$ref": "#/components/schemas/Matched"
           },
-          "parent": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/ParentRef",
-                "description": "A recording's composition."
-              }
-            ]
-          },
           "sub_kind": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Artist kind or album kind."
+            "description": "Song type, artist kind or album kind."
           },
           "type": {
             "type": "string",
-            "description": "`composition`, `recording`, `artist` or `album`."
+            "description": "`song`, `artist` or `album`."
           },
           "year": {
             "type": [
@@ -16629,7 +16679,7 @@
           },
           "scope": {
             "type": "string",
-            "description": "`song`, `recording` or `artist`."
+            "description": "`song` or `artist`."
           }
         }
       },
@@ -16662,37 +16712,166 @@
           }
         }
       },
-      "SongMade": {
+      "Song": {
         "type": "object",
         "required": [
-          "composition_id",
-          "recording_id",
-          "statuses"
+          "id",
+          "display",
+          "title",
+          "category",
+          "language",
+          "occasions",
+          "tags",
+          "version",
+          "created_by",
+          "created_at",
+          "updated_at"
         ],
         "properties": {
-          "composition_id": {
+          "album_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "album_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category": {
+            "$ref": "#/components/schemas/SongCategory"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
             "type": "string",
             "format": "uuid"
           },
-          "recording_id": {
+          "deity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "devotional_form": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display": {
+            "$ref": "#/components/schemas/Display",
+            "description": "Name resolved for the requested `lang` (see `fallback`)."
+          },
+          "id": {
             "type": "string",
             "format": "uuid"
           },
-          "statuses": {
+          "language": {
+            "type": "string",
+            "description": "The language the song is sung in, as a tag (`ml`)."
+          },
+          "occasions": {
             "type": "array",
             "items": {
               "type": "string"
-            },
-            "description": "`published` or `pending` (waiting for review), one per lyric block with text, in order."
+            }
+          },
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name in the song's own language."
+          },
+          "raga": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "religion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_work": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": {
+            "type": "string",
+            "description": "The name in English."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "youtube_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The YouTube video id."
           }
         }
       },
-      "SongSubmission": {
+      "SongAlbum": {
         "type": "object",
         "required": [
+          "id",
           "title",
-          "lyrics"
+          "display"
         ],
+        "properties": {
+          "display": {
+            "$ref": "#/components/schemas/Display"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "SongCategory": {
+        "type": "string",
+        "enum": [
+          "film",
+          "non_film",
+          "devotional"
+        ]
+      },
+      "SongCreate": {
+        "type": "object",
+        "description": "A new song, saved whole or not at all.",
         "properties": {
           "album": {
             "oneOf": [
@@ -16700,29 +16879,52 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/NameRef"
+                "$ref": "#/components/schemas/NameRef",
+                "description": "The album; for a film song, the film."
+              }
+            ]
+          },
+          "album_kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AlbumKind",
+                "description": "Used only when the album is created; by default a film's album is a soundtrack."
               }
             ]
           },
           "allow_duplicate": {
             "type": "boolean",
-            "description": "Make the song even if one with this title is already on the album (otherwise 409 `possible_duplicate`)."
+            "description": "Save even if a song of this name is already on the album (otherwise `409 possible_duplicate`)."
           },
           "category": {
-            "type": "string",
-            "description": "`mainstream` (default) or `devotional`."
+            "$ref": "#/components/schemas/SongCategory",
+            "description": "Required: `film`, `non_film` or `devotional`."
           },
           "composers": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/NameRef"
-            }
+            },
+            "description": "Music directors."
           },
           "deity": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "devotional_form": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "language": {
+            "type": "string",
+            "description": "Required: the language the song is sung in (`ml`, `mal` or the English name)."
           },
           "lyricists": {
             "type": "array",
@@ -16743,11 +16945,25 @@
               "type": "string"
             }
           },
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The song's name in its own language. Required unless that language is English."
+          },
           "raga": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "religion": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required for a devotional song, and refused for the other types (as are the next four)."
           },
           "singers": {
             "type": "array",
@@ -16756,7 +16972,10 @@
             }
           },
           "source_work": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "tags": {
             "type": "array",
@@ -16766,7 +16985,7 @@
           },
           "title": {
             "type": "string",
-            "description": "The song's title in English (required: it makes the page address, which is always in Latin letters).\nTitles in other languages go with each lyric block."
+            "description": "Required: the song's name in English. It makes the page address."
           },
           "year": {
             "type": [
@@ -16776,8 +16995,361 @@
             "format": "int32"
           },
           "youtube": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A YouTube link in any form, or a video id."
+          }
+        }
+      },
+      "SongDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Song"
+          },
+          {
+            "type": "object",
+            "required": [
+              "credits",
+              "can_edit"
+            ],
+            "properties": {
+              "album": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SongAlbum"
+                  }
+                ]
+              },
+              "can_edit": {
+                "type": "boolean",
+                "description": "Whether the caller may change what is already filled in (creator or moderator). Anyone signed in\nmay fill what is blank."
+              },
+              "credits": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Credit"
+                },
+                "description": "Singers, music directors (`composer`) and lyricists."
+              }
+            }
+          }
+        ]
+      },
+      "SongLyric": {
+        "type": "object",
+        "description": "One lyric of a song as the caller may see it.",
+        "required": [
+          "contribution",
+          "body"
+        ],
+        "properties": {
+          "body": {
             "type": "string",
-            "description": "A YouTube link in any form."
+            "description": "The newest text for its author and moderators, otherwise the public one."
+          },
+          "contribution": {
+            "$ref": "#/components/schemas/ContributionSummary"
+          },
+          "review_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the newest revision was rejected, for those who may revise it."
+          },
+          "revision_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Present when the caller may revise this lyric: send it as `expected_parent_revision_id`."
+          }
+        }
+      },
+      "SongLyrics": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SongLyric"
+            }
+          }
+        }
+      },
+      "SongMergeCreate": {
+        "type": "object",
+        "required": [
+          "from_id",
+          "into_id"
+        ],
+        "properties": {
+          "expected_from_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "expected_into_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "from_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The duplicate that goes away."
+          },
+          "into_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The song that stays."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SongMergeResult": {
+        "type": "object",
+        "required": [
+          "from_id",
+          "into_id",
+          "lyrics"
+        ],
+        "properties": {
+          "from_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "into_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lyrics": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Lyrics that moved to the surviving song."
+          }
+        }
+      },
+      "SongPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Song"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SongPatch": {
+        "type": "object",
+        "description": "Changes to a song. Absent fields are left unchanged; `null` clears an optional field; a list, when\npresent, replaces the old one. The creator and moderators may change anything; other members may only\nfill what is blank (`403` otherwise). Lyrics follow the review rules.",
+        "properties": {
+          "album": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NameRef"
+              }
+            ]
+          },
+          "album_kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AlbumKind"
+              }
+            ]
+          },
+          "category": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SongCategory"
+              }
+            ]
+          },
+          "composers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/NameRef"
+            }
+          },
+          "deity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "devotional_form": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The `version` the client last read. Stale → `409 version_conflict`."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lyricists": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/NameRef"
+            }
+          },
+          "lyrics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LyricBlock"
+            },
+            "description": "New lyrics and new revisions, saved together with the details."
+          },
+          "occasions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "raga": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "religion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "singers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/NameRef"
+            }
+          },
+          "source_work": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "youtube": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SongSaved": {
+        "type": "object",
+        "required": [
+          "id",
+          "statuses",
+          "kept_titles"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kept_titles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Languages whose song name was already recorded differently, so the earlier one was kept."
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`published` or `pending` (waiting for review), one per lyric that was written, in order."
           }
         }
       },
@@ -16876,6 +17448,17 @@
             "type": "string",
             "format": "uuid"
           },
+          "notice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TakedownSummary",
+                "description": "The takedown being appealed. Given in the administrators' queue."
+              }
+            ]
+          },
           "notice_id": {
             "type": "string",
             "format": "uuid"
@@ -16938,50 +17521,7 @@
           }
         }
       },
-      "TaxonomyCreate": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          }
-        }
-      },
-      "TaxonomyItem": {
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "display",
-          "version",
-          "created_by",
-          "created_at"
-        ],
-        "properties": {
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "created_by": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "display": {
-            "$ref": "#/components/schemas/Display"
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "name": {
-            "type": "string"
-          },
-          "version": {
-            "type": "integer",
-            "format": "int32"
-          }
-        }
-      },
-      "TaxonomyPage": {
+      "TakedownList": {
         "type": "object",
         "required": [
           "items"
@@ -16990,14 +17530,179 @@
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/TaxonomyItem"
+              "$ref": "#/components/schemas/TakedownSummary"
             }
+          }
+        }
+      },
+      "TakedownSummary": {
+        "type": "object",
+        "description": "A takedown and the song it concerns.",
+        "required": [
+          "notice_id",
+          "reference",
+          "kind",
+          "statement",
+          "status"
+        ],
+        "properties": {
+          "appeal_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The latest appeal: `open`, `upheld` or `denied`."
           },
-          "next_cursor": {
+          "contribution_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decision_note": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "notice_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "song_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "song_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "statement": {
+            "type": "string",
+            "description": "What the complainant wrote; empty in a contributor's own list."
+          },
+          "status": {
+            "type": "string",
+            "description": "`open`, `taken_down`, `rejected`, `closed` or `reinstated`."
+          }
+        }
+      },
+      "TargetPreview": {
+        "type": "object",
+        "required": [
+          "text",
+          "author_id",
+          "author_name",
+          "song_id",
+          "song_title",
+          "contribution_id",
+          "state"
+        ],
+        "properties": {
+          "author_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "author_name": {
+            "type": "string"
+          },
+          "contribution_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "song_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "song_title": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "description": "`visible`, `hidden` or `removed` for a comment; the review status for a lyric."
+          },
+          "text": {
+            "type": "string",
+            "description": "The comment, or the start of the reported lyric."
+          }
+        }
+      },
+      "Term": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "songs"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "songs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Songs using it."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Needed to rename or merge it."
+          }
+        }
+      },
+      "TermList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Term"
+            }
+          }
+        }
+      },
+      "TermRename": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -17005,43 +17710,6 @@
         "type": "object",
         "properties": {
           "token": {
-            "type": "string"
-          }
-        }
-      },
-      "Track": {
-        "type": "object",
-        "required": [
-          "display",
-          "position",
-          "recording_id",
-          "title",
-          "composition_id"
-        ],
-        "properties": {
-          "composition_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "display": {
-            "$ref": "#/components/schemas/Display"
-          },
-          "duration_ms": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32"
-          },
-          "position": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "recording_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "title": {
             "type": "string"
           }
         }
@@ -17102,6 +17770,75 @@
           }
         }
       },
+      "UserActivity": {
+        "type": "object",
+        "required": [
+          "user",
+          "items",
+          "truncated",
+          "reports_against"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContentItem"
+            },
+            "description": "Removable items first, then newest first."
+          },
+          "reports_against": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportAgainst"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More exist than are listed."
+          },
+          "user": {
+            "$ref": "#/components/schemas/AdminUser"
+          }
+        }
+      },
+      "UserDisable": {
+        "type": "object",
+        "required": [
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "What happens to their contributions: `keep` them, remove `all` that nobody else's work depends on,\nor remove the `selected` ones."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContentRef"
+            },
+            "description": "With `selected`, what to remove."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "UserEnable": {
+        "type": "object",
+        "properties": {
+          "restore": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Removals of their contributions to undo."
+          }
+        }
+      },
       "VerificationState": {
         "type": "string",
         "enum": [
@@ -17145,7 +17882,7 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "Composition, artist or album id."
+            "description": "Song, artist or album id."
           },
           "kind": {
             "$ref": "#/components/schemas/ViewKind"

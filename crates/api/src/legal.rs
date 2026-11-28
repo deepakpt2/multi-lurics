@@ -87,10 +87,15 @@ pub struct Notice {
     pub decided_at: Option<DateTime<Utc>>,
     pub decision_note: Option<String>,
     pub created_at: DateTime<Utc>,
+    /// The song concerned. Given in the queue.
+    pub song_id: Option<Uuid>,
+    pub song_title: Option<String>,
 }
 
 fn notice(r: NoticeRow) -> Notice {
     Notice {
+        song_id: None,
+        song_title: None,
         id: r.id,
         reference: r.reference,
         kind: r.kind,
@@ -132,8 +137,21 @@ pub async fn legal_notice_queue(
     ApiQuery(q): ApiQuery<QueueQuery>,
 ) -> ApiResult<Json<NoticePage>> {
     let page = uc::notice_queue(&app, &p, &meta, q.status.as_deref(), q.cursor.as_deref(), q.limit).await?;
+    let ids: Vec<Uuid> = page.items.iter().map(|n| n.id).collect();
+    let about = uc::about(&app, &ids).await?;
     Ok(Json(NoticePage {
-        items: page.items.into_iter().map(notice).collect(),
+        items: page
+            .items
+            .into_iter()
+            .map(|r| {
+                let a = about.get(&r.id);
+                Notice {
+                    song_id: a.and_then(|a| a.song_id),
+                    song_title: a.and_then(|a| a.song_title.clone()),
+                    ..notice(r)
+                }
+            })
+            .collect(),
         next_cursor: page.next_cursor,
     }))
 }
@@ -186,10 +204,64 @@ pub struct TakedownAppeal {
     pub decision_note: Option<String>,
     pub decided_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
+    /// The takedown being appealed. Given in the administrators' queue.
+    pub notice: Option<TakedownSummary>,
+}
+
+/// A takedown and the song it concerns.
+#[derive(Serialize, ToSchema)]
+pub struct TakedownSummary {
+    pub notice_id: Uuid,
+    pub reference: String,
+    pub kind: String,
+    /// What the complainant wrote; empty in a contributor's own list.
+    pub statement: String,
+    /// `open`, `taken_down`, `rejected`, `closed` or `reinstated`.
+    pub status: String,
+    pub decided_at: Option<DateTime<Utc>>,
+    pub decision_note: Option<String>,
+    pub contribution_id: Option<Uuid>,
+    pub song_id: Option<Uuid>,
+    pub song_title: Option<String>,
+    /// The latest appeal: `open`, `upheld` or `denied`.
+    pub appeal_status: Option<String>,
+}
+
+impl From<uc::About> for TakedownSummary {
+    fn from(a: uc::About) -> Self {
+        Self {
+            notice_id: a.notice_id,
+            reference: a.reference,
+            kind: a.kind,
+            statement: a.statement,
+            status: a.status,
+            decided_at: a.decided_at,
+            decision_note: a.decision_note,
+            contribution_id: a.contribution_id,
+            song_id: a.song_id,
+            song_title: a.song_title,
+            appeal_status: a.appeal_status,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct TakedownList {
+    pub items: Vec<TakedownSummary>,
+}
+
+#[utoipa::path(get, path = "/api/v1/me/legal-notices", tag = "legal", security(("session" = [])), responses(
+    (status = 200, body = TakedownList, description = "Takedowns of the caller's own work"),
+    (status = 401, body = Problem, content_type = "application/problem+json")))]
+pub async fn my_takedowns(State(app): State<App>, RequireUser(p): RequireUser) -> ApiResult<Json<TakedownList>> {
+    Ok(Json(TakedownList {
+        items: uc::my_notices(&app, &p).await?.into_iter().map(Into::into).collect(),
+    }))
 }
 
 fn appeal(r: AppealRow) -> TakedownAppeal {
     TakedownAppeal {
+        notice: None,
         id: r.id,
         notice_id: r.notice_id,
         appellant_id: r.appellant_id,
@@ -235,8 +307,17 @@ pub async fn takedown_appeal_queue(
     ApiQuery(q): ApiQuery<QueueQuery>,
 ) -> ApiResult<Json<TakedownAppealPage>> {
     let page = uc::appeal_queue(&app, &p, &meta, q.status.as_deref(), q.cursor.as_deref(), q.limit).await?;
+    let ids: Vec<Uuid> = page.items.iter().map(|a| a.notice_id).collect();
+    let mut about = uc::about(&app, &ids).await?;
     Ok(Json(TakedownAppealPage {
-        items: page.items.into_iter().map(appeal).collect(),
+        items: page
+            .items
+            .into_iter()
+            .map(|r| TakedownAppeal {
+                notice: about.remove(&r.notice_id).map(Into::into),
+                ..appeal(r)
+            })
+            .collect(),
         next_cursor: page.next_cursor,
     }))
 }

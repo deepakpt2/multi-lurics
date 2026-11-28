@@ -141,7 +141,6 @@ async fn one(
                     title: Some(name.to_owned()),
                     kind: Some(sub_kind.unwrap_or_else(|| "album".into())),
                     release_year: Some(year),
-                    ..Default::default()
                 },
             )
             .await?;

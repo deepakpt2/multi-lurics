@@ -2,18 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Building2, Camera, Disc3, Flower2, Music2, Pencil, User, type LucideIcon } from "lucide-react";
+import { Camera, Disc3, Flower2, Music2, Pencil, User, type LucideIcon } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { mediaSources, type Image, type ImageEntity } from "@/lib/images";
+import { RemoveButton } from "../moderation/remove-button";
 import { useSession } from "../session";
 import { ImageUpload } from "./image-upload";
 
 const PLACEHOLDER = {
   artist: User,
   album: Disc3,
-  label: Building2,
-  publisher: Building2,
-  genre: Music2,
   raga: Music2,
   deity: Flower2,
 } as const satisfies Record<ImageEntity, LucideIcon>;
@@ -57,15 +55,31 @@ export function EntityImage({
           {shown ? <Pencil size={12} aria-hidden="true" /> : <Camera size={12} aria-hidden="true" />}
         </button>
       )}
-      {open && id && <ImageDialog type={type} id={id} name={name} onClose={() => setOpen(false)} onPublished={(img) => setShown(img)} />}
+      {open && id && <ImageDialog type={type} id={id} name={name} current={shown} onClose={() => setOpen(false)} onPublished={(img) => setShown(img)} />}
     </span>
   );
 }
 
-function ImageDialog({ type, id, name, onClose, onPublished }: { type: ImageEntity; id: string; name: string; onClose: () => void; onPublished: (imageId: string) => void }) {
+export function ImageDialog({
+  type,
+  id,
+  name,
+  current,
+  onClose,
+  onPublished,
+}: {
+  type: ImageEntity;
+  id: string;
+  name: string;
+  /** The public picture now, which a moderator may remove. */
+  current?: string | null;
+  onClose: () => void;
+  /** Called with the new public picture; `null` when it was removed. */
+  onPublished: (imageId: string | null) => void;
+}) {
   const t = useTranslations("images");
   const ref = useRef<HTMLDialogElement>(null);
-  const { user } = useSession();
+  const { user, isModerator } = useSession();
   const [done, setDone] = useState<Image>();
   useEffect(() => {
     const d = ref.current;
@@ -96,6 +110,18 @@ function ImageDialog({ type, id, name, onClose, onPublished }: { type: ImageEnti
             if (img.status === "approved") onPublished(img.id);
           }}
         />
+      )}
+      {current && isModerator && !done && (
+        <p className="moderator-tools">
+          <RemoveButton
+            kind="image"
+            id={current}
+            onRemoved={() => {
+              onPublished(null);
+              ref.current?.close();
+            }}
+          />
+        </p>
       )}
     </dialog>
   );

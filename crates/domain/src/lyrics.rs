@@ -21,7 +21,7 @@ closed_enum!(ContributionType {
 
 closed_enum!(
     /// State of a contribution's head revision. The public sees `published_revision_id` only.
-    Status { Pending => "pending", Approved => "approved", Published => "published", Rejected => "rejected" }
+    Status { Pending => "pending", Approved => "approved", Published => "published", Rejected => "rejected", Removed => "removed" }
 );
 
 pub const MAX_BODY_CHARS: usize = 100_000;

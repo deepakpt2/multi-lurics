@@ -25,7 +25,25 @@ Commands assume the compose stack in `deploy/` (`docker compose -f deploy/docker
 | `METRICS_TOKEN` | Enables `/metrics` (404 when empty). Not routed through web; scrape inside the compose network. |
 | `REVALIDATE_SECRET` | Lets the worker drop cached pages when lyrics or URLs change. |
 | `AUTH_RATE_PER_MIN`, `SEARCH_RATE_PER_MIN` | Per client and minute. Behind Cloudflare the client is `cf-connecting-ip`. |
-| `DB_MAX_CONNECTIONS` | Per API replica. Total across replicas must stay under Postgres `max_connections`. |
+| `DB_MAX_CONNECTIONS` | Per API replica. Replicas × this, plus workers × `WORKER_DB_MAX_CONNECTIONS` (2), must stay under Postgres `max_connections`. |
+| `DB_MIN_CONNECTIONS`, `DB_ACQUIRE_TIMEOUT_SECS`, `DB_IDLE_TIMEOUT_SECS`, `DB_MAX_LIFETIME_SECS` | Pool upkeep (defaults 1, 5, 600, 1800); see Connections. |
+
+## Connections
+
+Every process keeps its connections and reuses them.
+
+| From → to | How |
+| --- | --- |
+| API and worker → Postgres | One pool per process (`infrastructure::db::pool_options`). Broken idle connections are replaced before use. |
+| Browser → web → API (`/api/v1`) | Next's proxy keeps connections to the API open. |
+| Web server rendering a page → API | Node's `fetch` keeps connections open. |
+| Worker → web (cache refresh) | One HTTP client; idle connections are dropped after 4 s, before Node closes them. |
+| Worker → mail server | lettre's SMTP pool. |
+| API → Google sign-in, Turnstile | One HTTP client each, created at start-up. |
+
+**One connection per request at a time.** Code must release a pooled connection before asking for another; holding one while waiting for a second lets enough simultaneous requests use up the pool against themselves. Every API test runs the app on a pool of one connection (`tests/common`), so such a path fails the tests.
+
+No external pooler (PgBouncer) is deployed. If one is added in transaction mode, sqlx's prepared-statement cache must be dealt with first.
 
 ## Migrations (runbook)
 
@@ -61,7 +79,7 @@ Check `lyrics_db_pool_connections{state="idle"}`: zero idle for minutes means th
 `lyrics_outbox_oldest_pending_seconds` is climbing. `logs worker`: a repeating `event failed` line names the topic and error. Email topics failing means SMTP is unreachable or rejecting: fix SMTP, the events retry with backoff and nothing is lost. `search.reindex` failing means a database error. A poisoned event never blocks others (each is leased and retried independently). To inspect: `SELECT topic, attempts, last_error FROM outbox WHERE processed_at IS NULL ORDER BY created_at LIMIT 20`. Scale the worker with `up -d --scale worker=2`: leases are exclusive, so replicas never process the same event concurrently.
 
 ### Abuse
-Sustained 429s: find the client in the proxy logs (Cloudflare analytics shows the source). Per-client limits are in the API; for a determined attacker block at Cloudflare. Spam in content: tighten `community-settings` (admin UI/API: blocked terms, link limits, rate limits) without a deploy; hide with the moderation queue.
+Sustained 429s: find the client in the proxy logs (Cloudflare analytics shows the source). Per-client limits are in the API; for a determined attacker block at Cloudflare. Spam in content: tighten `community-settings` (admin UI/API: blocked terms, link limits, rate limits) without a deploy; take it down with **Remove** on the page, or disable the account (see Moderation and accounts).
 
 ### Content incidents
 Pending or private text visible publicly is a severity-1 incident: take the affected route offline at the proxy, then find the leak with the isolation suite (`cargo test -p api --test isolation`), fix, and purge `web` caches by restarting it. Record it in the audit log notes and tell the affected contributors.
@@ -82,22 +100,43 @@ Alert rules: `deploy/alerts.yml` (each carries a runbook link to the sections ab
 - **Policies** are public pages in both locales: `/legal/terms`, `/legal/privacy`, `/legal/content-policy`, linked from every page footer. They are working drafts: have a lawyer review them before launch (register item L1).
 - **Notice** (copyright complaint, other content complaint, privacy request): `/legal/notice` or `POST /api/v1/legal/notices`. No account needed; rate limited per client; the filer must confirm good faith; only a *published* contribution can be named (an unknown and a pending id answer the same, so a notice cannot probe for private submissions). The filer gets a reference (`LN-…`); contact details are visible only to staff.
 - **Decision** (moderator, `/moderation/legal`): `takedown` withdraws the public pointer of the contribution (revisions are untouched), promotes the oldest remaining published alternative if it was the primary, queues search/cache invalidation, and is audited as `contribution.taken_down`. `reject` or `close` record the outcome. A notice is decided once (409 otherwise). Privacy requests cannot take content down; handle the data request by hand (below) and `close` with a note.
-- **Appeal**: only the contributor of a taken-down work (`POST /api/v1/legal/notices/{id}/appeal`; anyone else sees 404). One open appeal per notice. An **admin who did not decide the takedown** decides it (`/api/v1/admin/legal/appeals`); upholding republishes exactly the withdrawn revision (as an alternative if the slot got a new primary) and audits `contribution.reinstated`. Refused staff attempts are audited as `moderation.denied`.
+- **Appeal**: only the contributor of a taken-down work (`POST /api/v1/legal/notices/{id}/appeal`; anyone else sees 404). One open appeal per notice; contributors file it under **My contributions**. An **admin who did not decide the takedown** decides it (`/admin/legal`); upholding republishes exactly the withdrawn revision (as an alternative if the slot got a new primary) and audits `contribution.reinstated`. Refused staff attempts are audited as `moderation.denied`.
 - **Privacy request handling (manual, target 30 days)**: export = the user's row, contributions, comments, ratings, bookmarks, reports (SQL, by user id). Erasure = delete the account's personal data (email, display name, sessions) and keep published contributions under an anonymised author so revision history stays intact; record the action in the audit log. Notices from the filer are kept for 24 months as evidence, then deleted.
 - **Counter-notice for non-contributors** is not modelled (register item L2).
+
+## Moderation and accounts (migration 0025)
+
+**Nothing is deleted.** Taking something down changes the record so the public no longer sees it and writes a row to `content_removals` (who, why, and what is needed to put it back). `/moderation/removed` lists these and restores them. Articles are the exception: deleting one is permanent.
+
+| Removed | What happens | Restoring |
+| --- | --- | --- |
+| Song | Hidden from everyone but moderators; its lyrics come down with it | Lyrics return with it |
+| Lyric | Withdrawn; the next published alternative becomes primary | Refused while its song is removed |
+| Artist, album | Hidden and taken off the songs that used it | Put back on those songs (an album only where no other has been chosen since) |
+| Picture | Withdrawn, files kept | Refused if another picture has taken its place |
+| Comment | Hidden, and can be appealed. Removed on its own it costs its author reputation (not when removed by disabling the account) | Reputation returns |
+| Translated or alternative name | Marked rejected | Previous review state returns |
+
+- **What the public can find:** a song is listed and searchable once it has published lyrics. Until then only its creator and moderators see it in lists; a signed-in member can open it by its address. An artist or album whose songs are all unlisted is not searchable.
+- **Disabling an account** ends its sessions and asks what happens to the person's contributions: **keep** them, remove **all** of them, or **choose**. “All” leaves songs, artists and albums that other people's work depends on, and rejects the person's corrections and proposals still waiting for review. Ratings, reactions, and details filled in on other people's songs are not reverted. Disabling an already disabled account removes more.
+- **Enabling** it offers the removals still in force, with those made during disabling ticked. Any that cannot come back yet (for example lyrics of a song that is still removed) stay in the list and are reported.
+- A removal does not stop an active user from adding similar content again; disable the account for that.
+- **Merging songs** (admins) moves lyrics, credits, tags and names to the surviving song, fills its empty details, and redirects the old address. It cannot be undone.
 
 ## Capacity and SLOs
 
 Reproduce: `scripts/load.sh` (release build, fresh `lyrics_load` database, API + worker + Next, 300 seeded songs, 20 s per workload, 16 concurrent clients; writes `load-report.json`; `ENFORCE=1` exits non-zero on a miss). Raw result of the run recorded here: `docs/load-report.json`.
 
+These figures were measured before songs became a single record (migration 0024) and have not been re-measured; a write now saves a song with one set of lyrics.
+
 Machine: 5 cores, 6 GB, Postgres and the load generator on the same box (so numbers are pessimistic for the server and optimistic for the network). Release build.
 
 | Workload | SLO (p95) | Measured p95 | p50 | Throughput | Errors |
 | --- | --- | --- | --- | --- | --- |
-| Public read (`GET /contributions/{id}`, `/recordings/{id}/contributions`) | 150 ms | 8.0 ms | 3.7 ms | 3,647 req/s | 0 |
+| Public read (`GET /contributions/{id}`, `/songs/{id}/contributions`) | 150 ms | 8.0 ms | 3.7 ms | 3,647 req/s | 0 |
 | Search (`GET /search`) | 300 ms | 267 ms | 193 ms | 86 req/s | 0 |
 | Typeahead (`GET /search/suggest`, many client IPs) | 100 ms | 79.5 ms | 54 ms | 310 req/s | 0 |
-| Write (`POST /compositions`, 6 signed-in writers) | 400 ms | 17.5 ms | 8.3 ms | 625 req/s | 0 |
+| Write (`POST /songs`, 6 signed-in writers) | 400 ms | 17.5 ms | 8.3 ms | 625 req/s | 0 |
 | Public page (`/en/song/{slug}`, warm ISR) | 400 ms | 269 ms | 223 ms | 71 req/s | 0 |
 | Public page, first render (cold ISR, 4 at a time) | none | 113 ms | 70 ms | — | 0 |
 
@@ -135,7 +174,7 @@ Automated: `web/src/test/a11y.test.tsx` runs axe-core (WCAG 2.0/2.1 A and AA plu
 | ID | Limitation | Impact | Mitigation / when to fix |
 | --- | --- | --- | --- |
 | L1 | Terms, privacy and content policy are drafts | Legal exposure | Lawyer review before launch |
-| L2 | No counter-notice from non-contributors; no UI for the contributor's takedown appeal (API only) | Appeals need an API client | Add UI when the first takedown happens |
+| L2 | No counter-notice from non-contributors | They have to write to the operator | Add when asked for |
 | L3 | Privacy export/erasure is a manual procedure | Slow, error-prone | Automate if volume justifies |
 | C1 | Next ISR cache is per `web` replica; the worker's revalidate call reaches one replica | With several `web` replicas a stale page can outlive a takedown up to 5 minutes | Run one `web` replica, or add a shared cache handler / CDN purge by tag before scaling `web` |
 | C2 | Rate-limit buckets are per API replica | Limits loosen with replicas | Move to Postgres or Redis counters if abuse is seen |
@@ -171,18 +210,28 @@ Evidence is the automated suite run at this commit (Rust workspace all green, we
 
 ## Browse (`/browse`)
 
-Public, read-only, published songs only. `GET /api/v1/browse/songs`, `/browse/facets/{facet}` and `/browse/suggest` take filters as `facet=slug` pairs (AND across all of them); the web address carries the same pairs, so a view is shareable and survives refresh and back/forward. Facets (artist, singer, lyricist, composer, album, raga, deity, religion, category, language, tag) are defined once, in `infrastructure::browse::Facet`; the web mirror is `FACET_KEYS` in `web/src/lib/browse.ts` and the generated API types fail the build if the two drift.
+Public, read-only, published songs only. `GET /api/v1/browse/songs`, `/browse/facets/{facet}` and `/browse/suggest` take filters as `facet=slug` pairs and searched words as `text=` (up to 5); the web address carries the same parameters, so a view is shareable and survives refresh and back/forward. Facets (artist, singer, lyricist, composer, album, raga, deity, religion, category, form, language, tag) are defined once, in `infrastructure::browse::Facet`; the web mirror is `FACET_KEYS` in `web/src/lib/browse.ts` and the generated API types fail the build if the two drift.
 
+- **How filters combine.** Everything combines with AND, except that several values of a kind a song has only one of (album, raga, deity, religion, type, form, language) mean any of them; two singers, writers, composers or tags mean songs with both. Lists of values and suggestions leave out their own kind's filter for those one-per-song kinds, so a second value can be added (`Facet::single`, mirrored by `SINGLE` in `web/src/lib/browse.ts`).
+- **Searched words** (`text=`) match a song's own names (typos forgiven), raga, deity and tags, the name of anyone credited on it or of its album (in any verified name, or by sound across scripts: see Names in other languages), and lines of its published lyrics (three or more characters).
+- **One search box.** The browse pages and the site header use the same component (`components/browse/filter-search.tsx`). Choosing a suggestion adds a filter (from the header it opens `/browse` with it); choosing a song opens it. Enter on free text adds a words filter on a browse page, and opens the full search (`/search`) from the header.
 - **Slugs, never ids.** Artists and albums are addressed by a slug of their canonical name (`browse_slugs`, migration 0014): `yesudas`, a second person with the same name gets `yesudas-2`. A rename retires the old slug but it keeps resolving (merged entities follow `entity_merges`), and the page redirects to the current slug. The worker keeps slugs current on the `search.reindex` event; a list that meets an entity without one creates it on the spot (one small insert, idempotent).
 - **Suggestions** reuse `search_documents`, so localized names, transliterations and aliases match and resolve to the one entity. With filters active, a suggestion is offered only if a published song has it *and* matches every active filter.
-- **Cost.** Lists use `OFFSET` paging (page size at most 50) with `count(*) OVER()`; each filter is an `EXISTS` over indexed credit/track joins (`credits_artist_role_idx`, `album_tracks_recording_idx`). Answers carry ETag and `max-age` from the `search_ranking.cache_max_age_secs` setting, and suggestions share the typeahead rate limit. Watch `lyrics` request latency for `/browse/`; if the unfiltered total becomes slow on a very large catalogue, cache the unfiltered count rather than changing the query.
+- **Cost.** Lists use `OFFSET` paging (page size at most 50) with `count(*) OVER()`; each filter is an `EXISTS` over indexed credit/track joins (`song_credits_artist_idx`, `songs_album_idx`). Answers carry ETag and `max-age` from the `search_ranking.cache_max_age_secs` setting, and suggestions share the typeahead rate limit. Watch `lyrics` request latency for `/browse/`; if the unfiltered total becomes slow on a very large catalogue, cache the unfiltered count rather than changing the query.
 
 ### Ragas, deities and tags are entities (migration 0015)
 A song's raga, deity and tags point at catalogue entities (`ragas`, `deities`, `tags`) that have localizations, transliterations, aliases and merge, like artists and albums. Saving a song with text still works: the text is matched to an existing entity by normalized name, verified localization or alias, or by a **phonetic key** (`lyrics_phonetic_key`: Malayalam, Devanagari, Tamil, Telugu and Kannada are romanized and loosely folded, so "Mohanam" and "മോഹനം" meet); only when nothing matches is a new entity created. The key is deliberately loose, so two names that no rule connects stay separate until a moderator merges them (`POST /entities/merges`, which moves the songs). The migration folded existing text values that sound alike into one entity each. Browse and typeahead use the same key, so typing in one script finds the other.
 
+### Names in other languages
+A person, album, raga, deity, tag or song is one record. Other names hang off it: **localizations** (a name in a language and script), **aliases** (other spellings) and, for a song, its name in its own language. A member's name waits for a moderator; only verified names are shown or matched as names.
+
+- **Searching.** Any verified name finds the record, in suggestions, browse filtering, list search and the full search. Before two names are linked, one in an Indic script still finds a name that sounds like it (and the reverse) through `lyrics_phonetic_key` (Devanagari, Bengali to Malayalam range; romanization covers Devanagari, Tamil, Telugu, Kannada and Malayalam). Two Latin spellings are never matched by sound when filtering. Arabic script is not covered.
+- **Showing.** The reader's language if there is a verified name in it; otherwise the entity's default language when it declares one, else the English name, else the name on the record. A third language is never substituted. Songs: the stored title is the English name.
+- **Linking is what makes them one.** Typing an unlinked name in another script into the song form creates a new person; add the localization (or merge the two records) to join them. Ragas, deities and tags are the exception: they are matched by sound when saved.
+
 ## Images (migration 0016)
 
-Artists, albums, labels, publishers, genres, ragas and deities can have one public image. Anyone signed in can upload one from the browse lists, a song page's credits, or while proposing a new entity; it is reviewed like lyrics: moderators and contributors the lyrics trust policy auto-publishes are published immediately, everyone else waits in **Moderation → Images**. A new image never replaces the public one before approval; approving it retires the old one and deletes its files. Images sent with a new-entity proposal are decided with the proposal. Merging entities moves the merged entity's image to the survivor if the survivor has none.
+Artists, albums, ragas and deities can have one public image. Anyone signed in can upload one from the browse lists, a song page's credits, or while proposing a new entity; it is reviewed like lyrics: moderators and contributors the lyrics trust policy auto-publishes are published immediately, everyone else waits in **Moderation → Images**. A new image never replaces the public one before approval; approving it retires the old one and deletes its files. Images sent with a new-entity proposal are decided with the proposal. Merging entities moves the merged entity's image to the survivor if the survivor has none.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -222,23 +271,24 @@ Visitors choose which sections show and in what order on the home page; that is 
   needed (the trigram index); shorter queries only match names. A result shows the line as it was written.
 * **Related songs** are computed per request from shared album (4), singer (3), deity (3), raga (2), composer or
   lyricist (2), tag (1) and devotional form (1); public songs only, at most eight, cached with the page (ISR, 5 minutes).
-* **YouTube.** A song stores only the 11-character video id (`compositions.youtube_id`). The API accepts any common link
+* **YouTube.** A song stores only the 11-character video id (`songs.youtube_id`). The API accepts any common link
   (watch, `youtu.be`, shorts, embed, live, music, with or without scheme) and keeps the id; the embed address is built in
   one place (`web/src/lib/youtube.ts`), on `youtube-nocookie.com`. If YouTube changes its embed address, change that file.
 * **Devotional structure.** Devotional songs may carry a form (bhajan, stotra, aarti, chalisa, shabad, qawwali…), the
   source text and the occasions they are sung at, on top of religion, deity, raga and tags. The form is a browse facet
   (`/browse/form/aarti`). The list of forms is in `domain::catalogue::DEVOTIONAL_FORMS`, the database check and
-  `DEVOTIONAL_FORMS` in `web/src/components/catalogue/compositions.tsx`; change all three together.
+  `DEVOTIONAL_FORMS` in `web/src/lib/contribute.ts`; change all three together.
 * **Filling in what is missing.** Anyone signed in may `PATCH` a song, artist or album, but only to fill a blank field;
-  changing a value that is already there (or the title, category, tracks, existing credits) is still for the creator and
-  moderators and answers 403. The rule is `fills_*` in `application/src/catalogue.rs`.
-* **Bulk import** (`POST /api/v1/import/songs`, moderators and admins). Up to 100 rows per request, each row validated
-  first (`dry_run: true` writes nothing) and then written through the ordinary use cases (artists found by name or alias
-  and otherwise created, song with composer and lyricist credits, recording with the singers, album found by title with the
-  recording appended as its next track, original lyrics published). A row that already exists (same title on the same
-  album; without an album, same title and year) is skipped, so running a file twice is safe. A row that fails does not
-  stop the others, and one row's steps are not one transaction: a rare failure part-way leaves the people and song made so
-  far, which the next run finds and reuses. The web page `/import` reads a CSV, sends it in batches of 25 and reports each row.
+  changing a value that is already there (including a song's name, type, language and existing credits) is for the
+  creator and moderators and answers 403. The rules are `fills` / `fills_credits` in `application/src/songs.rs` and
+  `fillable` in `application/src/catalogue.rs`.
+* **Bulk import** (`POST /api/v1/import/songs`, moderators and admins). Up to 100 rows per request, each checked first
+  (`dry_run: true` writes nothing) and then saved through the same use case as the song form, so a row is stored whole
+  or not at all (people and albums found by name or alias, otherwise created; original lyrics published). A row needs
+  the name in English, type, language, the name in the song's language unless that is English, and for a devotional
+  song the religion; lyrics may be left blank. A row that already exists (same name on the same album; without an album,
+  same name and year) is skipped, so running a file twice is safe. A row that fails does not stop the others. The web
+  page `/import` reads a CSV, sends it in batches of 25 and reports each row.
 * **Languages.** Migration 0019 adds the remaining scheduled Indian languages (Odia, Assamese, Konkani, Sindhi, Kashmiri,
   Maithili, Bhojpuri, Dogri, Meitei, Santali, Bodo, Tulu, Rajasthani, Chhattisgarhi, Awadhi, Braj, Pali) and more
   international ones, with their usual scripts. The site itself is offered in English and Malayalam
@@ -252,7 +302,15 @@ An article's page has the moderator controls: publish or return to draft, and **
 
 ## Contributing and metadata
 
-`POST /api/v1/contribute/song` takes a whole song (details plus lyrics in several languages); `POST /api/v1/compositions/{id}/lyrics` adds one set of lyrics to an existing song. Admins create singers, albums, ragas, deities and tags ahead of time at `/admin/metadata` (`POST /api/v1/admin/metadata`) so contributors pick them from suggestions.
+`POST /api/v1/songs` saves a new song whole: details, people, album and at least one set of lyrics, in one transaction.
+`PATCH /api/v1/songs/{id}` takes the same fields (only those sent change) plus new lyrics and new revisions of existing
+ones; `GET /api/v1/songs/{id}/lyrics` gives the edit page the text the caller may revise, and
+`POST /api/v1/songs/{id}/lyrics` adds one set of lyrics. Required: type (`film`, `non_film`, `devotional`), language,
+name in English, the name in the song's language unless it is English, and religion for devotional songs. A typed name
+that several people or albums share is refused with `409 ambiguous_name` (send the chosen `id`, or `create_new`); a
+song of the same name already on the album is refused with `409 possible_duplicate` unless `allow_duplicate` is set.
+Admins create singers, albums, ragas, deities and tags ahead of time at `/admin/metadata`
+(`POST /api/v1/admin/metadata`) so contributors pick them from suggestions.
 
 ## Abuse protection
 
@@ -263,4 +321,4 @@ An article's page has the moderator controls: publish or return to draft, and **
 
 ## Page addresses (slugs)
 
-Addresses are always in Latin letters, made from the song's English title (the main title; a verified English title on an older song wins), and are the same in every language. Songs whose main title is not Latin get `id-<8 hex>` until an English title exists. Old addresses stay as history and redirect. The contribute form requires the English title and asks for the title in the lyric's language whenever a lyric is not English; that title is stored as a title of the song in that language (a moderator verifies it, like any localization). To allow addresses in each title's own script instead, set `slug.preserve_native_script` to `true` in the `seo` setting.
+Addresses are always in Latin letters, made from the song's English title (the main title; a verified English title on an older song wins), and are the same in every language. Songs whose main title is not Latin get `id-<8 hex>` until an English title exists. Old addresses stay as history and redirect. The song form requires the name in English and, for a song in another language, the name in that language (kept on the song). A lyric in a third language may add the name in that language; it is stored as a name of the song in that language (a moderator verifies it, like any localization). To allow addresses in each title's own script instead, set `slug.preserve_native_script` to `true` in the `seo` setting.

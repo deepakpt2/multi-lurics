@@ -5,6 +5,8 @@ import { useFormatter, useTranslations } from "next-intl";
 import { ApiProblem, api, call } from "@/api/client";
 import type { components } from "@/api/schema";
 import { usePaged } from "../catalogue/common";
+import { RemoveButton } from "../moderation/remove-button";
+import { useSession } from "../session";
 import { EmptyState, LoadingState, ProblemAlert } from "../states";
 import { Link } from "@/i18n/navigation";
 
@@ -101,6 +103,7 @@ function Comments({ id }: { id: string }) {
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
+  const { isModerator } = useSession();
 
   return (
     <section aria-labelledby={`${uid}-h`}>
@@ -117,6 +120,7 @@ function Comments({ id }: { id: string }) {
             </p>
             <p dir="auto" className="comment-body">{c.body}</p>
             <ReportButton targetType="comment" targetId={c.id} />
+            {isModerator && <RemoveButton kind="comment" id={c.id} onRemoved={list.retry} />}
           </li>
         ))}
       </ul>

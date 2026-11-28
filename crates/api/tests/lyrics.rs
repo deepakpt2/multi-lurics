@@ -19,33 +19,17 @@ async fn count(pool: &PgPool, sql: &str) -> i64 {
     sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
 }
 
-/// A composition with one recording; returns the recording id.
-async fn recording(r: &Router, cookie: &str) -> String {
-    let w = post(
-        r,
-        "/api/v1/compositions",
-        json!({ "title": "Kaatrin Mozhi" }),
-        Some(cookie),
-    )
-    .await;
-    assert_eq!(w.status, StatusCode::CREATED, "{}", w.body);
-    let rec = post(
-        r,
-        "/api/v1/recordings",
-        json!({ "composition_id": id(&w.body), "title": "Take 1" }),
-        Some(cookie),
-    )
-    .await;
-    assert_eq!(rec.status, StatusCode::CREATED, "{}", rec.body);
-    id(&rec.body)
+/// A song without lyrics; returns its id.
+async fn song_id(pool: &PgPool, cookie: &str) -> String {
+    id(&new_song(pool, cookie, json!({ "title": "Kaatrin Mozhi" })).await)
 }
 
 fn lyric(kind: &str, lang: &str, script: &str, body: &str) -> Value {
     json!({ "type": kind, "language": lang, "script": script, "body": body })
 }
 
-async fn contribute(r: &Router, cookie: &str, rec: &str, b: Value) -> Res {
-    post(r, &format!("/api/v1/recordings/{rec}/contributions"), b, Some(cookie)).await
+async fn contribute(r: &Router, cookie: &str, song: &str, b: Value) -> Res {
+    post(r, &format!("/api/v1/songs/{song}/contributions"), b, Some(cookie)).await
 }
 
 async fn with_key(r: &Router, uri: &str, body: Value, cookie: &str, key: &str) -> Res {
@@ -93,7 +77,7 @@ struct World {
     member2: String,
     moderator: String,
     admin: String,
-    rec: String,
+    song: String,
 }
 
 async fn world(pool: &PgPool) -> World {
@@ -102,14 +86,14 @@ async fn world(pool: &PgPool) -> World {
     let (_, member2) = signed_in(pool, &r, "m2@example.com", None).await;
     let (_, moderator) = signed_in(pool, &r, "mod@example.com", Some(Role::Moderator)).await;
     let (_, admin) = signed_in(pool, &r, "admin@example.com", Some(Role::Admin)).await;
-    let rec = recording(&r, &member).await;
+    let song = song_id(pool, &member).await;
     World {
         r,
         member,
         member2,
         moderator,
         admin,
-        rec,
+        song,
     }
 }
 
@@ -117,7 +101,7 @@ async fn world(pool: &PgPool) -> World {
 async fn translation_can_exist_before_any_original(pool: PgPool) {
     let w = world(&pool).await;
     let ml = lyric("translation", "ml", "Mlym", "കാറ്റിൻ മൊഴി\u{200d}");
-    let t = contribute(&w.r, &w.member, &w.rec, ml).await;
+    let t = contribute(&w.r, &w.member, &w.song, ml).await;
     assert_eq!(t.status, StatusCode::CREATED, "{}", t.body);
     assert_eq!(t.body["status"], "pending", "members go through review by default");
     assert_eq!(t.body["is_primary"], false);
@@ -135,14 +119,14 @@ async fn translation_can_exist_before_any_original(pool: PgPool) {
     assert_eq!(done.body["is_primary"], true);
 
     // An original arriving later is its own slot and does not disturb the translation.
-    let o = contribute(&w.r, &w.moderator, &w.rec, lyric("original", "ml", "Mlym", "ഒറിജിനൽ")).await;
+    let o = contribute(&w.r, &w.moderator, &w.song, lyric("original", "ml", "Mlym", "ഒറിജിനൽ")).await;
     assert_eq!(o.body["is_primary"], true);
-    let list = get(&w.r, &format!("/api/v1/recordings/{}/contributions", w.rec), None).await;
+    let list = get(&w.r, &format!("/api/v1/songs/{}/contributions", w.song), None).await;
     assert_eq!(list.body["items"].as_array().unwrap().len(), 2);
     // The web client adds `lang` to every read; lyric endpoints must accept and ignore it.
     let with_lang = get(
         &w.r,
-        &format!("/api/v1/recordings/{}/contributions?lang=ar&type=original", w.rec),
+        &format!("/api/v1/songs/{}/contributions?lang=ar&type=original", w.song),
         None,
     )
     .await;
@@ -159,16 +143,21 @@ async fn two_concurrent_first_submissions_cannot_both_become_primary(pool: PgPoo
     let w = world(&pool).await;
     let (_, mod2) = signed_in(&pool, &w.r, "mod2@example.com", Some(Role::Moderator)).await;
     for round in 0..8 {
-        let rec = recording(&w.r, &w.member).await;
+        let song = song_id(&pool, &w.member).await;
         // Both are moderators, so both auto-publish into the same empty slot at once.
         let (a, b) = tokio::join!(
             contribute(
                 &w.r,
                 &w.moderator,
-                &rec,
+                &song,
                 lyric("original", "ml", "Mlym", &format!("a{round}"))
             ),
-            contribute(&w.r, &mod2, &rec, lyric("original", "ml", "Mlym", &format!("b{round}"))),
+            contribute(
+                &w.r,
+                &mod2,
+                &song,
+                lyric("original", "ml", "Mlym", &format!("b{round}"))
+            ),
         );
         assert_eq!(
             (a.status, b.status),
@@ -181,22 +170,22 @@ async fn two_concurrent_first_submissions_cannot_both_become_primary(pool: PgPoo
         assert_eq!(primaries, 1, "round {round}: exactly one primary");
         let in_db = count(
             &pool,
-            &format!("SELECT count(*) FROM contributions WHERE recording_id = '{rec}' AND is_primary"),
+            &format!("SELECT count(*) FROM contributions WHERE song_id = '{song}' AND is_primary"),
         )
         .await;
         assert_eq!(in_db, 1);
         let published = count(
             &pool,
-            &format!("SELECT count(*) FROM contributions WHERE recording_id = '{rec}' AND status = 'published'"),
+            &format!("SELECT count(*) FROM contributions WHERE song_id = '{song}' AND status = 'published'"),
         )
         .await;
         assert_eq!(published, 2, "the loser is a published alternative, not dropped");
     }
 
     // Reviewed path: two pending submissions published by two moderators at the same moment.
-    let rec = recording(&w.r, &w.member).await;
-    let a = contribute(&w.r, &w.member, &rec, lyric("translation", "ar", "Arab", "واحد")).await;
-    let b = contribute(&w.r, &w.member2, &rec, lyric("translation", "ar", "Arab", "اثنان")).await;
+    let song = song_id(&pool, &w.member).await;
+    let a = contribute(&w.r, &w.member, &song, lyric("translation", "ar", "Arab", "واحد")).await;
+    let b = contribute(&w.r, &w.member2, &song, lyric("translation", "ar", "Arab", "اثنان")).await;
     let (x, y) = tokio::join!(
         decide(&w.r, Some(&w.moderator), &a.body, "publish"),
         decide(&w.r, Some(&mod2), &b.body, "publish")
@@ -205,7 +194,7 @@ async fn two_concurrent_first_submissions_cannot_both_become_primary(pool: PgPoo
     assert_eq!(
         count(
             &pool,
-            &format!("SELECT count(*) FROM contributions WHERE recording_id = '{rec}' AND is_primary")
+            &format!("SELECT count(*) FROM contributions WHERE song_id = '{song}' AND is_primary")
         )
         .await,
         1
@@ -213,7 +202,7 @@ async fn two_concurrent_first_submissions_cannot_both_become_primary(pool: PgPoo
 
     // The database refuses a second primary even if the application were bypassed.
     let err = sqlx::query(&format!(
-        "UPDATE contributions SET is_primary = true WHERE recording_id = '{rec}' AND NOT is_primary"
+        "UPDATE contributions SET is_primary = true WHERE song_id = '{song}' AND NOT is_primary"
     ))
     .execute(&pool)
     .await
@@ -236,14 +225,14 @@ async fn alternatives_are_kept_apart_and_never_merged(pool: PgPool) {
     let first = contribute(
         &w.r,
         &w.moderator,
-        &w.rec,
+        &w.song,
         lyric("translation", "en", "Latn", "Wind\nsong"),
     )
     .await;
     let alt = contribute(
         &w.r,
         &w.member2,
-        &w.rec,
+        &w.song,
         lyric("translation", "en", "Latn", "Song of\nthe wind"),
     )
     .await;
@@ -279,7 +268,7 @@ async fn alternatives_are_kept_apart_and_never_merged(pool: PgPool) {
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
 async fn stale_parent_gives_409_with_current_revision(pool: PgPool) {
     let w = world(&pool).await;
-    let c = contribute(&w.r, &w.member, &w.rec, lyric("original", "ml", "Mlym", "v1"))
+    let c = contribute(&w.r, &w.member, &w.song, lyric("original", "ml", "Mlym", "v1"))
         .await
         .body;
     let v1 = c["current_revision_id"].clone();
@@ -351,9 +340,14 @@ async fn stale_parent_gives_409_with_current_revision(pool: PgPool) {
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
 async fn history_is_immutable_and_restore_adds_a_revision(pool: PgPool) {
     let w = world(&pool).await;
-    let c = contribute(&w.r, &w.moderator, &w.rec, lyric("original", "ar", "Arab", "الأول\nسطر"))
-        .await
-        .body;
+    let c = contribute(
+        &w.r,
+        &w.moderator,
+        &w.song,
+        lyric("original", "ar", "Arab", "الأول\nسطر"),
+    )
+    .await
+    .body;
     let r1 = c["published"]["id"].as_str().unwrap().to_owned();
     let c2 = revise(&w.r, Some(&w.moderator), &c, "الثاني\nسطر").await.body;
     let r2 = c2["current_revision_id"].as_str().unwrap().to_owned();
@@ -411,7 +405,7 @@ async fn history_is_immutable_and_restore_adds_a_revision(pool: PgPool) {
         .collect();
     assert_eq!(ops, vec!["delete", "insert", "equal"]);
     // A restore from another contribution is refused.
-    let other = contribute(&w.r, &w.moderator, &w.rec, lyric("original", "en", "Latn", "x"))
+    let other = contribute(&w.r, &w.moderator, &w.song, lyric("original", "en", "Latn", "x"))
         .await
         .body;
     let foreign = post(
@@ -442,7 +436,13 @@ async fn history_is_immutable_and_restore_adds_a_revision(pool: PgPool) {
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
 async fn unpublished_work_is_invisible_to_the_public(pool: PgPool) {
     let w = world(&pool).await;
-    let pending = contribute(&w.r, &w.member, &w.rec, lyric("original", "ml", "Mlym", "secret draft")).await;
+    let pending = contribute(
+        &w.r,
+        &w.member,
+        &w.song,
+        lyric("original", "ml", "Mlym", "secret draft"),
+    )
+    .await;
     assert_eq!(pending.status, StatusCode::CREATED);
     let c = pending.body;
     let uri = format!("/api/v1/contributions/{}", id(&c));
@@ -462,7 +462,7 @@ async fn unpublished_work_is_invisible_to_the_public(pool: PgPool) {
         get(&w.r, &format!("/api/v1/revisions/{head}/diff/{head}"), who)
             .await
             .assert_problem(StatusCode::NOT_FOUND, "not_found");
-        let list = get(&w.r, &format!("/api/v1/recordings/{}/contributions", w.rec), who).await;
+        let list = get(&w.r, &format!("/api/v1/songs/{}/contributions", w.song), who).await;
         assert_eq!(list.body["items"].as_array().unwrap().len(), 0);
     }
     assert_eq!(
@@ -539,9 +539,9 @@ async fn unpublished_work_is_invisible_to_the_public(pool: PgPool) {
 async fn trust_policy_decides_between_publish_and_review(pool: PgPool) {
     let w = world(&pool).await;
     // Default: members are reviewed, moderators publish directly.
-    let m = contribute(&w.r, &w.member, &w.rec, lyric("original", "ml", "Mlym", "m")).await;
+    let m = contribute(&w.r, &w.member, &w.song, lyric("original", "ml", "Mlym", "m")).await;
     assert_eq!(m.body["status"], "pending");
-    let md = contribute(&w.r, &w.moderator, &w.rec, lyric("original", "en", "Latn", "mod")).await;
+    let md = contribute(&w.r, &w.moderator, &w.song, lyric("original", "en", "Latn", "mod")).await;
     assert_eq!(md.body["status"], "published");
 
     get(&w.r, "/api/v1/admin/trust-policy", Some(&w.moderator))
@@ -575,14 +575,14 @@ async fn trust_policy_decides_between_publish_and_review(pool: PgPool) {
     let again = contribute(
         &w.r,
         &w.member,
-        &w.rec,
+        &w.song,
         lyric("translation", "en", "Latn", "trusted now"),
     )
     .await;
     assert_eq!(again.body["status"], "published");
     // Moderators are no longer listed, and without a published track record they are reviewed too.
     let (_, fresh_mod) = signed_in(&pool, &w.r, "mod3@example.com", Some(Role::Moderator)).await;
-    let mod_again = contribute(&w.r, &fresh_mod, &w.rec, lyric("translation", "ar", "Arab", "x")).await;
+    let mod_again = contribute(&w.r, &fresh_mod, &w.song, lyric("translation", "ar", "Arab", "x")).await;
     assert_eq!(mod_again.body["status"], "pending");
     assert_eq!(
         count(
@@ -597,11 +597,11 @@ async fn trust_policy_decides_between_publish_and_review(pool: PgPool) {
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
 async fn moderation_and_authorization(pool: PgPool) {
     let w = world(&pool).await;
-    let uri = format!("/api/v1/recordings/{}/contributions", w.rec);
+    let uri = format!("/api/v1/songs/{}/contributions", w.song);
     post(&w.r, &uri, lyric("original", "ml", "Mlym", "x"), None)
         .await
         .assert_problem(StatusCode::UNAUTHORIZED, "unauthenticated");
-    let c = contribute(&w.r, &w.member, &w.rec, lyric("original", "ml", "Mlym", "x"))
+    let c = contribute(&w.r, &w.member, &w.song, lyric("original", "ml", "Mlym", "x"))
         .await
         .body;
     let before = count(&pool, "SELECT count(*) FROM audit_log").await;
@@ -679,7 +679,7 @@ async fn moderation_and_authorization(pool: PgPool) {
         contribute(
             &w.r,
             &w.member2,
-            &w.rec,
+            &w.song,
             lyric("original", "hi", "Deva", &format!("l{i}")),
         )
         .await;
@@ -703,7 +703,7 @@ async fn validation_is_server_side(pool: PgPool) {
     let bad = contribute(
         &w.r,
         &w.member,
-        &w.rec,
+        &w.song,
         json!({ "type": "remix", "language": "xx", "script": "Zzzz", "body": "  \n" }),
     )
     .await;
@@ -725,12 +725,12 @@ async fn validation_is_server_side(pool: PgPool) {
     let long = contribute(
         &w.r,
         &w.member,
-        &w.rec,
+        &w.song,
         lyric("original", "en", "Latn", &"x".repeat(100_001)),
     )
     .await;
     assert_eq!(long.body["errors"][0]["code"], "too_long");
-    let nul = contribute(&w.r, &w.member, &w.rec, lyric("original", "en", "Latn", "a\u{0}b")).await;
+    let nul = contribute(&w.r, &w.member, &w.song, lyric("original", "en", "Latn", "a\u{0}b")).await;
     assert_eq!(nul.body["errors"][0]["code"], "invalid_characters");
     contribute(
         &w.r,
@@ -744,22 +744,22 @@ async fn validation_is_server_side(pool: PgPool) {
     let ok = contribute(
         &w.r,
         &w.member,
-        &w.rec,
+        &w.song,
         lyric("original", "ar", "Arab", "سطر\r\nline\u{200f}2"),
     )
     .await;
     assert_eq!(ok.body["head"]["body"], "سطر\nline\u{200f}2");
     assert_eq!(ok.body["dir"], "rtl");
-    // `source_contribution_id` must point at a contribution of this recording that you may see.
-    let other_rec = recording(&w.r, &w.member).await;
-    let foreign = contribute(&w.r, &w.member, &other_rec, json!({ "type": "translation", "language": "en", "script": "Latn", "body": "t", "source_contribution_id": ok.body["id"] })).await;
+    // `source_contribution_id` must point at a contribution of this song that you may see.
+    let other_song = song_id(&pool, &w.member).await;
+    let foreign = contribute(&w.r, &w.member, &other_song, json!({ "type": "translation", "language": "en", "script": "Latn", "body": "t", "source_contribution_id": ok.body["id"] })).await;
     assert_eq!(foreign.body["errors"][0]["code"], "invalid_source");
-    let hidden = contribute(&w.r, &w.member2, &w.rec, json!({ "type": "translation", "language": "en", "script": "Latn", "body": "t", "source_contribution_id": ok.body["id"] })).await;
+    let hidden = contribute(&w.r, &w.member2, &w.song, json!({ "type": "translation", "language": "en", "script": "Latn", "body": "t", "source_contribution_id": ok.body["id"] })).await;
     assert_eq!(
         hidden.body["errors"][0]["code"], "invalid_source",
         "another member's pending work cannot be referenced"
     );
-    let mine = contribute(&w.r, &w.member, &w.rec, json!({ "type": "translation", "language": "en", "script": "Latn", "body": "t", "source_contribution_id": ok.body["id"] })).await;
+    let mine = contribute(&w.r, &w.member, &w.song, json!({ "type": "translation", "language": "en", "script": "Latn", "body": "t", "source_contribution_id": ok.body["id"] })).await;
     assert_eq!(mine.status, StatusCode::CREATED);
     // The public does not get a pointer to a hidden source.
     let fm = fetch(&w.r, Some(&w.moderator), &mine.body).await;
@@ -774,7 +774,7 @@ async fn validation_is_server_side(pool: PgPool) {
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
 async fn idempotency_keys_make_retries_safe(pool: PgPool) {
     let w = world(&pool).await;
-    let uri = format!("/api/v1/recordings/{}/contributions", w.rec);
+    let uri = format!("/api/v1/songs/{}/contributions", w.song);
     let body = lyric("original", "ml", "Mlym", "once");
     let a = with_key(&w.r, &uri, body.clone(), &w.member, "key-aaaa-0001").await;
     let b = with_key(&w.r, &uri, body.clone(), &w.member, "key-aaaa-0001").await;

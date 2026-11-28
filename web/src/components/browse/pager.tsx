@@ -2,8 +2,9 @@
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Link, useRouter } from "@/i18n/navigation";
+import { Link } from "@/i18n/navigation";
 import { PAGE_SIZES, browseHref, pageWindow, type BrowseState } from "@/lib/browse";
+import { useNavigate } from "./navigate";
 
 /**
  * Page links (real links, so crawlers and "open in new tab" work), previous/next, and the page size.
@@ -14,19 +15,22 @@ export function Pager({
   state,
   pages,
   withSort = false,
+  withSize = true,
   extra = {},
 }: {
   path: string;
   state: BrowseState;
   pages: number;
   withSort?: boolean;
+  /** False where the page always shows as many as it can. */
+  withSize?: boolean;
   /** Query parameters that are not part of the browse state, such as a search text. */
   extra?: Record<string, string>;
 }) {
   const t = useTranslations("browse.pager");
-  const router = useRouter();
+  const { push } = useNavigate();
   const href = (patch: Partial<BrowseState>) => browseHref({ ...state, ...patch }, path, extra);
-  const go = (patch: Partial<BrowseState>) => router.push(href(patch));
+  const go = (patch: Partial<BrowseState>) => push(href(patch));
   return (
     <div className="pager">
       {pages > 1 && (
@@ -78,14 +82,14 @@ export function Pager({
         {pages > 0 ? t("status", { page: Math.min(state.page, pages), pages }) : null}
       </p>
       <div className="pager-options">
-        <div className="segmented" role="radiogroup" aria-label={t("perPage")}>
+        {withSize && <div className="segmented" role="radiogroup" aria-label={t("perPage")}>
           <span className="segmented-label" aria-hidden="true">{t("perPage")}</span>
           {PAGE_SIZES.map((n) => (
             <button key={n} type="button" role="radio" aria-checked={state.pageSize === n} onClick={() => go({ pageSize: n, page: 1 })}>
               {n}
             </button>
           ))}
-        </div>
+        </div>}
         {withSort && (
           <div className="segmented" role="radiogroup" aria-label={t("sort")}>
             <span className="segmented-label" aria-hidden="true">{t("sort")}</span>

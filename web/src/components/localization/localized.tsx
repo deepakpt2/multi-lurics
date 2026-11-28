@@ -2,17 +2,11 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import type { components } from "@/api/schema";
+import { languageName } from "@/lib/language-name";
+
+export { languageName };
 
 type Display = components["schemas"]["Display"];
-
-/** Human name of a language tag in the reader's UI language (`ml` → "Malayalam"). */
-export function languageName(tag: string, uiLocale: string): string {
-  try {
-    return new Intl.DisplayNames([uiLocale], { type: "language" }).of(tag) ?? tag;
-  } catch {
-    return tag;
-  }
-}
 
 /**
  * Renders a server-resolved name. `lang` and `dir` come from the served text (not the UI locale),

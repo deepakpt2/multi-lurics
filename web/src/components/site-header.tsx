@@ -7,10 +7,32 @@ import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { api, call } from "@/api/client";
 import { Link, usePathname, useRouter } from "@/i18n/navigation";
-import { SearchBox } from "./search/search";
+import { HeaderSearch } from "./browse/filter-search";
 import { useSession } from "./session";
 
 type Icon = typeof Library;
+
+function NavLink({ href, icon: I, exact, children }: { href: string; icon: Icon; exact?: boolean; children: React.ReactNode }) {
+  const pathname = usePathname();
+  const current = pathname === href || (!exact && pathname.startsWith(`${href}/`));
+  return (
+    <Link href={href} aria-current={current ? "page" : undefined}>
+      <I size={16} aria-hidden="true" />
+      {children}
+    </Link>
+  );
+}
+
+function MenuLink({ href, icon: I, children }: { href: string; icon: Icon; children: React.ReactNode }) {
+  return (
+    <Dropdown.Item asChild>
+      <Link href={href} className="menu-item">
+        <I size={16} aria-hidden="true" />
+        {children}
+      </Link>
+    </Dropdown.Item>
+  );
+}
 
 export function SiteHeader() {
   const t = useTranslations();
@@ -27,22 +49,6 @@ export function SiteHeader() {
       router.push("/login");
     }
   };
-  const active = (href: string, exact = false) =>
-    pathname === href || (!exact && pathname.startsWith(`${href}/`)) ? "page" : undefined;
-  const NavLink = ({ href, icon: I, exact, children }: { href: string; icon: Icon; exact?: boolean; children: React.ReactNode }) => (
-    <Link href={href} aria-current={active(href, exact)}>
-      <I size={16} aria-hidden="true" />
-      {children}
-    </Link>
-  );
-  const MenuLink = ({ href, icon: I, children }: { href: string; icon: Icon; children: React.ReactNode }) => (
-    <Dropdown.Item asChild>
-      <Link href={href} className="menu-item">
-        <I size={16} aria-hidden="true" />
-        {children}
-      </Link>
-    </Dropdown.Item>
-  );
   return (
     <header className="site-header">
       <a className="skip-link" href="#main">
@@ -52,7 +58,8 @@ export function SiteHeader() {
         <Flower2 size={22} aria-hidden="true" />
         {t("app.name")}
       </Link>
-      <SearchBox />
+      {/* Browse pages carry the same search, large, with the chosen filters. */}
+      {pathname === "/browse" || pathname.startsWith("/browse/") ? <span className="search-space" /> : <HeaderSearch />}
       <button type="button" className="burger" aria-expanded={open} aria-controls="header-menu" aria-label={t("nav.siteNav")} onClick={() => setOpen((o) => !o)}>
         {open ? <CloseIcon size={20} aria-hidden="true" /> : <MenuIcon size={20} aria-hidden="true" />}
       </button>
@@ -93,7 +100,7 @@ export function SiteHeader() {
               <MenuLink href="/account/comments" icon={MessageSquare}>{t("nav.myComments")}</MenuLink>
               <Dropdown.Separator className="menu-sep" />
               <Dropdown.Label className="menu-label">{t("nav.catalogueTools")}</Dropdown.Label>
-              <MenuLink href="/compositions" icon={Library}>{t("nav.compositions")}</MenuLink>
+              <MenuLink href="/songs" icon={Library}>{t("nav.songs")}</MenuLink>
               <MenuLink href="/artists" icon={Mic2}>{t("nav.artists")}</MenuLink>
               <MenuLink href="/albums" icon={ListMusic}>{t("nav.albums")}</MenuLink>
               {(isModerator || isAdmin) && <Dropdown.Separator className="menu-sep" />}

@@ -11,8 +11,7 @@
     "language": "Language",
     "skipToContent": "Skip to content",
     "primary": "Main",
-    "compositions": "Songs",
-    "recordings": "Recordings",
+    "songs": "Songs",
     "artists": "Artists",
     "albums": "Albums",
     "moderation": "Moderation",
@@ -111,14 +110,9 @@
     "name": "Name",
     "kind": "Type",
     "disambiguation": "Disambiguation",
-    "isni": "ISNI",
     "title": "Title",
-    "iswc": "ISWC",
     "year": "Year",
-    "isrc": "ISRC",
-    "duration": "Duration (seconds)",
     "release_year": "Release year",
-    "barcode": "Barcode (UPC/EAN)",
     "language": "Language",
     "script": "Script",
     "description": "Description",
@@ -133,7 +127,7 @@
     "statement": "Statement",
     "contribution_id": "Contribution ID",
     "good_faith": "Confirmation",
-    "category": "Song type",
+    "category": "Type",
     "raga": "Raga",
     "religion": "Religion",
     "deity": "Deity",
@@ -141,27 +135,18 @@
     "devotional_form": "Form",
     "source_work": "Source",
     "occasions": "Occasions",
-    "youtube": "YouTube video"
+    "youtube": "YouTube video",
+    "title_english": "Name in English",
+    "original_title": "Name in the song's language",
+    "album": "Album",
+    "film": "Film"
   },
   "hints": {
     "password": "At least {min} characters.",
     "display_name": "Shown exactly as you type it, in any script.",
     "name": "As the artist writes it, in any script. Never translated.",
     "disambiguation": "Optional. Helps tell apart artists with the same name.",
-    "isni": "Optional. 16 characters; spaces are fine.",
-    "title": "As written, in its original script.",
-    "iswc": "Optional, e.g. T-034.524.680-1.",
-    "isrc": "Optional, e.g. US-RC1-76-07839.",
-    "duration": "Optional, in seconds.",
-    "barcode": "Optional. 8, 12, 13 or 14 digits.",
-    "relationships": "A cover, remake, live version or alternate arrangement must belong to the same composition as the recording it relates to. Nothing is copied from the related recording.",
-    "raga": "Optional, e.g. Mohanam. As written, in any script.",
-    "deity": "Optional. The deity or revered figure the song is addressed to.",
-    "tags": "Optional. Separate with commas, e.g. bhajan, morning.",
-    "sourceWork": "Optional. The scripture or text it comes from, e.g. Bhagavad Gita 2.47.",
-    "occasions": "Optional. Separate with commas, e.g. Navratri, Ekadashi, morning.",
-    "youtube": "Optional. Paste any YouTube link; the page shows it as an embedded video.",
-    "youtubeUnrecognised": "That does not look like a YouTube video link, so it will be refused."
+    "title": "As written, in its original script."
   },
   "validation": {
     "required": "This field is required.",
@@ -172,26 +157,16 @@
     "unsupported_locale": "This language is not supported.",
     "out_of_range": "This value is out of range.",
     "generic": "This value is not valid.",
-    "invalid_identifier": "This identifier is not valid. Check the format and the check digit.",
     "invalid_choice": "Choose one of the listed options.",
     "not_found": "This record does not exist.",
-    "invalid_role": "Choose a credit role from the list.",
-    "role_not_applicable": "This role does not apply here.",
-    "duplicate_credit": "The same artist is listed twice with the same role.",
     "unknown_artist": "One of the artists no longer exists.",
     "too_many": "There are too many entries.",
-    "invalid_kind": "Choose a relationship type from the list.",
-    "self_reference": "A recording cannot be related to itself.",
-    "duplicate_relationship": "The same relationship is listed twice.",
-    "unknown_recording": "One of the recordings no longer exists.",
-    "composition_mismatch": "This relationship requires both recordings to belong to the same composition.",
-    "duplicate_track": "The same recording appears twice in the track list.",
     "duplicate": "This identifier already belongs to another record.",
     "machine_not_allowed": "Machine-made names are not allowed for people and groups.",
     "unknown_language": "This language is not recognised.",
     "unknown_script": "This script is not recognised.",
     "invalid_language_tag": "This language tag is not valid.",
-    "invalid_source": "Choose a version of this recording that you can see.",
+    "invalid_source": "Choose a version of this song that you can see.",
     "not_allowed_for_original": "An original does not have a source version.",
     "unchanged": "Nothing has changed from the current version.",
     "invalid_revision": "That revision does not belong to these lyrics.",
@@ -207,7 +182,7 @@
     "must_accept": "You must confirm this to continue.",
     "no_target": "This notice is not about a specific contribution.",
     "invalid_value": "Choose one of the listed options.",
-    "devotional_only": "Only devotional songs have a religion or deity.",
+    "devotional_only": "These details are only for devotional songs.",
     "unsupported_type": "Use a JPEG, PNG, WebP or GIF image.",
     "corrupt": "This image could not be read. Try another file.",
     "dimensions_too_small": "This image is too small.",
@@ -215,14 +190,20 @@
     "must_confirm": "Please confirm you may share this photo.",
     "unknown_image": "This uploaded photo is no longer available. Upload it again.",
     "invalid_video_link": "That is not a YouTube video link.",
-    "possible_duplicate": "A song with this title is already on the album.",
+    "possible_duplicate": "A song with this name is already on the album.",
     "must_be_after_start": "The end must be after the start.",
     "in_the_past": "This time has already passed.",
     "not_published": "Publish the article first.",
     "captcha_required": "Please complete the check before continuing.",
     "captcha_failed": "The check was not accepted. Please try again.",
-    "english_required": "Enter the title in English letters.",
-    "correction_pending": "You already have a correction waiting for review on these lyrics."
+    "english_required": "Enter the name in English letters.",
+    "correction_pending": "You already have a correction waiting for review on these lyrics.",
+    "ambiguous": "More than one record has this name. Choose which one you mean.",
+    "script_required": "Choose the script.",
+    "unknown_album": "That album no longer exists.",
+    "not_allowed": "This is not allowed here.",
+    "removed_name": "A moderator removed a record with this name, so it cannot be added again.",
+    "unknown_item": "One of the chosen items does not belong to this account."
   },
   "errors": {
     "title": "Something went wrong",
@@ -247,7 +228,6 @@
     "requestId": "Reference: {id}",
     "version_conflict": "Someone else saved a newer version.",
     "duplicate_identifier": "This identifier already belongs to another record. Records are never merged automatically.",
-    "recording_has_relationships": "This recording is linked to covers or other versions of its composition. Remove those links before moving it to another composition.",
     "referential_conflict": "A linked record changed while you were saving. Reload and try again.",
     "concurrent_update": "Someone else was saving at the same moment. Please try again.",
     "stale_revision": "Someone else changed this first.",
@@ -259,9 +239,7 @@
     "likely_duplicates": "Something that looks like this already exists. Check the matches first.",
     "proposal_pending": "A proposal for this name is already waiting for review.",
     "already_merged": "This record was already merged into another one.",
-    "identifier_mismatch": "These records have different identifiers, so they are not merged.",
     "kind_mismatch": "These records are of different kinds, so they are not merged.",
-    "track_conflict": "These albums list different tracks in the same places, so they are not merged.",
     "rate_limited": "You are searching too quickly. Please wait a moment and try again.",
     "cursor_requires_type": "Choose a result type to page through it.",
     "rate_limited_wait": "You are doing that too often. Try again in {seconds, plural, one {# second} other {# seconds}}.",
@@ -283,7 +261,18 @@
     "payload_too_large": "That file is too large.",
     "malformed_request": "The upload could not be read. Try a different file.",
     "slug_taken": "Another article already uses this address.",
-    "too_many_images": "This article has the most pictures it can hold."
+    "too_many_images": "This article has the most pictures it can hold.",
+    "ambiguous_name": "More than one record has this name. Choose which one you mean.",
+    "possible_duplicate": "A song with this name is already on the album.",
+    "already_removed": "This was already removed.",
+    "already_restored": "This was already restored.",
+    "song_hidden": "The song has been removed. Restore the song first.",
+    "removed": "This has been removed. Restore it before changing it.",
+    "replaced": "Something newer has taken its place, so it cannot be restored.",
+    "merged": "This song was merged into another one and cannot be restored.",
+    "changed_since": "This changed after it was removed, so it cannot be restored.",
+    "name_taken": "Another record already has this name. Merge the two instead.",
+    "account_disabled": "This account is disabled."
   },
   "conflict": {
     "title": "Someone else changed this",
@@ -351,22 +340,13 @@
       "empty": "No artists found.",
       "completeTitle": "Add missing details"
     },
-    "compositions": {
+    "songs": {
       "listTitle": "Songs",
       "newTitle": "Add a song",
       "editTitle": "Edit song",
       "detailTitle": "Song",
       "new": "Add song",
       "empty": "No songs found.",
-      "completeTitle": "Add missing details"
-    },
-    "recordings": {
-      "listTitle": "Recordings",
-      "newTitle": "Add a recording",
-      "editTitle": "Edit recording",
-      "detailTitle": "Recording",
-      "new": "Add recording",
-      "empty": "No recordings found.",
       "completeTitle": "Add missing details"
     },
     "albums": {
@@ -385,35 +365,12 @@
     "find": "Find",
     "noMatches": "No matches. Add it first, then come back.",
     "matches": "Matches",
-    "choiceFor": "Choice for {name}",
-    "moveUp": "Move {name} up",
-    "moveDown": "Move {name} down",
-    "up": "Up",
-    "down": "Down",
-    "removeItem": "Remove {name}",
-    "remove": "Remove",
-    "viewExisting": "View the existing record",
     "save": "Save",
     "cancel": "Cancel",
     "edit": "Edit",
     "noCredits": "No credits yet.",
     "creditedOn": "Credited on",
     "credits": "Credits",
-    "addRecording": "Add a recording",
-    "recordingsOf": "{count, plural, =0 {No recordings} one {# recording} other {# recordings}}",
-    "allRecordings": "See all recordings",
-    "recordingOf": "Recording of",
-    "addCover": "Add a cover",
-    "relationships": "Related recordings",
-    "appearsOn": "Appears on",
-    "trackNumber": "Track {n}",
-    "composition": "Song",
-    "change": "Change",
-    "findComposition": "Find a song",
-    "findArtist": "Find an artist",
-    "findRecording": "Find a recording",
-    "tracks": "Tracks",
-    "noTracks": "No tracks yet.",
     "artistKinds": {
       "person": "Person",
       "group": "Group",
@@ -428,35 +385,9 @@
       "other": "Other"
     },
     "roles": {
-      "composer": "Music director (composer)",
-      "lyricist": "Lyricist",
-      "performer": "Performer",
-      "featured_performer": "Featured performer",
-      "arranger": "Arranger",
-      "producer": "Producer",
-      "conductor": "Conductor",
-      "primary_artist": "Primary artist"
-    },
-    "relationshipKinds": {
-      "cover": "Cover",
-      "remake": "Remake",
-      "live": "Live version",
-      "alternate_arrangement": "Alternate arrangement",
-      "related_performance": "Related performance"
-    },
-    "relationshipOut": {
-      "cover": "Cover of",
-      "remake": "Remake of",
-      "live": "Live version of",
-      "alternate_arrangement": "Alternate arrangement of",
-      "related_performance": "Related to"
-    },
-    "relationshipIn": {
-      "cover": "Covered by",
-      "remake": "Remade as",
-      "live": "Performed live as",
-      "alternate_arrangement": "Rearranged as",
-      "related_performance": "Related to"
+      "singer": "Singer",
+      "composer": "Music director",
+      "lyricist": "Lyricist"
     },
     "roleCategories": {
       "original_songwriter": "Original songwriters",
@@ -467,7 +398,8 @@
       "other": "Other roles"
     },
     "songCategories": {
-      "mainstream": "Mainstream (film, album, independent)",
+      "film": "Film",
+      "non_film": "Non-film",
       "devotional": "Devotional"
     },
     "religions": {
@@ -482,9 +414,6 @@
     "songFilters": "Filter songs",
     "anyType": "Any",
     "applyFilters": "Apply filters",
-    "match": {
-      "linked": "Matches existing:"
-    },
     "devotionalForms": {
       "bhajan": "Bhajan",
       "kirtan": "Kirtan",
@@ -513,7 +442,10 @@
       "other": "Other"
     },
     "fillHint": "Anything already filled in stays as it is. You can add what is missing.",
-    "nothingMissing": "Nothing is missing here. Thank you for checking!"
+    "nothingMissing": "Nothing is missing here. Thank you for checking!",
+    "albumSongs": "Songs",
+    "noSongs": "No songs yet.",
+    "openOnYoutube": "Open on YouTube"
   },
   "localization": {
     "title": "Names and translations",
@@ -544,13 +476,9 @@
       "machine": "Machine"
     },
     "entityTypes": {
-      "composition": "Song",
-      "recording": "Recording",
+      "song": "Song",
       "artist": "Artist",
       "album": "Album",
-      "label": "Label",
-      "publisher": "Publisher",
-      "genre": "Genre",
       "credit_role": "Credit role",
       "raga": "Raga",
       "deity": "Deity",
@@ -565,7 +493,10 @@
     "separator": ", ",
     "preferredSuffix": ", preferred",
     "lyricsQueueLink": "Lyrics awaiting review",
-    "proposalsQueueLink": "Proposed entities"
+    "proposalsQueueLink": "Proposed entities",
+    "namesQueueTitle": "Translated names to review",
+    "aliasQueueTitle": "Alternative names to review",
+    "aliasQueueEmpty": "No alternative names are waiting."
   },
   "lyrics": {
     "title": "Lyrics",
@@ -588,7 +519,8 @@
       "pending": "Awaiting review",
       "approved": "Approved, not yet published",
       "published": "Published",
-      "rejected": "Rejected"
+      "rejected": "Rejected",
+      "removed": "Removed"
     },
     "primary": "Primary version",
     "alternative": "Alternative version",
@@ -622,15 +554,16 @@
     "approve": "Approve",
     "publish": "Publish",
     "reject": "Reject",
-    "separator": " · "
+    "separator": " · ",
+    "removedBecause": "Removed by a moderator: {reason}",
+    "removedNotice": "Removed by a moderator.",
+    "moderatorTools": "Moderator tools",
+    "restoreFrom": "Restore it from Removed content"
   },
   "entities": {
     "types": {
       "artist": "artist",
       "album": "album",
-      "label": "label",
-      "publisher": "publisher",
-      "genre": "genre",
       "language": "language",
       "script": "script",
       "raga": "raga",
@@ -684,10 +617,8 @@
     "resultCount": "{count, plural, one {# suggestion} other {# suggestions}}",
     "noResults": "Nothing found for “{query}”.",
     "matchedText": "Matched:",
-    "recordingOf": "Recording of {title}",
     "types": {
-      "composition": "Song",
-      "recording": "Recording",
+      "song": "Song",
       "artist": "Artist",
       "album": "Album"
     },
@@ -699,30 +630,47 @@
       "lyrics": "In the lyrics"
     },
     "groups": {
-      "compositions": "Songs",
-      "recordings": "Recordings",
+      "songs": "Songs",
       "artists": "Artists",
       "albums": "Albums",
       "contributors": "Writers and translators"
     }
   },
+  "songView": {
+    "sections": "Song sections",
+    "tabs": {
+      "info": "Metadata",
+      "lyrics": "Lyrics",
+      "video": "Video",
+      "comments": "Comments"
+    },
+    "previous": "Previous section",
+    "next": "Next section",
+    "show": "Show {name}",
+    "infoTitle": "Song information",
+    "originalLanguage": "Original language",
+    "hint": "Tap metadata names to explore related songs and artists.",
+    "noLyrics": "No published lyrics yet.",
+    "addLyrics": "Add lyrics",
+    "noVideo": "No video yet.",
+    "addVideo": "Add a YouTube link",
+    "feedbackTitle": "Ratings and comments",
+    "noFeedback": "Ratings and comments open once lyrics are published.",
+    "version": "Lyrics to rate or discuss"
+  },
   "public": {
     "title": {
       "song": "{name} lyrics",
-      "recording": "{name} lyrics",
       "artist": "{name}: songs and lyrics"
     },
     "description": {
       "song": "Lyrics, translations and credits for {name}.",
-      "recording": "Lyrics and credits for the recording {name}.",
-      "artist": "Songs, recordings and lyrics by {name}."
+      "artist": "Songs and lyrics by {name}."
     },
     "credits": "Credits",
     "songs": "Songs",
-    "recordings": "Recordings",
     "lyrics": "Lyrics",
     "lyricsLabel": "{type} lyrics",
-    "recordingOf": "Recording of",
     "otherLanguages": "Other languages",
     "localeNames": {
       "en": "English",
@@ -811,9 +759,9 @@
     "intro": "Put up to four published versions side by side: an original, a translation, a transliteration, or an approved alternative. The link holds only which versions you chose.",
     "panels": "Panels",
     "panelN": "Panel {n}",
-    "recording": "Find a recording",
-    "recordingChosen": "Recording:",
-    "noPublished": "This recording has no published lyrics yet.",
+    "song": "Find a song",
+    "songChosen": "Song:",
+    "noPublished": "This song has no published lyrics yet.",
     "type": "Type",
     "language": "Language",
     "script": "Script",
@@ -911,7 +859,27 @@
     "upholdHide": "Uphold and hide comment",
     "dismiss": "Dismiss",
     "restore": "Restore comment",
-    "deny": "Deny"
+    "deny": "Deny",
+    "show": "Show",
+    "reportStatuses": {
+      "open": "Open",
+      "upheld": "Upheld",
+      "dismissed": "Dismissed"
+    },
+    "noneListed": "None.",
+    "writtenBy": "Written by {name}",
+    "onSong": "on {song}",
+    "dot": " · ",
+    "targetStates": {
+      "visible": "Visible",
+      "hidden": "Hidden",
+      "removed": "Removed"
+    },
+    "targetGone": "The content is no longer available.",
+    "reporterSaid": "Reporter: {detail}",
+    "appealSaid": "Appeal: {message}",
+    "decisionNote": "Decision note: {note}",
+    "upholdRemove": "Uphold and remove lyrics"
   },
   "legal": {
     "docs": {
@@ -1010,7 +978,31 @@
       "privacy": "Privacy"
     },
     "open": "Open contribution",
-    "decided": "Decision recorded."
+    "decided": "Decision recorded.",
+    "show": "Show",
+    "noneListed": "None.",
+    "decisionNote": "Decision note: {note}",
+    "appealsTitle": "Takedown appeals",
+    "noAppeals": "No open appeals.",
+    "theNotice": "The notice",
+    "theAppeal": "The appeal",
+    "reinstate": "Uphold appeal and restore",
+    "denyAppeal": "Deny appeal",
+    "appealStatuses": {
+      "open": "Open",
+      "upheld": "Upheld",
+      "denied": "Denied"
+    },
+    "yourAppeal": {
+      "open": "Your appeal is waiting for a decision.",
+      "upheld": "Your appeal was upheld.",
+      "denied": "Your appeal was denied."
+    },
+    "myTakedowns": "Taken down",
+    "appeal": "Appeal this takedown",
+    "sendAppeal": "Send appeal",
+    "appealStatement": "Why should it be restored?",
+    "appealHint": "At least 20 characters. An administrator who did not take it down decides."
   },
   "google": {
     "continue": "Continue with Google",
@@ -1023,7 +1015,7 @@
   },
   "admin": {
     "usersTitle": "Users",
-    "usersIntro": "Grant or remove moderator and admin access, or disable an account. Every change is recorded in the audit log.",
+    "usersIntro": "Change roles or disable accounts. Accounts are never deleted. Every change is recorded in the audit log.",
     "search": "Search by name or email",
     "searchButton": "Search",
     "noUsers": "No matching users.",
@@ -1067,10 +1059,80 @@
       "existing": "Already there",
       "failed": "Could not be made",
       "adminOnly": "Only admins can create metadata values."
+    },
+    "viewActivity": "View activity",
+    "roleFilter": "Role",
+    "anyRole": "Any role",
+    "statusFilter": "Status",
+    "anyStatus": "Any status",
+    "confirm": "Confirm",
+    "roleTitle": {
+      "grant": "Give {name} the {role} role?",
+      "revoke": "Remove the {role} role from {name}?"
+    },
+    "roleHelp": {
+      "moderator": "Moderators review, publish and remove content.",
+      "admin": "Administrators can do everything, including managing other accounts and settings."
+    },
+    "roleRevokeHelp": "They keep their account and contributions.",
+    "disableTitle": "Disable {name}",
+    "disableConfirm": "Disable account",
+    "disableHelp": "They are signed out and cannot sign in again until the account is enabled. The account is not deleted.",
+    "disableReason": "Reason",
+    "contentQuestion": "What should happen to their contributions?",
+    "content": {
+      "keep": "Keep everything",
+      "all": "Remove their contributions",
+      "selected": "Choose what to remove"
+    },
+    "contentHelp": {
+      "keep": "What they added stays as it is.",
+      "all": "Removes their lyrics, comments, photos and names, and the songs, artists and albums only they used. Whatever others built on stays. Their suggestions still waiting for review are rejected. Ratings, reactions and details they filled in on other people’s songs stay.",
+      "selected": "Tick the items to remove."
+    },
+    "sharedWarning": "Other people’s work depends on this.",
+    "nothingToRemove": "They have nothing that can be removed.",
+    "truncated": "Only the newest 1000 items are listed.",
+    "selectAll": "Select all {count}",
+    "enableTitle": "Enable {name}",
+    "enableConfirm": "Enable account",
+    "enableHelp": "They will be able to sign in again.",
+    "restoreQuestion": "Tick the removed contributions to put back.",
+    "nothingToRestore": "Nothing of theirs is removed.",
+    "removedSeparately": "Removed separately: {reason}",
+    "disabledNotice": "Account disabled. {count, plural, =0 {No contributions were removed.} one {# contribution removed.} other {# contributions removed.}}",
+    "enabledNotice": "Account enabled. {count, plural, =0 {Nothing was restored.} one {# item restored.} other {# items restored.}}",
+    "notRestored": "{count, plural, one {# item could not be restored; see Removed content.} other {# items could not be restored; see Removed content.}}",
+    "verifyEmail": "Confirm email address",
+    "verifyHelp": "Use this only when you know {email} belongs to them. They can then sign in.",
+    "verified": "Email address confirmed.",
+    "sendReset": "Send password reset",
+    "resetHelp": "A reset link is sent to {email}.",
+    "resetSent": "Password reset sent.",
+    "activityTitle": "Account activity",
+    "backToUsers": "All users",
+    "theirActions": "Their actions in the audit log",
+    "reportsAgainst": "Reports about their content",
+    "noReportsAgainst": "None.",
+    "contributions": "Contributions",
+    "noContributions": "Nothing here.",
+    "kindCount": "{kind} ({count})",
+    "contentState": {
+      "public": "Public",
+      "unpublished": "Not public yet",
+      "removed": "Removed",
+      "pending": "Awaiting review",
+      "approved": "Approved",
+      "published": "Published",
+      "rejected": "Rejected",
+      "superseded": "Replaced",
+      "visible": "Visible",
+      "hidden": "Hidden",
+      "verified": "Verified"
     }
   },
   "browse": {
-    "title": "Browse songs",
+    "title": "Browse & discover music",
     "metaDescription": "Browse song lyrics by singer, lyricist, composer, album, raga and more.",
     "byTitle": "Songs: {filters}",
     "browseBy": "Browse by",
@@ -1103,13 +1165,9 @@
       "tag": "Tags",
       "form": "Forms"
     },
-    "categories": {
-      "mainstream": "Film and independent",
-      "devotional": "Devotional"
-    },
     "search": {
       "label": "Search songs, singers, albums and more",
-      "placeholder": "Search by song, singer, album…",
+      "placeholder": "Search songs, singers, ragas…",
       "placeholderMore": "Add another filter…",
       "filters": "Active filters",
       "remove": "Remove {facet}: {name}",
@@ -1123,7 +1181,9 @@
       "matched": "Matched: {text}",
       "opensSong": "Opens the song",
       "unresolved": "Not found",
-      "kindLabel": "{kind}:"
+      "kindLabel": "{kind}:",
+      "words": "Words",
+      "byWords": "Show songs with “{query}”"
     },
     "results": {
       "count": "{count, plural, one {# song} other {# songs}}",
@@ -1139,7 +1199,8 @@
       "noTranslations": "No translations yet",
       "noPage": "Page not available yet",
       "updating": "Updating…",
-      "year": "({year})"
+      "year": "({year})",
+      "all": "All songs"
     },
     "pager": {
       "label": "Pagination",
@@ -1166,10 +1227,14 @@
     "errorTitle": "Could not load the list",
     "item": {
       "songs": "{count, plural, one {# song} other {# songs}}",
-      "filter": "Filter songs",
       "empty": "No songs with a published lyric yet.",
       "noAlbum": "Not on an album",
       "addSong": "Add a song here"
+    },
+    "directory": {
+      "title": "Browse by",
+      "heading": "{facets} (A–Z)",
+      "all": "See all {count}"
     }
   },
   "images": {
@@ -1221,7 +1286,7 @@
     "progress": "{done} of {total} rows",
     "step1": {
       "title": "1. Get the template",
-      "body": "One row per song. Fill in what you have; only the title is required. Use a semicolon between several singers or tags. Lyrics can run over several lines.",
+      "body": "One row per song. The name in English, type and language are required, and the name in the song's language unless that is English. Use a semicolon between several singers or tags. Lyrics can run over several lines.",
       "download": "Download CSV template",
       "columns": "What each column means"
     },
@@ -1258,47 +1323,51 @@
       "internal": "Something went wrong on our side. Try this row again."
     },
     "columns": {
-      "title": "Song title (required)",
-      "language": "Language of the lyrics: ml, hi, ta, … or its English name",
-      "script": "Script of the lyrics; the language's usual script if blank",
-      "lyrics": "The original lyrics. Without them the song has no public page yet",
+      "title": "Name in English (required)",
+      "original_title": "Name in the song's language (required unless English)",
+      "category": "film, non_film or devotional (required)",
+      "language": "The song's language: ml, hi, ta, … or its English name (required)",
+      "singers": "Singers, separated by ;",
+      "composers": "Music director, separated by ;",
+      "lyricists": "Lyricist, separated by ;",
       "album": "Album or film. Found by title, otherwise created",
       "album_kind": "album, soundtrack (a film), single, ep or compilation",
       "year": "Year",
-      "singers": "Singers, separated by ;",
-      "composers": "Music director or composer, separated by ;",
-      "lyricists": "Lyricist, separated by ;",
-      "category": "mainstream (default) or devotional",
-      "religion": "Devotional only: hindu, sikh, buddhist, jain, christian, muslim, other",
+      "religion": "Devotional only (required there): hindu, sikh, buddhist, jain, christian, muslim, other",
       "deity": "Devotional only: the deity or revered figure",
-      "raga": "Raga",
       "devotional_form": "Devotional only: bhajan, kirtan, stotra, aarti, chalisa, shabad, …",
       "source_work": "Devotional only: the text it comes from",
       "occasions": "Devotional only: festivals and times, separated by ;",
+      "raga": "Raga",
       "tags": "Tags, separated by ;",
-      "youtube": "A YouTube link in any form"
+      "youtube": "A YouTube link in any form",
+      "script": "Script of the lyrics; the language's usual script if blank",
+      "lyrics": "The original lyrics. Without them the song has no public page yet"
     }
   },
   "contribute": {
     "title": "Contribute a song",
-    "intro": "Add a song with its details and lyrics on one page. You can add translations or transliterations too, and you can add a transliteration or translation without the original: someone else can add that later.",
+    "intro": "Add a song with its details and lyrics on one page. A translation or transliteration can be added without the original: someone else can add that later.",
     "signInFirst": "Please sign in to contribute.",
     "signIn": "Sign in",
     "choose": "Choose…",
     "scriptAuto": "The language's usual script",
     "sections": {
       "about": "About the song",
-      "lyrics": "Lyrics",
-      "another": "Lyrics in another language ({n})"
+      "lyrics": "Lyrics"
     },
     "fields": {
-      "title": "Song title in English",
-      "album": "Album or film",
+      "category": "Type",
+      "language": "Language",
+      "title": "Name in English",
+      "originalTitle": "Name in the song's language",
+      "originalTitleIn": "Name in {language}",
       "singers": "Singers",
-      "composers": "Music director / composer",
+      "composers": "Music director",
       "lyricists": "Lyricist",
+      "album": "Album",
+      "film": "Film",
       "year": "Year",
-      "category": "Kind of song",
       "religion": "Religion",
       "deity": "Deity",
       "form": "Form",
@@ -1306,44 +1375,62 @@
       "occasions": "Occasions",
       "raga": "Raga",
       "tags": "Tags",
-      "youtube": "YouTube video",
-      "language": "Language",
-      "script": "Script",
+      "youtube": "YouTube link",
       "type": "What is this text?",
+      "lyricLanguage": "Language of this text",
+      "script": "Script",
+      "titleIn": "Name of the song in {language} (optional)",
       "lyrics": "Lyrics"
     },
     "hints": {
-      "title": "Always in English letters: it makes the page address. Titles in other languages are asked for with each lyric.",
-      "album": "Start typing; choose the existing one if it appears.",
+      "title": "In English letters. It makes the page address.",
       "fixed": "Fixed: you are adding a song to this album.",
-      "composers": "The music director for a film song.",
       "occasions": "Separate with commas, e.g. Navratri, Ekadashi, morning.",
       "youtube": "Optional. Paste any YouTube link.",
+      "youtubeUnrecognised": "That does not look like a YouTube video link, so it will be refused.",
       "noOriginalNeeded": "You can add this without the original. Someone else can add the original later.",
-      "titleFirst": "Enter the song title first."
+      "titleIn": "Shown on the song page to readers of this language."
     },
     "similar": {
       "title": "Songs that look similar are already here:",
       "hint": "If your song is one of them, open it and use Contribute there to add a translation or details instead."
     },
-    "addAnother": "Add the same song in another language",
+    "lyricsNumber": "Lyrics {n}",
+    "addLyrics": "Add lyrics",
+    "addMoreLyrics": "Add a translation or transliteration",
     "removeBlock": "Remove",
-    "duplicate": "A song with this title is already on this album.",
+    "fillHint": "Anything already filled in stays as it is. You can add what is missing.",
+    "duplicate": "A song with this name is already on this album.",
+    "duplicateView": "Open the existing song",
     "duplicateAnyway": "Add it anyway",
     "reviewNote": "Lyrics from new contributors are checked by a moderator before they appear publicly.",
     "submit": "Submit",
+    "saveChanges": "Save changes",
     "submitting": "Please wait…",
+    "nothingChanged": "Nothing has changed.",
     "missing": {
-      "title": "Please enter the song title.",
-      "lyrics": "Please add some lyrics.",
-      "language": "Please choose the language of each lyrics section."
+      "category": "Choose the type of song.",
+      "language": "Choose the song's language.",
+      "title": "Enter the name in English.",
+      "originalTitle": "Enter the name in the song's language.",
+      "religion": "Choose the religion.",
+      "lyrics": "Add the lyrics.",
+      "lyricLanguage": "Choose the language of every set of lyrics."
+    },
+    "ambiguous": {
+      "title": "More than one record is called “{name}”. Which one do you mean?",
+      "use": "Use {name}",
+      "view": "View",
+      "new": "None of these: add a new “{name}”"
     },
     "done": {
       "title": "Thank you!",
       "published": "Your song is published.",
-      "pending": "Your song was received. Its lyrics will appear once a moderator has checked them.",
+      "pending": "Received. The lyrics will appear once a moderator has checked them.",
+      "saved": "Your changes are saved.",
+      "keptTitles": "A different name of the song was already recorded for {languages}, so it was kept.",
+      "view": "Open the song",
       "another": "Add another song",
-      "home": "Go to the home page",
       "lyricsPublished": "Your lyrics are published.",
       "lyricsPending": "Your lyrics were received. They will appear once a moderator has checked them.",
       "ok": "OK"
@@ -1355,10 +1442,6 @@
       "fixed": "fixed",
       "remove": "Remove {name}"
     },
-    "lyricsEmpty": "No lyrics added yet.",
-    "addLyrics": "Add lyrics",
-    "addMoreLyrics": "Add more lyrics (another language, translation or transliteration)",
-    "edit": "Edit",
     "dialog": {
       "title": "Add lyrics",
       "titleFor": "Add lyrics: {title}",
@@ -1367,11 +1450,8 @@
       "cancel": "Cancel",
       "missing": {
         "language": "Please choose the language.",
-        "lyrics": "Please add the lyrics.",
-        "title": "Please type the song title in this language."
-      },
-      "titleIn": "Song title in {language}",
-      "titleInHint": "Type the title as it is written in this language. It shows on the song page for readers of that language."
+        "lyrics": "Please add the lyrics."
+      }
     }
   },
   "articles": {
@@ -1427,7 +1507,10 @@
     "save": "Save",
     "saveDraft": "Save draft",
     "saveAndPublish": "Save and publish",
-    "viewArticle": "View article"
+    "viewArticle": "View article",
+    "deleteArticle": "Delete article",
+    "deleteConfirm": "Delete for good",
+    "deleteWarning": "“{title}” will be deleted for good. This cannot be undone. To only hide it, unpublish it instead."
   },
   "captcha": {
     "unavailable": "The check could not be loaded. Reload the page or try again later."
@@ -1444,6 +1527,228 @@
     "current": "Public now",
     "suggested": "Suggested",
     "apply": "Accept and publish",
-    "reject": "Reject"
+    "reject": "Reject",
+    "from": "Suggested by {name}",
+    "decisionNote": "Note about your decision (optional)"
+  },
+  "moderation": {
+    "cancel": "Cancel",
+    "confirmRemove": "Remove",
+    "reason": "Reason",
+    "reasonHint": "Kept on record. Moderators can read it, and the author sees it on removed lyrics.",
+    "removeAction": {
+      "song": "Remove song",
+      "artist": "Remove artist",
+      "album": "Remove album",
+      "lyric": "Remove lyrics",
+      "comment": "Hide comment",
+      "image": "Remove photo",
+      "translation": "Remove name",
+      "alias": "Remove alternative name"
+    },
+    "removeHelp": {
+      "song": "The song and its lyrics disappear from lists, search and public pages. Nothing is deleted; you can restore it.",
+      "artist": "The artist is taken off every song that credits them and disappears from lists and search. Restoring puts the credits back.",
+      "album": "Its songs are taken out of the album and the album disappears from lists and search. Restoring puts the songs back.",
+      "lyric": "These lyrics disappear from public view. The text and its history are kept, and you can restore it.",
+      "comment": "The comment is hidden and its author loses some reputation. They can appeal.",
+      "image": "The photo is no longer shown. It is kept, and you can restore it.",
+      "translation": "The name is no longer shown or searched. You can restore it.",
+      "alias": "This name is no longer searched. You can restore it."
+    },
+    "kinds": {
+      "song": "Song",
+      "artist": "Artist",
+      "album": "Album",
+      "lyric": "Lyrics",
+      "comment": "Comment",
+      "image": "Photo",
+      "translation": "Translated name",
+      "alias": "Alternative name"
+    },
+    "removedTitle": "Removed content",
+    "removedIntro": "Everything moderators have taken down. Nothing here is deleted: restore any item to put it back.",
+    "show": "Show",
+    "states": {
+      "removed": "Still removed",
+      "restored": "Restored",
+      "all": "Everything"
+    },
+    "kindFilter": "Type",
+    "allKinds": "All types",
+    "nothingRemoved": "Nothing here.",
+    "more": "Load more",
+    "reasonLine": "Reason: {reason}",
+    "removedBy": "Removed by {name} on {date}",
+    "restoredBy": "Restored by {name} on {date}",
+    "author": "Added by {name}",
+    "restore": "Restore",
+    "open": "Open",
+    "tools": "Moderator tools",
+    "mergeAction": {
+      "song": "Merge into another song",
+      "artist": "Merge into another artist",
+      "album": "Merge into another album"
+    },
+    "mergeHelp": {
+      "song": "Use this for a duplicate. Its lyrics, credits, tags and names move to the song you keep, empty details are filled from it, and its address leads there. This cannot be undone.",
+      "artist": "Use this for a duplicate. Its credits and names move to the artist you keep. This cannot be undone.",
+      "album": "Use this for a duplicate. Its songs and names move to the album you keep. This cannot be undone."
+    },
+    "keep": "Search for the one to keep",
+    "keeping": "Keeping:",
+    "confirmMerge": "Merge",
+    "adminTitle": "Administration",
+    "waiting": "{count} waiting",
+    "namesWaiting": "Waiting below: {translations, plural, one {# translated name} other {# translated names}} and {aliases, plural, one {# alternative name} other {# alternative names}}.",
+    "cards": {
+      "images": "Photos to review",
+      "reports": "Reports and appeals",
+      "legal": "Legal notices",
+      "removed": "Removed content",
+      "terms": "Ragas, deities and tags",
+      "users": "Users",
+      "legalAppeals": "Takedown appeals",
+      "settings": "Publishing and community rules",
+      "audit": "Audit log",
+      "searchStats": "Search statistics",
+      "metadata": "Metadata values"
+    }
+  },
+  "notes": {
+    "title": "Moderator notes",
+    "none": "No notes yet.",
+    "by": "{name}, {date}",
+    "add": "Add a note",
+    "hint": "Only moderators see notes. They cannot be edited or deleted.",
+    "save": "Save note",
+    "more": "Load more"
+  },
+  "terms": {
+    "title": "Ragas, deities and tags",
+    "intro": "Correct a spelling, or merge two entries that mean the same thing. Songs update by themselves.",
+    "kind": "Type",
+    "kinds": {
+      "raga": "Ragas",
+      "deity": "Deities",
+      "tag": "Tags"
+    },
+    "search": "Search by name",
+    "find": "Search",
+    "none": "Nothing matches.",
+    "songs": "{count, plural, =0 {no songs} one {# song} other {# songs}}",
+    "rename": "Rename",
+    "renameTitle": "Rename {name}",
+    "renameHelp": "The new name shows on every song that uses this entry.",
+    "newName": "New name",
+    "mergeButton": "Merge into another",
+    "mergeTitle": "Merge {name}",
+    "mergeHelp": "Songs using this entry will use the one you choose instead. This cannot be undone.",
+    "mergeInto": "Keep",
+    "choose": "Choose…",
+    "option": "{name} ({songs, plural, one {# song} other {# songs}})",
+    "merge": "Merge"
+  },
+  "settings": {
+    "title": "Publishing and community rules",
+    "trustTitle": "Publishing without review",
+    "trustIntro": "Everyone else’s lyrics wait for a moderator.",
+    "trustRoles": "Publish directly",
+    "trustMin": "Also publish directly after this many published contributions",
+    "trustMinHint": "Leave empty to turn this off.",
+    "saveTrust": "Save publishing rules",
+    "communityTitle": "Community rules",
+    "spam": "Spam protection",
+    "blockedTerms": "Blocked words",
+    "blockedTermsHint": "One word or phrase per line. Comments containing one are refused.",
+    "rate": "Rate limits",
+    "rateMax": "{action}: how many",
+    "rateWindow": "{action}: per this many seconds",
+    "limits": "Longest text allowed (characters)",
+    "minReputation": "Reputation needed",
+    "points": "Reputation points",
+    "levels": "Levels",
+    "levelFrom": "{name} starts at",
+    "saved": "Saved.",
+    "saveCommunity": "Save community rules",
+    "keys": {
+      "max_links": "Links allowed in one message",
+      "max_repeat_run": "Longest run of one character",
+      "duplicate_window_secs": "Refuse the same text again for (seconds)",
+      "comment_chars": "Comment",
+      "bio_chars": "Profile text",
+      "report_detail_chars": "Report details",
+      "appeal_chars": "Appeal",
+      "note_chars": "Moderator note",
+      "rate": "Ratings",
+      "react": "Reactions",
+      "comment": "Comments",
+      "report": "Reports",
+      "appeal": "Appeals",
+      "contribute": "Contributions",
+      "newcomer": "Newcomer",
+      "regular": "Regular",
+      "trusted": "Trusted",
+      "contribution_published": "Lyrics published",
+      "comment_removed": "Comment removed",
+      "report_upheld": "Report upheld",
+      "report_upheld_against": "Report upheld against them",
+      "rating_received": "Rating received",
+      "reaction_received": "Reaction received",
+      "rating_received_high": "High rating received",
+      "rating": "Ratings given",
+      "reaction": "Reactions given",
+      "bookmark": "Bookmarks",
+      "comparison": "Saved comparisons",
+      "upload": "Photo uploads"
+    }
+  },
+  "audit": {
+    "title": "Audit log",
+    "intro": "What was done, by whom, newest first. Entries cannot be changed or deleted. Choose a name to see only that person’s actions.",
+    "area": "Area",
+    "allAreas": "Everything",
+    "areas": {
+      "admin": "Account administration",
+      "contribution": "Lyrics",
+      "comment": "Comments",
+      "song": "Songs",
+      "artist": "Artists",
+      "album": "Albums",
+      "report": "Reports",
+      "appeal": "Appeals",
+      "legal": "Legal",
+      "settings": "Settings",
+      "moderation": "Refused attempts",
+      "auth": "Sign-in",
+      "user": "Registration"
+    },
+    "everyone": "Show everyone",
+    "none": "No entries.",
+    "when": "When",
+    "who": "Who",
+    "action": "Action",
+    "target": "On",
+    "system": "System",
+    "more": "Load more"
+  },
+  "searchStats": {
+    "title": "Search statistics",
+    "intro": "Daily totals. No search text, account or address is recorded.",
+    "range": "Period",
+    "days": "Last {count} days",
+    "none": "No searches in this period.",
+    "day": "Day",
+    "endpoint": "Kind",
+    "requests": "Requests",
+    "empty": "Found nothing",
+    "latency": "Average time",
+    "accepted": "Suggestions chosen",
+    "endpoints": {
+      "search": "Search",
+      "suggest": "Suggestions"
+    },
+    "ms": "{value} ms",
+    "notApplicable": "—"
   }
 }

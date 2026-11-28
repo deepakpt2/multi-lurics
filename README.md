@@ -28,6 +28,13 @@ make dev-worker # writes emails to .mailbox/
 make dev-web    # :3000, proxies /api/v1 → API_ORIGIN (build-time, default http://127.0.0.1:8787)
 ```
 
+A **song** is one record: type (film, non-film or devotional), language, name in English and in its own language,
+singers, music directors, lyricists, album or film, year, devotional details, raga, tags, YouTube link and lyrics.
+It is added and edited on one form (`/contribute`, `/songs/<id>/edit`) and saved whole by `/api/v1/songs`.
+
+Migration `0024_unified_songs.sql` replaces the earlier composition/recording model without copying data: it stops
+if those tables hold rows, so a database with songs from before it must be recreated.
+
 ## Checks (same as CI)
 
 `make ci` runs everything. Individually: `make fmt-check clippy test-rust migrate-from-zero`,

@@ -20,10 +20,8 @@ fn aid(a: &After) -> Option<Uuid> {
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ResolvedRow {
     pub id: Uuid,
-    pub recording_id: Uuid,
-    pub recording_title: String,
-    pub composition_id: Uuid,
-    pub composition_title: String,
+    pub song_id: Uuid,
+    pub song_title: String,
     pub kind: String,
     pub language: String,
     pub script: String,
@@ -33,22 +31,21 @@ pub struct ResolvedRow {
     pub revision_no: i32,
     pub body: String,
     pub revised_at: DateTime<Utc>,
-    /// Published contributions in the same slot (type + language + script) of this recording.
+    /// Published contributions in the same slot (type + language + script) of this song.
     pub slot_size: i64,
 }
 
 pub async fn resolve_published(conn: &mut PgConnection, ids: &[Uuid]) -> Res<Vec<ResolvedRow>> {
     sqlx::query_as(
-        "SELECT c.id, c.recording_id, rec.title AS recording_title, rec.composition_id, w.title AS composition_title,
+        "SELECT c.id, c.song_id, w.title AS song_title,
                 c.type AS kind, coalesce(l.iso639_1, l.iso639_3) AS language, s.iso15924 AS script, s.is_rtl AS script_rtl,
                 c.is_primary, r.id AS revision_id, r.revision_no, r.body, r.created_at AS revised_at,
-                (SELECT count(*) FROM contributions x WHERE x.recording_id = c.recording_id AND x.type = c.type
+                (SELECT count(*) FROM contributions x WHERE x.song_id = c.song_id AND x.type = c.type
                     AND x.language_id = c.language_id AND x.script_id = c.script_id
                     AND x.published_revision_id IS NOT NULL) AS slot_size
          FROM contributions c
          JOIN lyric_revisions r ON r.id = c.published_revision_id
-         JOIN recordings rec ON rec.id = c.recording_id
-         JOIN compositions w ON w.id = rec.composition_id
+         JOIN songs w ON w.id = c.song_id
          JOIN languages l ON l.id = c.language_id
          JOIN scripts s ON s.id = c.script_id
          WHERE c.id = ANY($1)",
@@ -624,6 +621,7 @@ pub struct NoteRow {
     pub subject_type: String,
     pub subject_id: Uuid,
     pub author_id: Uuid,
+    pub author_name: String,
     pub body: String,
     pub created_at: DateTime<Utc>,
 }
@@ -631,7 +629,8 @@ pub struct NoteRow {
 pub async fn insert_note(conn: &mut PgConnection, st: &str, sid: Uuid, author: Uuid, body: &str) -> Res<NoteRow> {
     sqlx::query_as(
         "INSERT INTO moderator_notes (subject_type, subject_id, author_id, body) VALUES ($1, $2, $3, $4)
-         RETURNING id, subject_type, subject_id, author_id, body, created_at",
+         RETURNING id, subject_type, subject_id, author_id,
+                   (SELECT display_name FROM users WHERE users.id = author_id) AS author_name, body, created_at",
     )
     .bind(st)
     .bind(sid)
@@ -643,7 +642,9 @@ pub async fn insert_note(conn: &mut PgConnection, st: &str, sid: Uuid, author: U
 
 pub async fn list_notes(conn: &mut PgConnection, st: &str, sid: Uuid, after: After, limit: i64) -> Res<Vec<NoteRow>> {
     sqlx::query_as(
-        "SELECT id, subject_type, subject_id, author_id, body, created_at FROM moderator_notes
+        "SELECT id, subject_type, subject_id, author_id,
+                (SELECT display_name FROM users WHERE users.id = author_id) AS author_name, body, created_at
+         FROM moderator_notes
          WHERE subject_type = $1 AND subject_id = $2 AND ($3::timestamptz IS NULL OR (created_at, id) < ($3, $4))
          ORDER BY created_at DESC, id DESC LIMIT $5",
     )

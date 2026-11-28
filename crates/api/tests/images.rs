@@ -524,21 +524,14 @@ async fn a_merged_entity_hands_its_image_to_the_survivor_when_it_has_none(pool: 
 
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
 async fn browse_lists_carry_the_public_image_of_each_entity(pool: PgPool) {
-    let w = world(pool).await;
+    let w = world(pool.clone()).await;
     let with = artist(&w, "Yesudas").await;
     let without = artist(&w, "Chitra").await;
     for (name, who) in [("Song A", &with), ("Song B", &without)] {
-        let c = post(
-            &w.r,
-            "/api/v1/compositions",
-            json!({ "title": name, "credits": [] }),
-            Some(&w.member),
-        )
-        .await;
-        let rec = post(&w.r, "/api/v1/recordings", json!({ "composition_id": c.body["id"], "title": name, "credits": [{ "artist_id": who, "role": "performer" }] }), Some(&w.member)).await;
+        let song = new_song(&pool, &w.member, json!({ "title": name, "singers": [{ "id": who }] })).await;
         let p = post(
             &w.r,
-            &format!("/api/v1/recordings/{}/contributions", rec.body["id"].as_str().unwrap()),
+            &format!("/api/v1/songs/{}/contributions", song["id"].as_str().unwrap()),
             json!({ "type": "original", "language": "ml", "script": "Mlym", "body": "വരികൾ" }),
             Some(&w.moderator),
         )

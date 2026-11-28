@@ -107,6 +107,7 @@ pub async fn names(
         }
     }
     let mut chosen: HashMap<(EntityType, Uuid), Chosen> = HashMap::new();
+    let english = repo::find_language(conn, "eng").await?.map(|l| l.id);
     for (t, ids) in &by_type {
         let mut cands: HashMap<Uuid, Vec<Candidate>> = HashMap::new();
         for r in repo::verified_candidates(conn, t.as_str(), ids).await? {
@@ -118,6 +119,18 @@ pub async fn names(
                 is_preferred: r.is_preferred,
             });
         }
+        if *t == EntityType::Song {
+            // Listed last, so a verified localization in that language wins.
+            for (id, language_id, name) in repo::song_native_names(conn, ids).await? {
+                cands.entry(id).or_default().push(Candidate {
+                    language_id,
+                    script_id: None,
+                    name,
+                    description: None,
+                    is_preferred: false,
+                });
+            }
+        }
         let defaults: HashMap<Uuid, Option<Uuid>> = repo::default_languages(conn, t.table(), ids)
             .await?
             .into_iter()
@@ -125,7 +138,16 @@ pub async fn names(
         for id in ids {
             let list = cands.remove(id).unwrap_or_default();
             let default = defaults.get(id).copied().flatten();
-            let (c, res) = dl::resolve(&list, req, default);
+            let (mut c, mut res) = dl::resolve(&list, req, default);
+            // Nothing in the reader's language: an English name, otherwise the name on the record. Never a
+            // third language just because somebody added it (a Malayalam name on an English page).
+            // Songs have their own rule below.
+            if res == Resolution::Fallback && *t != EntityType::Song {
+                c = list.iter().find(|c| Some(c.language_id) == english);
+                if c.is_none() {
+                    res = Resolution::Base;
+                }
+            }
             chosen.insert((*t, *id), (c.cloned(), res, default));
         }
     }
@@ -148,10 +170,12 @@ pub async fn names(
         .map(|s| (s.id, s))
         .collect();
 
+    // A song's stored name is its name in English, whatever language the song is in.
     let base: HashMap<(EntityType, Uuid), &str> = refs.iter().map(|(t, i, b)| ((*t, *i), b.as_str())).collect();
     let mut out = HashMap::new();
     for (key, (cand, resolution, default)) in chosen {
-        let display = match cand {
+        let unnamed = cand.is_none();
+        let mut display = match cand {
             None => {
                 let text = base.get(&key).copied().unwrap_or_default();
                 let mut d = Display::base(text);
@@ -188,6 +212,23 @@ pub async fn names(
                 }
             }
         };
+        if key.0 == EntityType::Song && display.resolution != Resolution::Requested {
+            // English readers get it rather than another language's name, and it is what every
+            // reader falls back to before an arbitrary third language.
+            let asked_english = req.language_id.is_some() && req.language_id == english;
+            if asked_english || unnamed || display.resolution == Resolution::Fallback {
+                display = Display {
+                    language: Some("en".into()),
+                    dir: "ltr",
+                    resolution: if asked_english {
+                        Resolution::Requested
+                    } else {
+                        Resolution::Base
+                    },
+                    ..Display::base(base.get(&key).copied().unwrap_or_default())
+                };
+            }
+        }
         out.insert(key, display);
     }
     Ok(Names(out))
@@ -381,6 +422,82 @@ fn taken(code: &'static str, existing: Uuid) -> AppError {
 }
 
 /// Members submit (pending); moderators and admins publish directly. Never merges into an existing slot.
+/// Adds one localized name inside the caller's transaction.
+pub(crate) async fn create_in_tx(
+    conn: &mut PgConnection,
+    p: &Principal,
+    meta: &RequestMeta,
+    entity: EntityType,
+    entity_id: Uuid,
+    i: LocalizationInput,
+) -> Result<Uuid, AppError> {
+    require_entity(conn, entity, entity_id).await?;
+    let mut v = Violations::default();
+    let draft = Draft {
+        language: i.language,
+        script: i.script,
+        name: i.name,
+        description: i.description,
+        provenance: i.provenance,
+        source: i.source,
+        is_preferred: i.is_preferred,
+    };
+    let checked = validate(conn, &mut v, entity, &draft).await?;
+    v.finish()?;
+    let (mut data, preferred) = checked.expect("valid when no violations");
+    if let Some(existing) =
+        repo::slot_holder(conn, entity.as_str(), entity_id, data.language_id, data.script_id, None).await?
+    {
+        return Err(taken("localization_slot_taken", existing));
+    }
+    let has = repo::has_preferred(conn, entity.as_str(), entity_id, data.language_id).await?;
+    data.is_preferred = match preferred {
+        None => !has,
+        Some(true) if has => {
+            let holder = repo::preferred_holder(conn, entity.as_str(), entity_id, data.language_id, None).await?;
+            return Err(holder.map_or(AppError::Unavailable, |h| taken("preferred_slot_taken", h)));
+        }
+        Some(b) => b,
+    };
+    let (state, verified_by) = if is_moderator(p) {
+        (VerificationState::Verified, Some(p.user_id))
+    } else {
+        (VerificationState::Pending, None)
+    };
+    let id = repo::insert_localization(
+        conn,
+        entity.as_str(),
+        entity_id,
+        &data,
+        state.as_str(),
+        p.user_id,
+        verified_by,
+    )
+    .await?;
+    let rev = repo::append_revision(
+        conn,
+        id,
+        None,
+        "created",
+        json!({ "data": data, "state": state.as_str() }),
+        p.user_id,
+    )
+    .await?;
+    repo::set_current_revision(conn, id, rev).await?;
+    record(
+        conn,
+        p,
+        meta,
+        "localization.created",
+        "localization",
+        id,
+        None,
+        snapshot(&data),
+    )
+    .await?;
+    Ok(id)
+}
+
 pub async fn create_localization(
     app: &App,
     p: &Principal,
@@ -393,78 +510,7 @@ pub async fn create_localization(
     let id = settle(
         async {
             let mut tx = AppTx::begin(&app.pool).await?;
-            require_entity(&mut tx, entity, entity_id).await?;
-            let mut v = Violations::default();
-            let draft = Draft {
-                language: i.language,
-                script: i.script,
-                name: i.name,
-                description: i.description,
-                provenance: i.provenance,
-                source: i.source,
-                is_preferred: i.is_preferred,
-            };
-            let checked = validate(&mut tx, &mut v, entity, &draft).await?;
-            v.finish()?;
-            let (mut data, preferred) = checked.expect("valid when no violations");
-            if let Some(existing) = repo::slot_holder(
-                &mut tx,
-                entity.as_str(),
-                entity_id,
-                data.language_id,
-                data.script_id,
-                None,
-            )
-            .await?
-            {
-                return Err(taken("localization_slot_taken", existing));
-            }
-            let has = repo::has_preferred(&mut tx, entity.as_str(), entity_id, data.language_id).await?;
-            data.is_preferred = match preferred {
-                None => !has,
-                Some(true) if has => {
-                    let holder =
-                        repo::preferred_holder(&mut tx, entity.as_str(), entity_id, data.language_id, None).await?;
-                    return Err(holder.map_or(AppError::Unavailable, |h| taken("preferred_slot_taken", h)));
-                }
-                Some(b) => b,
-            };
-            let (state, verified_by) = if is_moderator(p) {
-                (VerificationState::Verified, Some(p.user_id))
-            } else {
-                (VerificationState::Pending, None)
-            };
-            let id = repo::insert_localization(
-                &mut tx,
-                entity.as_str(),
-                entity_id,
-                &data,
-                state.as_str(),
-                p.user_id,
-                verified_by,
-            )
-            .await?;
-            let rev = repo::append_revision(
-                &mut tx,
-                id,
-                None,
-                "created",
-                json!({ "data": data, "state": state.as_str() }),
-                p.user_id,
-            )
-            .await?;
-            repo::set_current_revision(&mut tx, id, rev).await?;
-            record(
-                &mut tx,
-                p,
-                meta,
-                "localization.created",
-                "localization",
-                id,
-                None,
-                snapshot(&data),
-            )
-            .await?;
+            let id = create_in_tx(&mut tx, p, meta, entity, entity_id, i).await?;
             tx.commit().await?;
             Ok(id)
         }
@@ -736,6 +782,26 @@ pub async fn moderation_queue(
 
 // ---------- aliases ----------
 
+/// Alternative names waiting for a moderator (or already decided, by `state`), newest first.
+pub async fn alias_queue(
+    app: &App,
+    p: &Principal,
+    state: Option<&str>,
+    cursor: Option<&str>,
+    limit: Option<i64>,
+) -> Result<Page<AliasRow>, AppError> {
+    crate::authz::require_role(p, Role::Moderator)?;
+    let limit = pagination::limit(limit)?;
+    let after = after(cursor)?;
+    let state = state_filter(state)?.unwrap_or(VerificationState::Pending);
+    let mut conn = app.pool.acquire().await?;
+    let rows = repo::list_aliases(&mut conn, None, Some(state.as_str()), after, limit + 1).await?;
+    Ok(paged(rows, limit, |r| Cursor {
+        ts: r.created_at,
+        id: r.id,
+    }))
+}
+
 #[derive(Debug, Clone)]
 pub struct AliasInput {
     pub alias: String,
@@ -940,77 +1006,4 @@ pub async fn set_default_language(
         }
         .await,
     )
-}
-
-// ---------- taxonomy: labels, publishers, genres ----------
-
-fn taxonomy_type(raw: &str) -> Result<EntityType, AppError> {
-    match EntityType::parse(raw) {
-        Some(t @ (EntityType::Label | EntityType::Publisher | EntityType::Genre)) => Ok(t),
-        _ => Err(AppError::NotFound { entity: "taxonomy" }),
-    }
-}
-
-pub async fn create_taxonomy(
-    app: &App,
-    p: &Principal,
-    meta: &RequestMeta,
-    kind: &str,
-    name: &str,
-) -> Result<(TaxonomyRow, Names), AppError> {
-    let kind = taxonomy_type(kind)?;
-    let name = dl::name(name)?;
-    let mut tx = AppTx::begin(&app.pool).await?;
-    let row = repo::insert_taxonomy(&mut tx, kind.table(), &name, p.user_id).await?;
-    record(
-        &mut tx,
-        p,
-        meta,
-        &format!("{}.created", kind.as_str()),
-        kind.as_str(),
-        row.id,
-        None,
-        Some(json!({ "name": row.name })),
-    )
-    .await?;
-    tx.commit().await?;
-    get_taxonomy(app, kind.as_str(), row.id, None).await
-}
-
-pub async fn get_taxonomy(
-    app: &App,
-    kind: &str,
-    id: Uuid,
-    lang: Option<&str>,
-) -> Result<(TaxonomyRow, Names), AppError> {
-    let kind = taxonomy_type(kind)?;
-    let mut conn = app.pool.acquire().await?;
-    let row = repo::get_taxonomy(&mut conn, kind.table(), id)
-        .await?
-        .ok_or(AppError::NotFound { entity: "taxonomy" })?;
-    let req = resolve_requested(&mut conn, lang).await?;
-    let names = names(&mut conn, &req, &[(kind, row.id, row.name.clone())]).await?;
-    Ok((row, names))
-}
-
-pub async fn list_taxonomy(
-    app: &App,
-    kind: &str,
-    cursor: Option<&str>,
-    limit: Option<i64>,
-    lang: Option<&str>,
-) -> Result<Listed<TaxonomyRow>, AppError> {
-    let kind = taxonomy_type(kind)?;
-    let limit = pagination::limit(limit)?;
-    let after = after(cursor)?;
-    let mut conn = app.pool.acquire().await?;
-    let req = resolve_requested(&mut conn, lang).await?;
-    let rows = repo::list_taxonomy(&mut conn, kind.table(), after, limit + 1).await?;
-    let page = paged(rows, limit, |r| Cursor {
-        ts: r.created_at,
-        id: r.id,
-    });
-    let refs: Vec<_> = page.items.iter().map(|r| (kind, r.id, r.name.clone())).collect();
-    let names = names(&mut conn, &req, &refs).await?;
-    Ok(Listed { page, names })
 }

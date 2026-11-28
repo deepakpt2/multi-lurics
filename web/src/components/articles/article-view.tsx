@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { Pencil } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { api, call } from "@/api/client";
-import { Link } from "@/i18n/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 import { articleCover, fromLocalInput, toLocalInput, type Article } from "@/lib/articles";
+import { ActionDialog } from "../dialog";
 import { useSession } from "../session";
 import { ErrorState, LoadingState, ProblemAlert } from "../states";
 import { ArticleBody } from "./markdown";
@@ -89,6 +90,34 @@ function HomeControls({ article, onChange }: { article: Article; onChange: (a: A
   );
 }
 
+/** Unlike other content, a deleted article is gone for good, so the dialog says so. */
+function DeleteArticle({ article }: { article: Article }) {
+  const t = useTranslations("articles");
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  return (
+    <p className="moderator-tools">
+      <button type="button" className="button danger" onClick={() => setOpen(true)}>
+        <Trash2 size={14} aria-hidden="true" />
+        {t("deleteArticle")}
+      </button>
+      {open && (
+        <ActionDialog
+          title={t("deleteArticle")}
+          confirmLabel={t("deleteConfirm")}
+          onClose={() => setOpen(false)}
+          onConfirm={async () => {
+            await call(api.DELETE("/api/v1/articles/{key}", { params: { path: { key: article.id } } }));
+            router.push("/articles");
+          }}
+        >
+          <p>{t("deleteWarning", { title: article.title })}</p>
+        </ActionDialog>
+      )}
+    </p>
+  );
+}
+
 export function ArticleView({ slug }: { slug: string }) {
   const t = useTranslations("articles");
   const f = useFormatter();
@@ -135,6 +164,7 @@ export function ArticleView({ slug }: { slug: string }) {
       </header>
       <ArticleBody markdown={article.body_md} />
       {isModerator && <HomeControls key={article.version} article={article} onChange={setArticle} />}
+      {isModerator && <DeleteArticle article={article} />}
     </article>
   );
 }

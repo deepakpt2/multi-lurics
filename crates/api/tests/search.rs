@@ -82,28 +82,20 @@ async fn artist(w: &World, name: &str) -> Value {
     res.body
 }
 
-async fn composition(w: &World, title: &str, credits: Value) -> Value {
-    let res = post(
-        &w.r,
-        "/api/v1/compositions",
-        json!({ "title": title, "credits": credits }),
-        Some(&w.member),
-    )
-    .await;
-    assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
-    res.body
+/// A song without lyrics; `extra` adds or overrides fields of the new-song request.
+async fn song(w: &World, pool: &PgPool, title: &str, extra: Value) -> Value {
+    let mut body = json!({ "title": title });
+    for (k, v) in extra.as_object().unwrap() {
+        body[k] = v.clone();
+    }
+    new_song(pool, &w.member, body).await
 }
 
-async fn recording(w: &World, comp: &Value, title: &str) -> Value {
-    let res = post(
-        &w.r,
-        "/api/v1/recordings",
-        json!({ "composition_id": comp["id"], "title": title }),
-        Some(&w.member),
-    )
-    .await;
-    assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
-    res.body
+/// A song with published lyrics, which search can find.
+async fn listed_song(w: &World, pool: &PgPool, title: &str, extra: Value) -> Value {
+    let made = song(w, pool, title, extra).await;
+    publish_lyrics(&w.r, &w.moderator, &id(&made)).await;
+    made
 }
 
 async fn search_raw(w: &World, query: &str) -> Res {
@@ -164,7 +156,7 @@ async fn alias(pool: &PgPool, kind: &str, entity: &str, text: &str, state: &str,
 async fn punctuation_spacing_case_and_typos_are_tolerated_and_display_is_preserved(pool: PgPool) {
     let w = world(&pool).await;
     let a = artist(&w, "A. R. Rahman").await;
-    let c = composition(&w, "Kaatrin Mozhi", json!([])).await;
+    let c = listed_song(&w, &pool, "Kaatrin Mozhi", json!({})).await;
     index(&pool).await;
 
     for q in [
@@ -188,7 +180,7 @@ async fn punctuation_spacing_case_and_typos_are_tolerated_and_display_is_preserv
         "kaatrin mozh",
     ] {
         let b = search(&w, q).await;
-        assert_eq!(group(&b, "compositions")[0]["id"], c["id"], "{q}");
+        assert_eq!(group(&b, "songs")[0]["id"], c["id"], "{q}");
     }
     // Nothing searchable in the text: an empty answer, not an error. No text at all: a field error.
     let punct = search(&w, "!!! ...").await;
@@ -210,11 +202,18 @@ async fn punctuation_spacing_case_and_typos_are_tolerated_and_display_is_preserv
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
 async fn malayalam_script_and_transliteration_queries(pool: PgPool) {
     let w = world(&pool).await;
-    let c = composition(&w, "കാറ്റിൻ മൊഴി", json!([])).await;
+    // The English name differs from the sung one, so a match on either is told apart.
+    let c = listed_song(
+        &w,
+        &pool,
+        "Words of the Wind",
+        json!({ "language": "ml", "original_title": "കാറ്റിൻ മൊഴി" }),
+    )
+    .await;
     let cid = id(&c);
     localize(
         &pool,
-        "composition",
+        "song",
         &cid,
         "mal",
         "Latn",
@@ -224,21 +223,22 @@ async fn malayalam_script_and_transliteration_queries(pool: PgPool) {
         w.admin_id,
     )
     .await;
-    alias(&pool, "composition", &cid, "Kattrin Mozhi", "verified", w.admin_id).await;
+    alias(&pool, "song", &cid, "Kattrin Mozhi", "verified", w.admin_id).await;
     index(&pool).await;
 
     let native = search(&w, "കാറ്റിൻ മൊഴി").await;
-    let hit = &group(&native, "compositions")[0];
+    let hit = &group(&native, "songs")[0];
     assert_eq!(
         (hit["id"].as_str().unwrap(), hit["match"]["kind"].as_str().unwrap()),
         (cid.as_str(), "exact")
     );
+    assert_eq!(hit["match"]["text"], "കാറ്റിൻ മൊഴി");
     let prefix = search(&w, "കാറ്റിൻ").await;
-    assert_eq!(group(&prefix, "compositions")[0]["match"]["kind"], "prefix");
+    assert_eq!(group(&prefix, "songs")[0]["match"]["kind"], "prefix");
 
     // A Latin-script transliteration finds the Malayalam work, and says how.
     let latin = search(&w, "kaatrin mozhi").await;
-    let hit = &group(&latin, "compositions")[0];
+    let hit = &group(&latin, "songs")[0];
     assert_eq!(hit["id"], c["id"]);
     assert_eq!(
         (hit["match"]["via"].clone(), hit["match"]["text"].clone()),
@@ -246,11 +246,8 @@ async fn malayalam_script_and_transliteration_queries(pool: PgPool) {
     );
     // ...also with a different spelling or a typo, through the alias or fuzzy matching.
     let spelled = search(&w, "KATTRIN-MOZHI").await;
-    assert_eq!(group(&spelled, "compositions")[0]["match"]["via"], "alias");
-    assert_eq!(
-        group(&search(&w, "kaatrin mozi").await, "compositions")[0]["id"],
-        c["id"]
-    );
+    assert_eq!(group(&spelled, "songs")[0]["match"]["via"], "alias");
+    assert_eq!(group(&search(&w, "kaatrin mozi").await, "songs")[0]["id"], c["id"]);
     // The title shown follows the reader's language but stays verbatim.
     let shown = get(
         &w.r,
@@ -258,7 +255,7 @@ async fn malayalam_script_and_transliteration_queries(pool: PgPool) {
         None,
     )
     .await;
-    assert!(!group(&shown.body, "compositions")[0]["display"]["text"]
+    assert!(!group(&shown.body, "songs")[0]["display"]["text"]
         .as_str()
         .unwrap()
         .is_empty());
@@ -311,14 +308,13 @@ async fn exact_outranks_prefix_outranks_fuzzy_and_popularity_cannot_override(poo
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
 async fn popularity_breaks_ties_between_equal_matches(pool: PgPool) {
     let w = world(&pool).await;
-    let a = composition(&w, "Moonlight", json!([])).await;
-    let b = composition(&w, "Moonlight", json!([])).await;
+    let a = listed_song(&w, &pool, "Moonlight", json!({})).await;
+    let b = listed_song(&w, &pool, "Moonlight", json!({})).await;
     // Make the popular one the one that would otherwise sort last on the id tie-break.
     let (popular, other) = if id(&a) < id(&b) { (a, b) } else { (b, a) };
-    let rec = recording(&w, &popular, "Take 1").await;
     let lyric = post(
         &w.r,
-        &format!("/api/v1/recordings/{}/contributions", id(&rec)),
+        &format!("/api/v1/songs/{}/contributions", id(&popular)),
         json!({ "type": "original", "language": "ml", "script": "Mlym", "body": "വരികൾ" }),
         Some(&w.moderator),
     )
@@ -326,7 +322,7 @@ async fn popularity_breaks_ties_between_equal_matches(pool: PgPool) {
     assert_eq!(lyric.body["status"], "published", "{}", lyric.body);
     index(&pool).await;
     let got = search(&w, "moonlight").await;
-    let ids: Vec<_> = group(&got, "compositions").iter().map(|i| i["id"].clone()).collect();
+    let ids: Vec<_> = group(&got, "songs").iter().map(|i| i["id"].clone()).collect();
     assert_eq!(ids, vec![popular["id"].clone(), other["id"].clone()]);
 }
 
@@ -335,17 +331,14 @@ async fn results_are_typed_groups_with_contributors_and_cursors(pool: PgPool) {
     let w = world(&pool).await;
     let writer = artist(&w, "Sagar Mozhi").await;
     let singer = artist(&w, "Mozhi Singer").await;
-    let comp = composition(&w, "Mozhi", json!([{ "artist_id": writer["id"], "role": "lyricist" }])).await;
-    let rec = recording(&w, &comp, "Mozhi (Live)").await;
-    sqlx::query(
-        "WITH a AS (INSERT INTO albums (title, kind, created_by) VALUES ('Mozhi Hits', 'album', $1) RETURNING id)
-         INSERT INTO album_tracks (album_id, position, recording_id) SELECT id, 1, $2::uuid FROM a",
+    let made = listed_song(
+        &w,
+        &pool,
+        "Mozhi",
+        json!({ "lyricists": [{ "id": writer["id"] }], "singers": [{ "id": singer["id"] }],
+                "album": { "name": "Mozhi Hits" }, "album_kind": "album" }),
     )
-    .bind(w.admin_id)
-    .bind(id(&rec))
-    .execute(&pool)
-    .await
-    .unwrap();
+    .await;
     index(&pool).await;
 
     let b = search(&w, "mozhi").await;
@@ -355,15 +348,13 @@ async fn results_are_typed_groups_with_contributors_and_cursors(pool: PgPool) {
         .iter()
         .map(|g| g["type"].as_str().unwrap())
         .collect();
+    assert_eq!(kinds, ["songs", "artists", "albums", "contributors"]);
+    let songs = group(&b, "songs");
+    assert_eq!(songs[0]["id"], made["id"]);
     assert_eq!(
-        kinds,
-        ["compositions", "recordings", "artists", "albums", "contributors"]
-    );
-    assert_eq!(group(&b, "compositions")[0]["id"], comp["id"]);
-    let recs = group(&b, "recordings");
-    assert_eq!(
-        (recs[0]["id"].clone(), recs[0]["parent"]["id"].clone()),
-        (rec["id"].clone(), comp["id"].clone())
+        (songs[0]["sub_kind"].clone(), songs[0]["detail"].clone()),
+        (json!("non_film"), json!("Mozhi Hits")),
+        "a song result says its type and album"
     );
     assert_eq!(group(&b, "artists").len(), 2);
     assert_eq!(group(&b, "albums")[0]["sub_kind"], "album");
@@ -418,10 +409,10 @@ async fn pending_private_and_unpublished_content_is_never_returned(pool: PgPool)
     )
     .await;
     // A lyric awaiting review: neither its text nor its existence is searchable.
-    let rec = recording(&w, &composition(&w, "Draft Song", json!([])).await, "Draft Take").await;
+    let drafted = song(&w, &pool, "Draft Song", json!({})).await;
     let draft = post(
         &w.r,
-        &format!("/api/v1/recordings/{}/contributions", id(&rec)),
+        &format!("/api/v1/songs/{}/contributions", id(&drafted)),
         json!({ "type": "original", "language": "ml", "script": "Mlym", "body": "uniquelyprivatelyrics zebra" }),
         Some(&w.member),
     )
@@ -528,14 +519,8 @@ async fn every_change_path_enqueues_a_reindex_and_the_worker_applies_it(pool: Pg
         "alias"
     );
 
-    // Publishing lyrics moves popularity: queued for the recording, its work and its credited artist.
-    let comp = composition(
-        &w,
-        "Maestro Song",
-        json!([{ "artist_id": a["id"], "role": "composer" }]),
-    )
-    .await;
-    let rec = recording(&w, &comp, "Take 1").await;
+    // Publishing lyrics moves popularity: queued for the song and its credited artist.
+    let credited = song(&w, &pool, "Maestro Song", json!({ "composers": [{ "id": a["id"] }] })).await;
     index(&pool).await;
     let before = count(
         &pool,
@@ -544,16 +529,16 @@ async fn every_change_path_enqueues_a_reindex_and_the_worker_applies_it(pool: Pg
     .await;
     let lyric = post(
         &w.r,
-        &format!("/api/v1/recordings/{}/contributions", id(&rec)),
+        &format!("/api/v1/songs/{}/contributions", id(&credited)),
         json!({ "type": "original", "language": "ml", "script": "Mlym", "body": "വരി" }),
         Some(&w.moderator),
     )
     .await;
     assert_eq!(lyric.body["status"], "published");
-    assert!(pending().await >= 3, "recording, composition and artist are queued");
+    assert!(pending().await >= 2, "the song and the artist are queued");
     index(&pool).await;
     assert_eq!(before, 0);
-    for (t, e) in [("recording", id(&rec)), ("composition", id(&comp)), ("artist", id(&a))] {
+    for (t, e) in [("song", id(&credited)), ("artist", id(&a))] {
         assert_eq!(count(&pool, &format!("SELECT min(popularity)::bigint FROM search_documents WHERE entity_type = '{t}' AND entity_id = '{e}'")).await, 1, "{t}");
     }
 
@@ -646,7 +631,7 @@ async fn reindexing_is_idempotent_and_queued_events_are_coalesced(pool: PgPool) 
 async fn suggest_has_a_minimum_length_mixed_types_and_short_public_caching(pool: PgPool) {
     let w = world(&pool).await;
     artist(&w, "Mozhi Singer").await;
-    composition(&w, "Mozhi", json!([])).await;
+    listed_song(&w, &pool, "Mozhi", json!({})).await;
     index(&pool).await;
 
     get(&w.r, "/api/v1/search/suggest?q=m", None)
@@ -667,7 +652,7 @@ async fn suggest_has_a_minimum_length_mixed_types_and_short_public_caching(pool:
         .iter()
         .map(|i| i["type"].as_str().unwrap())
         .collect();
-    assert!(types.contains(&"composition") && types.contains(&"artist"), "{types:?}");
+    assert!(types.contains(&"song") && types.contains(&"artist"), "{types:?}");
     let cache = res.headers[header::CACHE_CONTROL].to_str().unwrap();
     assert!(cache.starts_with("public, max-age=30"), "{cache}");
 

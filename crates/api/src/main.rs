@@ -34,7 +34,7 @@ async fn main() -> anyhow::Result<()> {
             std::process::exit(78);
         }
     };
-    let pool = db::connect(&config.database_url, config.db_max_connections).await?;
+    let pool = db::connect(&config, config.db_max_connections).await?;
 
     if cmd == "migrate" {
         db::MIGRATOR.run(&pool).await?;

@@ -27,7 +27,7 @@ const T = "2026-01-01T00:00:00Z";
 const panel = (id: string, language: string, script: string, dir: string, body: string, primary = true) => ({
   id,
   available: true,
-  content: { recording_id: "r", recording_title: "Take 1", composition_id: "w", composition_title: "Song", type: "original", language, script, dir,
+  content: { song_id: "s", song_title: "Song", type: "original", language, script, dir,
     is_primary: primary, slot_size: 1, revision_id: `v-${id}`, revision_no: 1, body, revised_at: T },
 });
 

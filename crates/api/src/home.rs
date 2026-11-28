@@ -128,7 +128,7 @@ pub enum ViewKind {
 #[derive(Deserialize, ToSchema)]
 pub struct ViewCreate {
     pub kind: ViewKind,
-    /// Composition, artist or album id.
+    /// Song, artist or album id.
     pub id: Uuid,
 }
 

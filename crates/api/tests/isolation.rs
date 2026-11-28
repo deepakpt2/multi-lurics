@@ -138,26 +138,12 @@ async fn pending_text_never_reaches_a_public_surface_or_a_shared_cache(pool: PgP
     let (_, author) = signed_in(&pool, &r, "author@example.com", None).await;
     let (_, other) = signed_in(&pool, &r, "other@example.com", None).await;
     let (_, moderator) = signed_in(&pool, &r, "mod@example.com", Some(Role::Moderator)).await;
-    let work = post(
-        &r,
-        "/api/v1/compositions",
-        json!({ "title": "Isolation Song" }),
-        Some(&author),
-    )
-    .await;
-    let wid = work.body["id"].as_str().unwrap().to_owned();
-    let rec = post(
-        &r,
-        "/api/v1/recordings",
-        json!({ "composition_id": wid, "title": "Take 1" }),
-        Some(&author),
-    )
-    .await;
-    let rid = rec.body["id"].as_str().unwrap().to_owned();
+    let song = new_song(&pool, &author, json!({ "title": "Isolation Song" })).await;
+    let sid = song["id"].as_str().unwrap().to_owned();
     let token = "zxqpendingtoken";
     let c = post(
         &r,
-        &format!("/api/v1/recordings/{rid}/contributions"),
+        &format!("/api/v1/songs/{sid}/contributions"),
         json!({ "type": "original", "language": "ml", "script": "Mlym", "body": format!("line {token} one\nline two") }),
         Some(&author),
     )
@@ -168,17 +154,19 @@ async fn pending_text_never_reaches_a_public_surface_or_a_shared_cache(pool: PgP
 
     // Every public read, as anonymous and as another member: neither the text nor the id leaks.
     let surfaces = [
-        format!("/api/v1/recordings/{rid}/contributions"),
+        format!("/api/v1/songs/{sid}/contributions"),
         format!("/api/v1/contributions/{cid}"),
         format!("/api/v1/contributions/{cid}/revisions"),
         format!("/api/v1/revisions/{rev}"),
         format!("/api/v1/comparisons/resolve?ids={cid}"),
         format!("/api/v1/contributions/{cid}/engagement"),
         format!("/api/v1/contributions/{cid}/comments"),
+        format!("/api/v1/songs/{sid}/lyrics"),
         format!("/api/v1/search?q={token}"),
         "/api/v1/search?q=Isolation".to_owned(),
         "/api/v1/search/suggest?q=Isola".to_owned(),
         "/api/v1/sitemap".to_owned(),
+        format!("/api/v1/songs/{sid}"),
     ];
     for who in [None, Some(other.as_str())] {
         for uri in &surfaces {
@@ -194,7 +182,11 @@ async fn pending_text_never_reaches_a_public_surface_or_a_shared_cache(pool: PgP
                 assert!(!text.contains("line"), "{uri}: {text}");
             }
             // Anything that can differ per caller must forbid shared caches.
-            if uri.contains("/contributions") || uri.contains("/comparisons") || uri.contains("/revisions") {
+            if uri.contains("/contributions")
+                || uri.contains("/comparisons")
+                || uri.contains("/revisions")
+                || uri.contains("/songs/")
+            {
                 let cc = res
                     .headers
                     .get("cache-control")

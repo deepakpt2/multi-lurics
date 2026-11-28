@@ -7,6 +7,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ApiProblem, call, createApi } from "@/api/client";
+import { newSong } from "./song";
 
 const BASE = process.env.E2E_BASE_URL!;
 const MAILBOX = process.env.E2E_MAILBOX!;
@@ -75,47 +76,54 @@ describe.runIf(BASE && MAILBOX)("frontend → protected endpoint (live stack)", 
     expect(after?.status).toBe(401);
   });
 
-  it("catalogue round trip through the Next proxy: create, cover, stale PATCH, anonymous deny", async () => {
-    const browser = browserLikeFetch();
-    const api = createApi(BASE, browser.fetch);
-    const email = `e2e-cat-${Date.now()}@example.com`;
+  it("song round trip through the Next proxy: create whole, edit, fill-only for others, stale PATCH, anonymous deny", async () => {
     const password = "correct horse battery staple";
-    await call(api.POST("/api/v1/auth/register", { body: { email, display_name: "Editor", password } }));
-    const token = new URL(await waitForEmail(email, "email.verify_requested")).hash.split("token=")[1];
-    await call(api.POST("/api/v1/auth/verify-email", { body: { token } }));
-    await call(api.POST("/api/v1/auth/login", { body: { email, password } }));
+    async function signUp(email: string) {
+      const browser = browserLikeFetch();
+      const api = createApi(BASE, browser.fetch);
+      await call(api.POST("/api/v1/auth/register", { body: { email, display_name: "Editor", password } }));
+      const token = new URL(await waitForEmail(email, "email.verify_requested")).hash.split("token=")[1];
+      await call(api.POST("/api/v1/auth/verify-email", { body: { token } }));
+      await call(api.POST("/api/v1/auth/login", { body: { email, password } }));
+      return api;
+    }
+    const stamp = Date.now();
+    const api = await signUp(`e2e-cat-${stamp}@example.com`);
+    const other = await signUp(`e2e-cat-o-${stamp}@example.com`);
 
-    const singer = await call(api.POST("/api/v1/artists", { body: { name: "இளையராஜா", kind: "person" } }));
-    const work = await call(
-      api.POST("/api/v1/compositions", { body: { title: "Work", credits: [{ artist_id: singer.id, role: "composer" }, { artist_id: singer.id, role: "lyricist" }] } }),
-    );
-    const original = await call(api.POST("/api/v1/recordings", { body: { composition_id: work.id, title: "Original" } }));
-    const cover = await call(
-      api.POST("/api/v1/recordings", {
-        body: { composition_id: work.id, title: "Cover", relationships: [{ kind: "cover", related_recording_id: original.id }] },
+    const composer = `இளையராஜா ${stamp}`;
+    const created = await call(
+      api.POST("/api/v1/songs", {
+        body: newSong({
+          category: "film", language: "tam", title: `Work ${stamp}`, originalTitle: "காற்றின் மொழி",
+          composers: [{ name: composer }], lyricists: [{ name: composer }], singers: [{ name: `Singer ${stamp}` }], album: [{ name: `Film ${stamp}` }], year: "2007",
+        }),
       }),
     );
-    expect(cover.composition.id).toBe(work.id);
-    expect(cover.credits).toEqual([]);
+    expect(created.statuses).toEqual(["pending"]);
+    const read = () => call(api.GET("/api/v1/songs/{id}", { params: { path: { id: created.id } } }));
+    const song = await read();
+    expect([song.category, song.language, song.original_title, song.album?.title, song.year, song.can_edit]).toEqual(["film", "ta", "காற்றின் மொழி", `Film ${stamp}`, 2007, true]);
+    expect(song.credits.map((c) => c.role).sort()).toEqual(["composer", "lyricist", "singer"]);
 
-    const renamed = await call(
-      api.PATCH("/api/v1/artists/{id}", { params: { path: { id: singer.id } }, body: { expected_version: 1, disambiguation: "composer" } }),
-    );
-    expect(renamed.version).toBe(2);
-    const stale = await problemOf(
-      call(api.PATCH("/api/v1/artists/{id}", { params: { path: { id: singer.id } }, body: { expected_version: 1, name: "X" } })),
-    );
-    expect([stale?.status, stale?.code, stale?.problem.current_version]).toEqual([409, "version_conflict", 2]);
-
-    const detail = await call(api.GET("/api/v1/compositions/{id}", { params: { path: { id: work.id } } }));
-    expect(detail.recording_count).toBe(2);
+    // Another member may fill what is blank, and nothing else.
+    const patch = (who: typeof api, body: Record<string, unknown>) =>
+      problemOf(call(who.PATCH("/api/v1/songs/{id}", { params: { path: { id: created.id } }, body: body as never })));
+    expect(await patch(other, { expected_version: song.version, raga: "Mohanam" })).toBeNull();
+    expect((await patch(other, { expected_version: song.version + 1, year: 1999 }))?.code).toBe("forbidden");
+    const stale = await patch(api, { expected_version: song.version, year: 1999 });
+    expect([stale?.status, stale?.code, stale?.problem.current_version]).toEqual([409, "version_conflict", song.version + 1]);
+    expect([(await read()).raga, (await read()).year]).toEqual(["Mohanam", 2007]);
 
     const anon = createApi(BASE);
-    const denied = await problemOf(call(anon.POST("/api/v1/artists", { body: { name: "N", kind: "person" } })));
+    const denied = await problemOf(call(anon.POST("/api/v1/songs", { body: newSong() })));
     expect([denied?.status, denied?.code]).toEqual([401, "unauthenticated"]);
 
-    const page = await (await fetch(`${BASE}/ar/compositions/${work.id}`)).text();
-    expect(page).toMatch(/<html lang="ar" dir="rtl"/);
+    for (const path of [`/ar/songs/${created.id}`, `/ar/songs/${created.id}/edit`, "/ar/contribute"]) {
+      const res = await fetch(`${BASE}${path}`);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toMatch(/<html lang="ar" dir="rtl"/);
+    }
   });
 
   it("localized names through the Next proxy: submit, moderate, then resolve with fallback labels", async () => {
@@ -135,8 +143,15 @@ describe.runIf(BASE && MAILBOX)("frontend → protected endpoint (live stack)", 
     const moderator = await signUp(modEmail);
     execFileSync("psql", [process.env.E2E_DB_URL!, "-qc", `INSERT INTO user_roles (user_id, role) SELECT id, 'moderator' FROM users WHERE email = '${modEmail}'`]);
 
-    const work = await call(member.POST("/api/v1/compositions", { body: { title: "Kaatrin Mozhi" } }));
-    const path = { entity_type: "composition", entity_id: work.id };
+    const work = await call(member.POST("/api/v1/songs", { body: newSong({ title: "Kaatrin Mozhi" }) }));
+    // The public can open a song once it has published lyrics; a moderator's are published at once.
+    await call(
+      moderator.POST("/api/v1/songs/{id}/contributions", {
+        params: { path: { id: work.id } },
+        body: { type: "translation", language: "fr", script: "Latn", body: "La voix du vent" },
+      }),
+    );
+    const path = { entity_type: "song", entity_id: work.id };
     const submitted = await call(
       member.POST("/api/v1/entities/{entity_type}/{entity_id}/localizations", {
         params: { path },
@@ -146,7 +161,7 @@ describe.runIf(BASE && MAILBOX)("frontend → protected endpoint (live stack)", 
     expect(submitted.verification_state).toBe("pending");
 
     const anon = createApi(BASE);
-    const read = (lang: string) => call(anon.GET("/api/v1/compositions/{id}", { params: { path: { id: work.id }, query: { lang } } }));
+    const read = (lang: string) => call(anon.GET("/api/v1/songs/{id}", { params: { path: { id: work.id }, query: { lang } } }));
     const before = await read("ml");
     expect([before.display.text, before.display.resolution, before.display.fallback]).toEqual(["Kaatrin Mozhi", "base", true]);
 
@@ -164,10 +179,11 @@ describe.runIf(BASE && MAILBOX)("frontend → protected endpoint (live stack)", 
 
     const ml = await read("ml");
     expect([ml.display.text, ml.display.language, ml.display.dir, ml.display.fallback]).toEqual(["കാറ്റിൻ മൊഴി", "ml-Mlym", "ltr", false]);
+    // No Arabic name: the song's English name, labelled, rather than whichever other language exists.
     const ar = await read("ar");
-    expect([ar.display.text, ar.display.resolution, ar.display.fallback]).toEqual(["കാറ്റിൻ മൊഴി", "fallback", true]);
+    expect([ar.display.text, ar.display.resolution, ar.display.fallback]).toEqual(["Kaatrin Mozhi", "base", true]);
 
-    const html = await (await fetch(`${BASE}/ar/names/composition/${work.id}`)).text();
+    const html = await (await fetch(`${BASE}/ar/names/song/${work.id}`)).text();
     expect(html).toMatch(/<html lang="ar" dir="rtl"/);
   });
 
@@ -188,12 +204,11 @@ describe.runIf(BASE && MAILBOX)("frontend → protected endpoint (live stack)", 
     const moderator = await signUp(modEmail);
     execFileSync("psql", [process.env.E2E_DB_URL!, "-qc", `INSERT INTO user_roles (user_id, role) SELECT id, 'moderator' FROM users WHERE email = '${modEmail}'`]);
 
-    const work = await call(member.POST("/api/v1/compositions", { body: { title: "Kaatrin Mozhi" } }));
-    const rec = await call(member.POST("/api/v1/recordings", { body: { composition_id: work.id, title: "Take 1" } }));
+    const work = await call(member.POST("/api/v1/songs", { body: newSong({ title: `Lyrics ${stamp}` }) }));
     const key = `e2e-key-${stamp}`;
     const make = () =>
-      member.POST("/api/v1/recordings/{id}/contributions", {
-        params: { path: { id: rec.id }, header: { "Idempotency-Key": key } },
+      member.POST("/api/v1/songs/{id}/contributions", {
+        params: { path: { id: work.id }, header: { "Idempotency-Key": key } },
         body: { type: "translation", language: "ar", script: "Arab", body: "كلمات\nالأغنية" },
       });
     const created = await call(make());
@@ -204,7 +219,7 @@ describe.runIf(BASE && MAILBOX)("frontend → protected endpoint (live stack)", 
     const anon = createApi(BASE);
     const hidden = await problemOf(call(anon.GET("/api/v1/contributions/{id}", { params: { path: { id: created.id } } })));
     expect([hidden?.status, hidden?.code]).toEqual([404, "not_found"]);
-    const list = await call(anon.GET("/api/v1/recordings/{id}/contributions", { params: { path: { id: rec.id }, query: {} } }));
+    const list = await call(anon.GET("/api/v1/songs/{id}/contributions", { params: { path: { id: work.id }, query: {} } }));
     expect(list.items).toHaveLength(0);
 
     const stale = await problemOf(

@@ -3,8 +3,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { json, mockFetch, problem, renderIntl, pickLanguage } from "@/test/utils";
 import { setDisplayLanguage } from "@/api/client";
-import { CompositionDetail } from "../catalogue/compositions";
 import { ArtistDetail } from "../catalogue/artists";
+import { CreditList } from "../catalogue/common";
 import { Name } from "./localized";
 import { LocalizationForm, NamesView } from "./names";
 import { ModerationQueue } from "./moderation";
@@ -65,29 +65,20 @@ describe("Name (display with fallback label)", () => {
 });
 
 describe("credits are grouped by category", () => {
-  it("never mixes original songwriters, translators and adapters", async () => {
+  it("never mixes those who wrote a song with those who performed it", () => {
     const credit = (artist: string, role: string, category: string, id: string) => ({
       artist_id: id, artist_name: artist, artist_display: disp(artist), role, role_id: `r-${role}`, role_category: category, role_display: disp(role),
     });
-    mockFetch({
-      "GET /api/v1/compositions/c1": () =>
-        json(200, {
-          id: "c1", title: "Song", display: disp("Song"), iswc: null, year: null, category: "mainstream", raga: null, religion: null, deity: null, tags: [], version: 1, created_by: "u", created_at: T, updated_at: T,
-          credits: [
-            credit("Adapter Person", "adapter", "adapter", "a3"),
-            credit("Writer", "composer", "original_songwriter", "a1"),
-            credit("Translator Person", "translator", "translator", "a2"),
-            credit("Writer", "lyricist", "original_songwriter", "a1"),
-          ],
-          recordings: [], recording_count: 0,
-        }),
-    });
-    renderIntl(<CompositionDetail id="c1" />);
-    await screen.findByRole("heading", { level: 1, name: "Song" });
+    const credits = [
+      credit("Singer Person", "singer", "performance", "a2"),
+      credit("Writer", "composer", "original_songwriter", "a1"),
+      credit("Writer", "lyricist", "original_songwriter", "a1"),
+    ];
+    renderIntl(<CreditList credits={credits as never} />);
     const groups = [...document.querySelectorAll("[data-category]")].map((g) => [g.getAttribute("data-category"), within(g as HTMLElement).getAllByRole("listitem").length]);
-    expect(groups).toEqual([["original_songwriter", 2], ["translator", 1], ["adapter", 1]]);
-    expect(screen.getByRole("heading", { name: "Translators" })).toBeInTheDocument();
-    expect(within(document.querySelector('[data-category="translator"]') as HTMLElement).getByText("Translator Person")).toBeInTheDocument();
+    expect(groups).toEqual([["original_songwriter", 2], ["performance", 1]]);
+    expect(screen.getByRole("heading", { name: "Performers" })).toBeInTheDocument();
+    expect(within(document.querySelector('[data-category="performance"]') as HTMLElement).getByText("Singer Person")).toBeInTheDocument();
   });
 
   it("one artist, many names: the same id is shown in the reader's language", async () => {
@@ -95,7 +86,7 @@ describe("credits are grouped by category", () => {
       "GET /api/v1/artists/a1": () =>
         json(200, {
           id: "a1", name: "Yesudas", kind: "person", display: disp("يسوداس", { language: "ar-Arab", script: "Arab", dir: "rtl" }),
-          disambiguation: null, isni: null, version: 1, created_by: "u", created_at: T, updated_at: T, credits: [],
+          disambiguation: null, version: 1, created_by: "u", created_at: T, updated_at: T, credits: [],
         }),
     });
     renderIntl(<ArtistDetail id="a1" />, "ar");
@@ -110,11 +101,11 @@ describe("language-aware localization form", () => {
   it("types right-to-left for Arabic, lets the script override, and submits codes", async () => {
     const { calls } = mockFetch({
       ...refs,
-      "POST /api/v1/entities/composition/c1/localizations": () =>
+      "POST /api/v1/entities/song/c1/localizations": () =>
         json(201, { id: "n1", verification_state: "pending", current_revision_id: "rev1" }),
     });
     const onSaved = () => {};
-    renderIntl(<LocalizationForm entityType="composition" entityId="c1" onSaved={onSaved} />);
+    renderIntl(<LocalizationForm entityType="song" entityId="c1" onSaved={onSaved} />);
     await screen.findByLabelText("Language");
     const name = screen.getByLabelText("Name");
     expect(name).toHaveAttribute("dir", "ltr");
@@ -152,10 +143,10 @@ describe("language-aware localization form", () => {
     let n = 0;
     mockFetch({
       ...refs,
-      "POST /api/v1/entities/composition/c1/localizations": () =>
+      "POST /api/v1/entities/song/c1/localizations": () =>
         n++ === 0 ? problem(401, "unauthenticated") : problem(409, "localization_slot_taken", { existing_id: "n9" }),
     });
-    renderIntl(<LocalizationForm entityType="composition" entityId="c1" onSaved={() => {}} />);
+    renderIntl(<LocalizationForm entityType="song" entityId="c1" onSaved={() => {}} />);
     await pickLanguage(screen, "eng", /English/);
     await userEvent.type(screen.getByLabelText("Name"), "X");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -180,7 +171,7 @@ describe("language-aware localization form", () => {
 });
 
 describe("moderation queue", () => {
-  const item = { id: "n1", entity_type: "composition", entity_id: "c1", language: "ar", script: null, dir: "rtl", name: "لغة الريح", provenance: "community", source: null, current_revision_id: "rev1" };
+  const item = { id: "n1", entity_type: "song", entity_id: "c1", language: "ar", script: null, dir: "rtl", name: "لغة الريح", provenance: "community", source: null, current_revision_id: "rev1" };
 
   it("approves with the revision it was shown, and removes the item", async () => {
     const { calls } = mockFetch({

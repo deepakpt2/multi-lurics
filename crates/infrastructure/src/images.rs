@@ -9,7 +9,7 @@ use uuid::Uuid;
 type Res<T> = Result<T, sqlx::Error>;
 
 /// Entity types that can have an image.
-pub const TYPES: [&str; 7] = ["artist", "album", "label", "publisher", "genre", "raga", "deity"];
+pub const TYPES: [&str; 4] = ["artist", "album", "raga", "deity"];
 
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
 pub struct ImageRow {

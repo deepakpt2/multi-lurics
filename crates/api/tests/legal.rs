@@ -21,7 +21,7 @@ struct World {
     admin: String,
     admin2: String,
     admin_id: Uuid,
-    rec: String,
+    song: String,
 }
 
 async fn world(pool: &PgPool) -> World {
@@ -30,14 +30,7 @@ async fn world(pool: &PgPool) -> World {
     let (_, moderator) = signed_in(pool, &r, "mod@example.com", Some(Role::Moderator)).await;
     let (admin_id, admin) = signed_in(pool, &r, "admin@example.com", Some(Role::Admin)).await;
     let (_, admin2) = signed_in(pool, &r, "admin2@example.com", Some(Role::Admin)).await;
-    let w = post(&r, "/api/v1/compositions", json!({ "title": "Song" }), Some(&author)).await;
-    let rec = post(
-        &r,
-        "/api/v1/recordings",
-        json!({ "composition_id": id(&w.body), "title": "Take 1" }),
-        Some(&author),
-    )
-    .await;
+    let song = new_song(pool, &author, json!({ "title": "Song" })).await;
     World {
         r,
         author,
@@ -45,14 +38,14 @@ async fn world(pool: &PgPool) -> World {
         admin,
         admin2,
         admin_id,
-        rec: id(&rec.body),
+        song: id(&song),
     }
 }
 
 async fn published(w: &World, body: &str) -> Value {
     let c = post(
         &w.r,
-        &format!("/api/v1/recordings/{}/contributions", w.rec),
+        &format!("/api/v1/songs/{}/contributions", w.song),
         json!({ "type": "original", "language": "ml", "script": "Mlym", "body": body }),
         Some(&w.author),
     )
@@ -253,7 +246,7 @@ async fn notices_are_validated_and_cannot_probe_private_work(pool: PgPool) {
     // A pending contribution looks exactly like an unknown id.
     let c = post(
         &w.r,
-        &format!("/api/v1/recordings/{}/contributions", w.rec),
+        &format!("/api/v1/songs/{}/contributions", w.song),
         json!({ "type": "original", "language": "ml", "script": "Mlym", "body": "draft" }),
         Some(&w.author),
     )

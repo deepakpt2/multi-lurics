@@ -41,7 +41,6 @@ pub struct Credit {
 #[derive(Debug, Clone)]
 pub struct Lyric {
     pub id: Uuid,
-    pub recording_id: Uuid,
     pub kind: String,
     pub language: String,
     pub script: String,
@@ -49,6 +48,13 @@ pub struct Lyric {
     pub is_primary: bool,
     pub body: String,
     pub revised_at: DateTime<Utc>,
+}
+
+/// The album a song is on.
+#[derive(Debug, Clone)]
+pub struct AlbumRef {
+    pub id: Uuid,
+    pub label: Display,
 }
 
 /// A song that shares something with the page's song, and what.
@@ -70,10 +76,12 @@ pub struct Page {
     pub x_default: Canonical,
     pub title: Display,
     pub year: Option<i16>,
-    pub code: Option<String>,
     pub kind: Option<String>,
     pub detail: Option<String>,
-    pub duration_ms: Option<i32>,
+    /// Song only: its name in its own language, that language, and its album.
+    pub original_title: Option<String>,
+    pub language: Option<String>,
+    pub album: Option<AlbumRef>,
     pub category: Option<String>,
     pub raga: Option<String>,
     pub religion: Option<String>,
@@ -85,10 +93,8 @@ pub struct Page {
     /// The YouTube video id of a song.
     pub youtube_id: Option<String>,
     pub related: Vec<Related>,
-    pub parent: Option<Link>,
     pub credits: Vec<Credit>,
     pub songs: Vec<Link>,
-    pub recordings: Vec<Link>,
     pub lyrics: Vec<Lyric>,
     pub updated_at: DateTime<Utc>,
 }
@@ -163,8 +169,7 @@ async fn links(
     let public = repo::is_public_batch(conn, entity_type, &ids).await?;
     let slugs = repo::current_slugs(conn, entity_type, &ids).await?;
     let et = match entity_type {
-        "composition" => EntityType::Composition,
-        "recording" => EntityType::Recording,
+        "song" => EntityType::Song,
         _ => EntityType::Artist,
     };
     let refs: Vec<_> = items.iter().map(|(id, t)| (et, *id, t.clone())).collect();
@@ -208,8 +213,13 @@ pub async fn page(app: &App, scope: &str, locale: &str, slug: &str) -> Result<Op
     };
     let Some(row) = row else { return Ok(None) };
 
-    // An artist merged into another keeps its URLs: they lead to the survivor.
+    // A song or artist merged into another keeps its URLs: they lead to the survivor.
     let mut id = row.entity_id;
+    if entity_type == "song" {
+        if let Some((_, Some(survivor))) = infrastructure::catalogue::song_state(&mut conn, id).await? {
+            id = survivor;
+        }
+    }
     if repo::base(&mut conn, entity_type, id).await?.is_none() {
         let survivor = if entity_type == "artist" {
             infrastructure::entities::resolve_redirect(&mut conn, "artist", id).await?
@@ -249,17 +259,17 @@ pub async fn page(app: &App, scope: &str, locale: &str, slug: &str) -> Result<Op
         script_id: None,
     };
     let et = match entity_type {
-        "composition" => EntityType::Composition,
-        "recording" => EntityType::Recording,
+        "song" => EntityType::Song,
         _ => EntityType::Artist,
     };
     let title = names(&mut conn, &req, &[(et, id, core.title.clone())])
         .await?
         .get(et, id, &core.title);
 
+    let is_song = entity_type == "song";
     let mut credits = Vec::new();
-    if entity_type != "artist" {
-        let rows = repo::credits(&mut conn, entity_type, id).await?;
+    if is_song {
+        let rows = repo::credits(&mut conn, id).await?;
         let artists: Vec<(Uuid, String)> = rows.iter().map(|c| (c.artist_id, c.name.clone())).collect();
         let linked = links(&mut conn, &cfg, &langs, "artist", &artists, &req, locale).await?;
         for (row, link) in rows.into_iter().zip(linked) {
@@ -269,32 +279,32 @@ pub async fn page(app: &App, scope: &str, locale: &str, slug: &str) -> Result<Op
             });
         }
     }
-    let as_pairs = |v: Vec<repo::Linked>| v.into_iter().map(|l| (l.id, l.title)).collect::<Vec<_>>();
-    let (songs, recordings) = match entity_type {
-        "composition" => {
-            let r = as_pairs(repo::linked(&mut conn, "recordings_of_song", id).await?);
-            (
-                Vec::new(),
-                links(&mut conn, &cfg, &langs, "recording", &r, &req, locale).await?,
-            )
-        }
-        "artist" => {
-            let s = as_pairs(repo::linked(&mut conn, "songs_of_artist", id).await?);
-            let r = as_pairs(repo::linked(&mut conn, "recordings_of_artist", id).await?);
-            (
-                links(&mut conn, &cfg, &langs, "composition", &s, &req, locale).await?,
-                links(&mut conn, &cfg, &langs, "recording", &r, &req, locale).await?,
-            )
-        }
-        _ => (Vec::new(), Vec::new()),
+    let album = match (core.album_id, &core.album_title) {
+        (Some(album), Some(name)) => Some(AlbumRef {
+            id: album,
+            label: names(&mut conn, &req, &[(EntityType::Album, album, name.clone())])
+                .await?
+                .get(EntityType::Album, album, name),
+        }),
+        _ => None,
     };
-    let related = if entity_type == "composition" {
+    let songs = if is_song {
+        Vec::new()
+    } else {
+        let s: Vec<(Uuid, String)> = repo::songs_of_artist(&mut conn, id)
+            .await?
+            .into_iter()
+            .map(|l| (l.id, l.title))
+            .collect();
+        links(&mut conn, &cfg, &langs, "song", &s, &req, locale).await?
+    };
+    let related = if is_song {
         const STRENGTH: [&str; 8] = [
             "album", "singer", "deity", "raga", "composer", "lyricist", "tag", "form",
         ];
         let rows = repo::related_songs(&mut conn, id, RELATED_SHOWN).await?;
         let pairs: Vec<(Uuid, String)> = rows.iter().map(|r| (r.id, r.title.clone())).collect();
-        let linked = links(&mut conn, &cfg, &langs, "composition", &pairs, &req, locale).await?;
+        let linked = links(&mut conn, &cfg, &langs, "song", &pairs, &req, locale).await?;
         rows.into_iter()
             .zip(linked)
             .map(|(row, song)| {
@@ -306,29 +316,12 @@ pub async fn page(app: &App, scope: &str, locale: &str, slug: &str) -> Result<Op
     } else {
         Vec::new()
     };
-    let parent = match core.parent_id {
-        Some(pid) => {
-            let (title, _) = repo::base(&mut conn, "composition", pid).await?.unwrap_or_default();
-            links(&mut conn, &cfg, &langs, "composition", &[(pid, title)], &req, locale)
-                .await?
-                .pop()
-        }
-        None => None,
-    };
-    let lyric_targets: Vec<Uuid> = match entity_type {
-        "recording" => vec![id],
-        "composition" => recordings.iter().map(|r| r.id).collect(),
-        _ => Vec::new(),
-    };
-    let lyrics = if lyric_targets.is_empty() {
-        Vec::new()
-    } else {
-        repo::lyrics(&mut conn, &lyric_targets)
+    let lyrics = if is_song {
+        repo::lyrics(&mut conn, id)
             .await?
             .into_iter()
             .map(|l| Lyric {
                 id: l.contribution_id,
-                recording_id: l.recording_id,
                 kind: l.kind,
                 language: l.language,
                 script: l.script,
@@ -338,6 +331,8 @@ pub async fn page(app: &App, scope: &str, locale: &str, slug: &str) -> Result<Op
                 revised_at: l.revised_at,
             })
             .collect()
+    } else {
+        Vec::new()
     };
     Ok(Some(Resolved::Page(Box::new(Page {
         scope: repo::scope_of(entity_type),
@@ -348,10 +343,11 @@ pub async fn page(app: &App, scope: &str, locale: &str, slug: &str) -> Result<Op
         x_default,
         title,
         year: core.year,
-        code: core.code,
         kind: core.kind,
         detail: core.detail,
-        duration_ms: core.duration_ms,
+        original_title: core.original_title,
+        language: core.language,
+        album,
         category: core.category,
         raga: core.raga,
         religion: core.religion,
@@ -362,10 +358,8 @@ pub async fn page(app: &App, scope: &str, locale: &str, slug: &str) -> Result<Op
         occasions: core.occasions,
         youtube_id: core.youtube_id,
         related,
-        parent,
         credits,
         songs,
-        recordings,
         lyrics,
         updated_at: core.updated_at,
     }))))
@@ -407,7 +401,7 @@ pub async fn sitemap(app: &App, page: i64) -> Result<Sitemap, AppError> {
     )
     .await?;
     let mut items = Vec::new();
-    for kind in ["artist", "composition", "recording"] {
+    for kind in ["artist", "song"] {
         let part: Vec<_> = rows.iter().filter(|r| r.entity_type == kind).collect();
         if part.is_empty() {
             continue;

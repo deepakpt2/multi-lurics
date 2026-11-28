@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sqlx::PgConnection;
+use sqlx::{PgConnection, Postgres, QueryBuilder};
 use uuid::Uuid;
 
 type Res<T> = Result<T, sqlx::Error>;
@@ -54,8 +54,7 @@ pub struct OriginMultipliers {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TypeBonus {
-    pub composition: f64,
-    pub recording: f64,
+    pub song: f64,
     pub album: f64,
     pub artist: f64,
 }
@@ -88,8 +87,7 @@ impl Default for OriginMultipliers {
 impl Default for TypeBonus {
     fn default() -> Self {
         Self {
-            composition: 4.0,
-            recording: 3.0,
+            song: 4.0,
             album: 2.0,
             artist: 1.0,
         }
@@ -108,6 +106,25 @@ impl Default for Ranking {
             cache_max_age_secs: 30,
         }
     }
+}
+
+/// Indic scripts the phonetic key can romanize live in this range (Devanagari to Malayalam).
+const INDIC: &str = r"'[\u0900-\u0D7F]'";
+
+/// A condition on a `search_documents d` row: it sounds like the start of `q`, across scripts, so
+/// "യേശുദാസ്" finds "Yesudas" and the other way round before anybody has linked the two names. Only
+/// when one side is in an Indic script: between two Latin spellings this would match far too loosely.
+/// The keys are computed once per query (the scalar subqueries), not once per row.
+pub(crate) fn push_sounds_like(qb: &mut QueryBuilder<'_, Postgres>, q: &str) {
+    qb.push("(length((SELECT lyrics_phonetic_key(")
+        .push_bind(q.to_owned())
+        .push(", false))) >= 3 AND (d.phon LIKE (SELECT lyrics_phonetic_key(")
+        .push_bind(q.to_owned())
+        .push(")) || '%' OR d.phon LIKE (SELECT lyrics_phonetic_key(")
+        .push_bind(q.to_owned())
+        .push(", false)) || '%') AND (")
+        .push_bind(q.to_owned())
+        .push(format!(" ~ {INDIC} OR d.display ~ {INDIC}))"));
 }
 
 pub async fn load_ranking(conn: &mut PgConnection) -> Res<Ranking> {
@@ -144,27 +161,34 @@ pub struct Row {
     pub score: i64,
 }
 
-/// Exact → normalized → prefix → fuzzy classes, weighted by where the name came from, plus a bounded
+/// Exact → normalized → prefix → sounds-alike (across scripts) → fuzzy classes, weighted by where the name came from, plus a bounded
 /// popularity and language boost. One row per entity (its best name). Hidden names are re-checked
 /// against their source rows so an unverified name never matches while the worker catches up.
 pub async fn search(conn: &mut PgConnection, ranking: &Ranking, q: &Query<'_>) -> Res<Vec<Row>> {
     let cfg = serde_json::to_value(ranking).expect("ranking serializes");
     let types: Vec<String> = q.types.iter().map(|t| (*t).to_owned()).collect();
     sqlx::query_as(
-        "WITH q AS (SELECT lyrics_search_key($1) AS k, replace(lyrics_search_key($1), ' ', '') AS c, lower(btrim($1)) AS raw),
+        // `indic`, `p` and `pp` serve matching across scripts: the rule of `push_sounds_like`.
+        "WITH q AS (SELECT lyrics_search_key($1) AS k, replace(lyrics_search_key($1), ' ', '') AS c, lower(btrim($1)) AS raw,
+                           lyrics_phonetic_key($1) AS p, lyrics_phonetic_key($1, false) AS pp,
+                           $1 ~ '[\\u0900-\\u0D7F]' AS indic),
               w AS (SELECT $5::jsonb AS j),
               cand AS (
                 SELECT d.entity_type, d.entity_id, d.origin, d.display, d.popularity,
                        CASE WHEN lower(d.display) = q.raw THEN 'exact'
                             WHEN d.key = q.k OR d.compact = q.c THEN 'normalized'
                             WHEN d.key LIKE q.k || '%' OR d.compact LIKE q.c || '%' THEN 'prefix'
+                            WHEN length(q.pp) >= 3 AND (q.indic OR d.display ~ '[\\u0900-\\u0D7F]')
+                                 AND (d.phon LIKE q.p || '%' OR d.phon LIKE q.pp || '%') THEN 'phonetic'
                             ELSE 'fuzzy' END AS class,
                        similarity(d.key, q.k)::float8 AS sim,
                        (d.language_id IS NOT NULL AND d.language_id = $4) AS lang_hit
                 FROM search_documents d, q
                 WHERE d.entity_type = ANY($2) AND q.c <> ''
                   AND (NOT $3 OR d.contributor)
-                  AND (d.compact = q.c OR d.key LIKE q.k || '%' OR d.compact LIKE q.c || '%' OR d.key % q.k)
+                  AND (d.compact = q.c OR d.key LIKE q.k || '%' OR d.compact LIKE q.c || '%' OR d.key % q.k
+                       OR (length(q.pp) >= 3 AND (q.indic OR d.display ~ '[\\u0900-\\u0D7F]')
+                           AND (d.phon LIKE q.p || '%' OR d.phon LIKE q.pp || '%')))
                   AND (d.origin IN ('name', 'metadata')
                        OR (d.origin = 'alias' AND EXISTS (
                             SELECT 1 FROM entity_aliases a WHERE a.id = d.source_id AND a.verification_state = 'verified'))
@@ -173,13 +197,13 @@ pub async fn search(conn: &mut PgConnection, ranking: &Ranking, q: &Query<'_>) -
                 UNION ALL
                 -- The words of published lyrics, anywhere in the text (trigram index on `key`; three or more
                 -- characters). How early the words come decides the class, and the line that holds them is shown.
-                SELECT 'composition', m.composition_id, 'lyrics', m.snippet, 0, m.class, 1.0::float8, m.lang_hit
+                SELECT 'song', m.song_id, 'lyrics', m.snippet, 0, m.class, 1.0::float8, m.lang_hit
                 FROM (
-                  SELECT s.composition_id, s.lang_hit, s.rank,
+                  SELECT s.song_id, s.lang_hit, s.rank,
                          CASE s.rank WHEN 1 THEN 'lyric_opening' WHEN 2 THEN 'lyric_line' ELSE 'lyric_inside' END AS class,
                          split_part(v.body, E'\n', s.line) AS snippet
                   FROM (
-                    SELECT ls.composition_id, ls.contribution_id, (ls.language_id = $4) AS lang_hit,
+                    SELECT ls.song_id, ls.contribution_id, (ls.language_id = $4) AS lang_hit,
                            CASE WHEN (SELECT l FROM unnest(ls.lines) l WHERE l <> '' LIMIT 1) LIKE q.k || '%' THEN 1
                                 WHEN EXISTS (SELECT 1 FROM unnest(ls.lines) l WHERE l LIKE q.k || '%') THEN 2
                                 ELSE 3 END AS rank,
@@ -187,7 +211,7 @@ pub async fn search(conn: &mut PgConnection, ranking: &Ranking, q: &Query<'_>) -
                                     (SELECT i FROM generate_subscripts(ls.lines, 1) i WHERE ls.lines[i] LIKE '%' || q.k || '%' ORDER BY i LIMIT 1),
                                     1) AS line
                     FROM lyric_search ls, q
-                    WHERE 'composition' = ANY($2) AND NOT $3 AND char_length(q.c) >= 3 AND ls.key LIKE '%' || q.k || '%'
+                    WHERE 'song' = ANY($2) AND NOT $3 AND char_length(q.c) >= 3 AND ls.key LIKE '%' || q.k || '%'
                     ORDER BY 4, 1 LIMIT 600
                   ) s
                   JOIN contributions c ON c.id = s.contribution_id
@@ -196,7 +220,8 @@ pub async fn search(conn: &mut PgConnection, ranking: &Ranking, q: &Query<'_>) -
               ),
               scored AS (
                 SELECT cand.*,
-                       (w.j->'class_weights'->>cand.class)::float8 * CASE WHEN cand.class = 'fuzzy' THEN cand.sim ELSE 1 END
+                       (w.j->'class_weights'->>(CASE WHEN cand.class = 'phonetic' THEN 'prefix' ELSE cand.class END))::float8
+                         * CASE WHEN cand.class = 'fuzzy' THEN cand.sim WHEN cand.class = 'phonetic' THEN 0.8 ELSE 1 END
                          * (w.j->'origin_multipliers'->>cand.origin)::float8
                        + LEAST((w.j->>'popularity_cap')::float8,
                                (w.j->>'popularity_weight')::float8 * ln(1 + cand.popularity::float8))
@@ -232,18 +257,14 @@ pub struct Fact {
     pub sub_kind: Option<String>,
     pub detail: Option<String>,
     pub year: Option<i16>,
-    /// A recording's composition.
-    pub parent_id: Option<Uuid>,
-    pub parent_title: Option<String>,
 }
 
 /// Display facts for hits. An id that no longer exists (merged away, deleted) is simply absent.
 pub async fn facts(conn: &mut PgConnection, entity_type: &str, ids: &[Uuid]) -> Res<Vec<Fact>> {
     let sql = match entity_type {
-        "composition" => "SELECT id, title, NULL::text AS sub_kind, iswc AS detail, year, NULL::uuid AS parent_id, NULL::text AS parent_title FROM compositions WHERE id = ANY($1)",
-        "recording" => "SELECT r.id, r.title, NULL::text AS sub_kind, NULL::text AS detail, r.year, c.id AS parent_id, c.title AS parent_title FROM recordings r JOIN compositions c ON c.id = r.composition_id WHERE r.id = ANY($1)",
-        "artist" => "SELECT id, name AS title, kind AS sub_kind, disambiguation AS detail, NULL::smallint AS year, NULL::uuid AS parent_id, NULL::text AS parent_title FROM artists WHERE id = ANY($1)",
-        "album" => "SELECT id, title, kind AS sub_kind, NULL::text AS detail, release_year AS year, NULL::uuid AS parent_id, NULL::text AS parent_title FROM albums WHERE id = ANY($1)",
+        "song" => "SELECT s.id, s.title, s.category AS sub_kind, (SELECT a.title FROM albums a WHERE a.id = s.album_id) AS detail, s.year FROM songs s WHERE s.id = ANY($1)",
+        "artist" => "SELECT id, name AS title, kind AS sub_kind, disambiguation AS detail, NULL::smallint AS year FROM artists WHERE id = ANY($1)",
+        "album" => "SELECT id, title, kind AS sub_kind, NULL::text AS detail, release_year AS year FROM albums WHERE id = ANY($1)",
         _ => return Ok(Vec::new()),
     };
     sqlx::query_as(sql).bind(ids).fetch_all(conn).await

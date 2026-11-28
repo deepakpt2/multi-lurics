@@ -31,10 +31,6 @@ export class ApiProblem extends Error {
     const p = this.problem;
     return p.status === 409 && (STALE_CODES.has(p.code) || p.current_revision_id != null || p.current_version != null);
   }
-  /** On `duplicate_identifier`: the record that already holds the identifier. */
-  get existingId() {
-    return this.problem.existing_id ?? undefined;
-  }
 }
 
 function isProblem(v: unknown): v is Problem {

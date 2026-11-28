@@ -6,7 +6,7 @@ const link = (id: string, label: string, scope: string, slug?: string) => ({ id,
 const base = (over: Partial<PublicPage>): PublicPage =>
   ({
     scope: "song", id: "c1", locale: "en", canonical: { locale: "en", slug: "kaatrin-mozhi" }, alternates: [], x_default: { locale: "en", slug: "kaatrin-mozhi" },
-    title: disp("Kaatrin Mozhi"), year: null, code: null, kind: null, detail: null, duration_ms: null, category: "mainstream", raga: null, religion: null, deity: null, tags: [], parent: null, credits: [], songs: [], recordings: [], lyrics: [],
+    title: disp("Kaatrin Mozhi"), original_title: null, language: null, album: null, year: null, kind: null, detail: null, category: "film", raga: null, religion: null, deity: null, tags: [], credits: [], songs: [], lyrics: [],
     updated_at: "2026-01-01T00:00:00Z", ...over,
   }) as PublicPage;
 
@@ -39,32 +39,28 @@ describe("structured data", () => {
     expect(jsonLd(base({}))).not.toHaveProperty("keywords");
   });
 
-  it("describes a song as MusicComposition with credits and recordings", () => {
+  it("describes a song as MusicComposition with its credits and performance", () => {
     const ld = jsonLd(
       base({
-        code: "T0345246800",
+        language: "ml",
+        original_title: "കാറ്റിൻ മൊഴി",
+        album: { id: "b1", label: disp("Kireedam") },
         credits: [
           { artist: link("a1", "A. R. Rahman", "artist", "a-r-rahman"), role: "composer" },
           { artist: link("a2", "Vairamuthu", "artist"), role: "lyricist" },
+          { artist: link("a3", "Chithra", "artist"), role: "singer" },
         ],
-        recordings: [link("r1", "Take 1", "recording", "take-1")],
-        lyrics: [{ id: "l1", recording_id: "r1", type: "original", language: "ml", script: "Mlym", dir: "ltr", is_primary: true, body: "വരി", revised_at: "2026-01-01T00:00:00Z" }],
+        lyrics: [{ id: "l1", type: "original", language: "ml", script: "Mlym", dir: "ltr", is_primary: true, body: "വരി", revised_at: "2026-01-01T00:00:00Z" }],
       }),
     );
     expect(ld).toMatchObject({
-      "@type": "MusicComposition", name: "Kaatrin Mozhi", url: "http://localhost:3000/en/song/kaatrin-mozhi", inLanguage: "ml", iswcCode: "T0345246800",
+      "@type": "MusicComposition", name: "Kaatrin Mozhi", alternateName: "കാറ്റിൻ മൊഴി", url: "http://localhost:3000/en/song/kaatrin-mozhi", inLanguage: "ml",
       composer: [{ "@type": "Person", name: "A. R. Rahman", url: "http://localhost:3000/en/artist/a-r-rahman" }],
       lyricist: [{ "@type": "Person", name: "Vairamuthu" }],
-      recordedAs: [{ "@type": "MusicRecording", name: "Take 1", url: "http://localhost:3000/en/recording/take-1" }],
+      recordedAs: { "@type": "MusicRecording", name: "Kaatrin Mozhi", byArtist: [{ name: "Chithra" }], inAlbum: { "@type": "MusicAlbum", name: "Kireedam" } },
     });
     expect((ld.lyricist as object[])[0]).not.toHaveProperty("url");
-  });
-
-  it("describes a recording with ISO 8601 duration, ISRC and its song", () => {
-    const ld = jsonLd(
-      base({ scope: "recording", title: disp("Take 1"), canonical: { locale: "en", slug: "take-1" }, duration_ms: 245000, code: "USRC17607839", parent: link("c1", "Kaatrin Mozhi", "song", "kaatrin-mozhi"), credits: [{ artist: link("a1", "Singer", "artist", "singer"), role: "performer" }] }),
-    );
-    expect(ld).toMatchObject({ "@type": "MusicRecording", duration: "PT4M5S", isrcCode: "USRC17607839", byArtist: [{ name: "Singer" }], recordingOf: { "@type": "MusicComposition", name: "Kaatrin Mozhi" } });
+    expect(jsonLd(base({}))).not.toHaveProperty("recordedAs");
   });
 
   it("describes an artist by kind", () => {
@@ -73,7 +69,7 @@ describe("structured data", () => {
   });
 
   it("builds a description from the primary lyric, trimmed on a character boundary", () => {
-    const lyric = (body: string, is_primary: boolean) => ({ id: body, recording_id: "r", type: "original", language: "ml", script: "Mlym", dir: "ltr" as const, is_primary, body, revised_at: "" });
+    const lyric = (body: string, is_primary: boolean) => ({ id: body, type: "original", language: "ml", script: "Mlym", dir: "ltr" as const, is_primary, body, revised_at: "" });
     expect(describePage(base({ lyrics: [lyric("other", false), lyric("first  line\nsecond", true)] }))).toBe("first line second");
     const long = describePage(base({ lyrics: [lyric("കാ".repeat(300), true)] }), 20)!;
     expect([...long]).toHaveLength(20);

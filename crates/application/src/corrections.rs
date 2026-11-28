@@ -22,10 +22,15 @@ pub struct Correction {
     /// The text now public, for the moderator to compare with.
     pub current_body: String,
     pub language: String,
+    pub song_id: Uuid,
+    pub song_title: String,
+    pub author_name: String,
 }
 
 const SELECT: &str = "SELECT k.id, k.contribution_id, k.body, k.note, k.created_by, k.created_at,
-        r.body AS current_body, coalesce(l.iso639_1, l.iso639_3) AS language
+        r.body AS current_body, coalesce(l.iso639_1, l.iso639_3) AS language, c.song_id,
+        (SELECT title FROM songs WHERE songs.id = c.song_id) AS song_title,
+        (SELECT display_name FROM users WHERE users.id = k.created_by) AS author_name
     FROM lyric_corrections k
     JOIN contributions c ON c.id = k.contribution_id
     JOIN lyric_revisions r ON r.id = c.published_revision_id
@@ -77,16 +82,28 @@ pub async fn suggest(
     .bind(p.user_id)
     .fetch_one(&mut *tx)
     .await?;
-    record(&mut tx, p, meta, "lyric_correction.suggest", "contribution", contribution_id, None, Some(json!({ "correction": id }))).await?;
+    record(
+        &mut tx,
+        p,
+        meta,
+        "lyric_correction.suggest",
+        "contribution",
+        contribution_id,
+        None,
+        Some(json!({ "correction": id })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(id)
 }
 
 pub async fn queue(app: &App, p: &Principal) -> Result<Vec<Correction>, AppError> {
     authz::require_role(p, Role::Moderator)?;
-    Ok(sqlx::query_as(&format!("{SELECT} WHERE k.status = 'pending' ORDER BY k.created_at, k.id LIMIT 100"))
-        .fetch_all(&app.pool)
-        .await?)
+    Ok(sqlx::query_as(&format!(
+        "{SELECT} WHERE k.status = 'pending' ORDER BY k.created_at, k.id LIMIT 100"
+    ))
+    .fetch_all(&app.pool)
+    .await?)
 }
 
 async fn load(app: &App, id: Uuid) -> Result<Correction, AppError> {
@@ -113,7 +130,17 @@ async fn finish(
         .bind(note)
         .execute(&mut *tx)
         .await?;
-    record(&mut tx, p, meta, &format!("lyric_correction.{status}"), "contribution", k.contribution_id, None, Some(json!({ "correction": k.id }))).await?;
+    record(
+        &mut tx,
+        p,
+        meta,
+        &format!("lyric_correction.{status}"),
+        "contribution",
+        k.contribution_id,
+        None,
+        Some(json!({ "correction": k.id })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(())
 }
@@ -126,14 +153,22 @@ pub async fn apply(app: &App, p: &Principal, meta: &RequestMeta, id: Uuid, note:
         .bind(k.contribution_id)
         .fetch_one(&app.pool)
         .await?;
-    let by = format!("Correction suggested by a reader{}", k.note.as_deref().map(|n| format!(": {n}")).unwrap_or_default());
+    let by = format!(
+        "Correction suggested by a reader{}",
+        k.note.as_deref().map(|n| format!(": {n}")).unwrap_or_default()
+    );
     let revised = lyrics::add_revision(
         app,
         p,
         meta,
         k.contribution_id,
         None,
-        RevisionInput { expected_parent_revision_id: head, body: Some(k.body.clone()), restore_from_revision_id: None, note: Some(by.chars().take(500).collect()) },
+        RevisionInput {
+            expected_parent_revision_id: head,
+            body: Some(k.body.clone()),
+            restore_from_revision_id: None,
+            note: Some(by.chars().take(500).collect()),
+        },
     )
     .await?;
     // A moderator's revision may publish itself (trust policy); otherwise publish it now.
@@ -146,14 +181,23 @@ pub async fn apply(app: &App, p: &Principal, meta: &RequestMeta, id: Uuid, note:
             k.contribution_id,
             None,
             Verdict::Publish,
-            Decision { expected_parent_revision_id: row.current_revision_id, note: None },
+            Decision {
+                expected_parent_revision_id: row.current_revision_id,
+                note: None,
+            },
         )
         .await?;
     }
     finish(app, p, meta, &k, "applied", note).await
 }
 
-pub async fn reject(app: &App, p: &Principal, meta: &RequestMeta, id: Uuid, note: Option<&str>) -> Result<(), AppError> {
+pub async fn reject(
+    app: &App,
+    p: &Principal,
+    meta: &RequestMeta,
+    id: Uuid,
+    note: Option<&str>,
+) -> Result<(), AppError> {
     authz::require_role(p, Role::Moderator)?;
     let k = load(app, id).await?;
     finish(app, p, meta, &k, "rejected", note).await

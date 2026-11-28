@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { browseHref, pageWindow, parseState, toQuery, withFilter, withoutFilter } from "./browse";
+import { MAX_TEXTS, browseHref, isNarrowed, pageWindow, parseState, toQuery, withFilter, withText, withoutFilter, withoutText } from "./browse";
 
 describe("browse address", () => {
   it("reads filters, paging and sort, ignores everything else, and keeps each filter once", () => {
@@ -9,11 +9,12 @@ describe("browse address", () => {
       page: 3,
       pageSize: 50,
       sort: "title",
+      texts: [],
     });
   });
 
   it("falls back to defaults for nonsense", () => {
-    expect(parseState({ page: "-1", page_size: "7", sort: "x" })).toEqual({ filters: [], page: 1, pageSize: 20, sort: "newest" });
+    expect(parseState({ page: "-1", page_size: "7", sort: "x" })).toEqual({ filters: [], texts: [], page: 1, pageSize: 20, sort: "newest" });
     expect(parseState({ page: ["2", "3"], singer: ["a", "b"] })).toMatchObject({ page: 2, filters: [{ facet: "singer", slug: "a" }, { facet: "singer", slug: "b" }] });
   });
 
@@ -35,6 +36,15 @@ describe("browse address", () => {
     expect(withFilter(b, { facet: "singer", slug: "yesudas" })).toBe(b);
     expect(withoutFilter(b, 1).filters).toEqual([{ facet: "singer", slug: "yesudas" }]);
     expect(withoutFilter(withoutFilter(b, 1), 0).filters).toEqual([]);
+  });
+
+  it("keeps searched words beside the filters, once each and not too many", () => {
+    const s = parseState(new URLSearchParams("text=rain&text=+&text=rain&singer=a&page=2"));
+    expect([s.texts, isNarrowed(s), toQuery(s)]).toEqual([["rain"], true, "singer=a&text=rain&page=2"]);
+    expect(withText(s, "  rain ")).toBe(s);
+    const many = ["b", "c", "d", "e", "f"].reduce(withText, s);
+    expect([many.texts!.length, many.texts![0], many.page]).toEqual([MAX_TEXTS, "b", 1]);
+    expect(isNarrowed(withoutText(parseState({ text: "rain" }), "rain"))).toBe(false);
   });
 
   it("windows page numbers with gaps", () => {

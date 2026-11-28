@@ -9,7 +9,8 @@ use uuid::Uuid;
 type Res<T> = Result<T, sqlx::Error>;
 type After = Option<(DateTime<Utc>, Uuid)>;
 
-const CONTRIBUTION: &str = "SELECT c.id, c.recording_id, c.type AS kind, c.language_id,
+const CONTRIBUTION: &str = "SELECT c.id, c.song_id,
+        (SELECT title FROM songs WHERE songs.id = c.song_id) AS song_title, c.type AS kind, c.language_id,
         coalesce(l.iso639_1, l.iso639_3) AS language,
         c.script_id, s.iso15924 AS script, s.is_rtl AS script_rtl,
         c.is_primary, c.status, c.current_revision_id, c.published_revision_id,
@@ -21,7 +22,8 @@ const CONTRIBUTION: &str = "SELECT c.id, c.recording_id, c.type AS kind, c.langu
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ContributionRow {
     pub id: Uuid,
-    pub recording_id: Uuid,
+    pub song_id: Uuid,
+    pub song_title: String,
     pub kind: String,
     pub language_id: Uuid,
     pub language: String,
@@ -59,8 +61,8 @@ const REVISION: &str = "SELECT r.id, r.contribution_id, r.revision_no, r.parent_
         EXISTS (SELECT 1 FROM publication_events e WHERE e.revision_id = r.id) AS published
     FROM lyric_revisions r";
 
-pub async fn recording_exists(conn: &mut PgConnection, id: Uuid) -> Res<bool> {
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM recordings WHERE id = $1)")
+pub async fn song_exists(conn: &mut PgConnection, id: Uuid) -> Res<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM songs WHERE id = $1)")
         .bind(id)
         .fetch_one(conn)
         .await
@@ -76,7 +78,7 @@ pub async fn get_contribution(conn: &mut PgConnection, id: Uuid, lock: bool) -> 
 }
 
 pub struct NewContribution {
-    pub recording_id: Uuid,
+    pub song_id: Uuid,
     pub kind: String,
     pub language_id: Uuid,
     pub script_id: Uuid,
@@ -86,10 +88,10 @@ pub struct NewContribution {
 
 pub async fn insert_contribution(conn: &mut PgConnection, n: &NewContribution) -> Res<Uuid> {
     sqlx::query_scalar(
-        "INSERT INTO contributions (recording_id, type, language_id, script_id, source_contribution_id, status, created_by)
+        "INSERT INTO contributions (song_id, type, language_id, script_id, source_contribution_id, status, created_by)
          VALUES ($1, $2, $3, $4, $5, 'pending', $6) RETURNING id",
     )
-    .bind(n.recording_id)
+    .bind(n.song_id)
     .bind(&n.kind)
     .bind(n.language_id)
     .bind(n.script_id)
@@ -163,9 +165,9 @@ pub async fn set_status(conn: &mut PgConnection, id: Uuid, status: &str, review_
 }
 
 /// Serialises everything that can decide the primary of one slot (transaction-scoped).
-pub async fn lock_slot(conn: &mut PgConnection, recording: Uuid, kind: &str, language: Uuid, script: Uuid) -> Res<()> {
+pub async fn lock_slot(conn: &mut PgConnection, song: Uuid, kind: &str, language: Uuid, script: Uuid) -> Res<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-        .bind(format!("lyrics-slot|{recording}|{kind}|{language}|{script}"))
+        .bind(format!("lyrics-slot|{song}|{kind}|{language}|{script}"))
         .execute(conn)
         .await
         .map(|_| ())
@@ -173,16 +175,16 @@ pub async fn lock_slot(conn: &mut PgConnection, recording: Uuid, kind: &str, lan
 
 pub async fn slot_primary(
     conn: &mut PgConnection,
-    recording: Uuid,
+    song: Uuid,
     kind: &str,
     language: Uuid,
     script: Uuid,
 ) -> Res<Option<Uuid>> {
     sqlx::query_scalar(
         "SELECT id FROM contributions
-         WHERE recording_id = $1 AND type = $2 AND language_id = $3 AND script_id = $4 AND is_primary",
+         WHERE song_id = $1 AND type = $2 AND language_id = $3 AND script_id = $4 AND is_primary",
     )
-    .bind(recording)
+    .bind(song)
     .bind(kind)
     .bind(language)
     .bind(script)
@@ -228,10 +230,10 @@ pub async fn published_count(conn: &mut PgConnection, user: Uuid) -> Res<i64> {
         .await
 }
 
-/// Public list for one recording: only contributions that have a published revision.
+/// Public list for one song: only contributions that have a published revision.
 pub async fn list_published(
     conn: &mut PgConnection,
-    recording: Uuid,
+    song: Uuid,
     kind: Option<&str>,
     language: Option<Uuid>,
     after: After,
@@ -240,12 +242,12 @@ pub async fn list_published(
     let (ts, id) = after.unzip();
     sqlx::query_as(&format!(
         "{CONTRIBUTION}
-         WHERE c.recording_id = $1 AND c.published_revision_id IS NOT NULL
+         WHERE c.song_id = $1 AND c.published_revision_id IS NOT NULL
            AND ($2::text IS NULL OR c.type = $2) AND ($3::uuid IS NULL OR c.language_id = $3)
            AND ($4::timestamptz IS NULL OR (c.created_at, c.id) < ($4, $5))
          ORDER BY c.created_at DESC, c.id DESC LIMIT $6"
     ))
-    .bind(recording)
+    .bind(song)
     .bind(kind)
     .bind(language)
     .bind(ts)
@@ -394,4 +396,24 @@ pub async fn published_ids(conn: &mut PgConnection, ids: &[Uuid]) -> Res<Vec<Uui
         .bind(ids)
         .fetch_all(conn)
         .await
+}
+
+/// Every lyric of a song one signed-in viewer may read: the published ones, and the unpublished ones that
+/// are theirs (or all of them, for a moderator). Oldest first.
+pub async fn list_for_viewer(
+    conn: &mut PgConnection,
+    song: Uuid,
+    viewer: Uuid,
+    moderator: bool,
+) -> Res<Vec<ContributionRow>> {
+    sqlx::query_as(&format!(
+        "{CONTRIBUTION} WHERE c.song_id = $1 AND (c.published_revision_id IS NOT NULL OR c.created_by = $2 OR $3)
+           AND c.status <> 'removed'
+         ORDER BY c.created_at, c.id LIMIT 200"
+    ))
+    .bind(song)
+    .bind(viewer)
+    .bind(moderator)
+    .fetch_all(conn)
+    .await
 }

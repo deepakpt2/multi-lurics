@@ -337,6 +337,8 @@ pub struct AdminUserRow {
 pub async fn list_users(
     conn: &mut PgConnection,
     pattern: Option<&str>,
+    role: Option<&str>,
+    status: Option<&str>,
     after: Option<(DateTime<Utc>, Uuid)>,
     limit: i64,
 ) -> Result<Vec<AdminUserRow>, sqlx::Error> {
@@ -347,6 +349,8 @@ pub async fn list_users(
          FROM users u
          WHERE ($4::text IS NULL OR u.email::text ILIKE $4 OR u.display_name ILIKE $4)
            AND ($1::timestamptz IS NULL OR (u.created_at, u.id) < ($1, $2))
+           AND ($5::text IS NULL OR EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role = $5))
+           AND ($6::text IS NULL OR u.status = $6)
          ORDER BY u.created_at DESC, u.id DESC
          LIMIT $3",
     )
@@ -354,6 +358,8 @@ pub async fn list_users(
     .bind(id)
     .bind(limit)
     .bind(pattern)
+    .bind(role)
+    .bind(status)
     .fetch_all(conn)
     .await
 }

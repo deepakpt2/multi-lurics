@@ -1,3 +1,4 @@
+use crate::Config;
 use sqlx::migrate::Migrator;
 use sqlx::postgres::{PgConnection, PgPool, PgPoolOptions};
 use sqlx::{Postgres, Transaction};
@@ -7,11 +8,21 @@ use std::time::Duration;
 /// Migrations embedded at compile time from `/migrations` (forward-only).
 pub static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
 
-pub async fn connect(url: &str, max_connections: u32) -> Result<PgPool, sqlx::Error> {
+/// The process's one pool: every query goes through it. `max_connections` differs between the API and the
+/// worker; the rest comes from the shared settings. A connection that broke while idle is detected and
+/// replaced before it is handed out (sqlx's default).
+pub fn pool_options(config: &Config, max_connections: u32) -> PgPoolOptions {
     PgPoolOptions::new()
         .max_connections(max_connections)
-        .acquire_timeout(Duration::from_secs(5))
-        .connect(url)
+        .min_connections(config.db_min_connections.min(max_connections))
+        .acquire_timeout(Duration::from_secs(config.db_acquire_timeout_secs))
+        .idle_timeout(Duration::from_secs(config.db_idle_timeout_secs))
+        .max_lifetime(Duration::from_secs(config.db_max_lifetime_secs))
+}
+
+pub async fn connect(config: &Config, max_connections: u32) -> Result<PgPool, sqlx::Error> {
+    pool_options(config, max_connections)
+        .connect(&config.database_url)
         .await
 }
 

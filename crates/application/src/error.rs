@@ -44,6 +44,13 @@ pub enum AppError {
     /// Likely duplicates exist; the caller must look at them and confirm. Never decided silently.
     #[error("{code}")]
     Ambiguous { code: &'static str, candidates: Vec<Uuid> },
+    /// A typed artist or album name means more than one record; the caller says which, or that it is new.
+    #[error("ambiguous name in {field}")]
+    AmbiguousName {
+        field: &'static str,
+        name: String,
+        candidates: Vec<Uuid>,
+    },
     /// A rule the caller does not meet yet (for example a reputation threshold): 403 with a stable code.
     #[error("{code}")]
     Restricted { code: &'static str },

@@ -6,13 +6,15 @@ import { useLocale, useTranslations } from "next-intl";
 import { api, call } from "@/api/client";
 import type { components } from "@/api/schema";
 import { Link, useRouter } from "@/i18n/navigation";
-import { Loaded, usePaged, useLoad } from "../catalogue/common";
+import { Loaded, usePaged, useLoad, Verbatim } from "../catalogue/common";
 import { useFieldError, useSubmit } from "../form";
 import { Name, languageName } from "../localization/localized";
 import { LanguagePicker } from "../localization/language-picker";
 import { SelectBox, listScripts, scriptLabel } from "../localization/names";
 import { PhotoSlots } from "../media/photo-slots";
 import { EmptyState, ErrorState, LoadingState, ProblemAlert } from "../states";
+import { ModeratorNotes } from "../moderation/notes";
+import { RemoveButton } from "../moderation/remove-button";
 
 type S = components["schemas"];
 type Summary = S["ContributionSummary"];
@@ -70,12 +72,12 @@ function useIsModerator() {
 
 const loadDetail = (id: string) => call(api.GET("/api/v1/contributions/{id}", { params: { path: { id } } }));
 
-// ---------- recording page: published lyrics ----------
+// ---------- song page: published lyrics ----------
 
-export function LyricsSection({ recordingId }: { recordingId: string }) {
+export function LyricsSection({ songId }: { songId: string }) {
   const t = useTranslations("lyrics");
-  const load = useLoad(recordingId, () =>
-    call(api.GET("/api/v1/recordings/{id}/contributions", { params: { path: { id: recordingId }, query: { limit: 100 } } })),
+  const load = useLoad(songId, () =>
+    call(api.GET("/api/v1/songs/{id}/contributions", { params: { path: { id: songId }, query: { limit: 100 } } })),
   );
   return (
     <section aria-labelledby="lyrics-heading">
@@ -96,7 +98,7 @@ export function LyricsSection({ recordingId }: { recordingId: string }) {
         }
       </Loaded>
       <p className="actions">
-        <Link className="button" href={`/recordings/${recordingId}/lyrics/new`}>
+        <Link className="button" href={`/songs/${songId}/lyrics/new`}>
           {t("add")}
         </Link>
       </p>
@@ -140,7 +142,7 @@ function BodyField({ rtl, lang, fieldErrors, defaultValue }: { rtl: boolean; lan
 
 const textOf = (fd: FormData, k: string) => String(fd.get(k) ?? "");
 
-export function ContributionNew({ recordingId, query }: { recordingId: string; query: Record<string, string> }) {
+export function ContributionNew({ songId, query }: { songId: string; query: Record<string, string> }) {
   const t = useTranslations("lyrics");
   const tf = useTranslations("fields");
   const router = useRouter();
@@ -153,8 +155,8 @@ export function ContributionNew({ recordingId, query }: { recordingId: string; q
   const s = useSubmit(async (fd: FormData) => {
     const note = textOf(fd, "note").trim();
     const created = await call(
-      api.POST("/api/v1/recordings/{id}/contributions", {
-        params: { path: { id: recordingId }, header: idem(key.current) },
+      api.POST("/api/v1/songs/{id}/contributions", {
+        params: { path: { id: songId }, header: idem(key.current) },
         body: {
           type,
           language,
@@ -221,7 +223,7 @@ export function ContributionNew({ recordingId, query }: { recordingId: string; q
         );
       }}
     </Loaded>
-    <PhotoSlots recordingId={recordingId} />
+    <PhotoSlots songId={songId} />
     </>
   );
 }
@@ -273,19 +275,19 @@ export function ContributionDetail({ id }: { id: string }) {
   const mod = useIsModerator();
   const load = useLoad(id, async () => {
     const c = await loadDetail(id);
-    const recording = await call(api.GET("/api/v1/recordings/{id}", { params: { path: { id: c.recording_id } } }));
-    return { c, recording };
+    const song = await call(api.GET("/api/v1/songs/{id}", { params: { path: { id: c.song_id } } }));
+    return { c, song };
   });
   return (
     <Loaded load={load}>
-      {({ c, recording }) => {
+      {({ c, song }) => {
         const mine = c.current_revision_id != null; // only the author and moderators receive it
         const awaiting = c.status === "pending" || c.status === "approved";
         return (
           <article>
             <h1>
-              <Link href={`/recordings/${c.recording_id}`}>
-                <Name display={recording.display} />
+              <Link href={`/songs/${c.song_id}`}>
+                <Name display={song.display} />
               </Link>
             </h1>
             <Badges c={c} />
@@ -308,8 +310,13 @@ export function ContributionDetail({ id }: { id: string }) {
                 <Body text={c.head.body} language={c.language} dir={c.dir} />
               </section>
             )}
+            {c.status === "removed" && (
+              <p className="alert alert-warning" role="status">
+                {c.review_note ? t("removedBecause", { reason: c.review_note }) : t("removedNotice")}
+              </p>
+            )}
             <p className="actions">
-              {mine && (
+              {mine && c.status !== "removed" && (
                 <Link className="button" href={`/contributions/${id}/edit`}>
                   {t("edit")}
                 </Link>
@@ -319,12 +326,26 @@ export function ContributionDetail({ id }: { id: string }) {
               </Link>
               <Link
                 className="button"
-                href={`/recordings/${c.recording_id}/lyrics/new?type=${c.type}&language=${c.language}&script=${c.script}`}
+                href={`/songs/${c.song_id}/lyrics/new?type=${c.type}&language=${c.language}&script=${c.script}`}
               >
                 {t("addAlternative")}
               </Link>
             </p>
             {mod && awaiting && <Decisions c={c} onDone={load.reload} />}
+            {mod && (
+              <section className="moderator-tools" aria-label={t("moderatorTools")}>
+                {c.status === "removed" ? (
+                  <p>
+                    <Link href="/moderation/removed">{t("restoreFrom")}</Link>
+                  </p>
+                ) : (
+                  <p className="actions">
+                    <RemoveButton kind="lyric" id={c.id} onRemoved={load.reload} />
+                  </p>
+                )}
+                <ModeratorNotes subject="contribution" id={c.id} />
+              </section>
+            )}
           </article>
         );
       }}
@@ -389,7 +410,7 @@ export function ContributionEdit({ id }: { id: string }) {
       {(c) =>
         c.current_revision_id == null ? (
           <EmptyState title={t("cannotEdit")}>
-            <Link href={`/recordings/${c.recording_id}/lyrics/new?type=${c.type}&language=${c.language}&script=${c.script}`}>{t("addAlternative")}</Link>
+            <Link href={`/songs/${c.song_id}/lyrics/new?type=${c.type}&language=${c.language}&script=${c.script}`}>{t("addAlternative")}</Link>
           </EmptyState>
         ) : (
           // Keyed by the head: loading the latest version replaces the editor's text.
@@ -502,6 +523,11 @@ function ContributionRows({ items, action }: { items: Summary[]; action: string 
     <ul className="queue">
       {items.map((c) => (
         <li key={c.id} className="queue-item">
+          <h3>
+            <Link href={`/contributions/${c.id}`}>
+              <Verbatim>{c.song_title}</Verbatim>
+            </Link>
+          </h3>
           <Badges c={c} />
           <p>
             <Link href={`/contributions/${c.id}`}>{action}</Link>

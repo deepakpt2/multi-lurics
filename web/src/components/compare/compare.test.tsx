@@ -3,11 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { json, mockFetch, renderIntl } from "@/test/utils";
-import { Compare, PanelPicker, parseIds } from "./compare";
+import { parseIds } from "@/lib/compare-ids";
+import { Compare, PanelPicker } from "./compare";
 
 const T = "2026-01-01T00:00:00Z";
 const item = (id: string, type: string, language: string, script: string, primary: boolean) => ({
-  id, recording_id: "rec1", type, language, script, dir: script === "Arab" ? "rtl" : "ltr", is_primary: primary,
+  id, song_id: "s1", type, language, script, dir: script === "Arab" ? "rtl" : "ltr", is_primary: primary,
   status: "published", source_contribution_id: null, created_by: "u1", created_at: T, updated_at: T,
 });
 const contributions = [
@@ -17,7 +18,7 @@ const contributions = [
   item("c-ar", "translation", "ar", "Arab", true),
 ];
 const content = (c: ReturnType<typeof item>, body: string, over: Record<string, unknown> = {}) => ({
-  recording_id: "rec1", recording_title: "Take 1", composition_id: "w1", composition_title: "Kaatrin Mozhi", type: c.type,
+  song_id: "s1", song_title: "Kaatrin Mozhi", type: c.type,
   language: c.language, script: c.script, dir: c.dir, is_primary: c.is_primary, slot_size: 1, revision_id: `r-${c.id}`, revision_no: 1,
   body, revised_at: T, ...over,
 });
@@ -31,12 +32,12 @@ const resolveRoute = (list = panels) => ({ "GET /api/v1/comparisons/resolve": ()
 
 describe("choosing a panel's contribution", () => {
   const routes = {
-    "GET /api/v1/recordings": () => json(200, { items: [{ id: "rec1", title: "Take 1", composition_id: "w1", display: { text: "Take 1" } }], next_cursor: null }),
-    "GET /api/v1/recordings/rec1/contributions": () => json(200, { items: contributions, next_cursor: null }),
+    "GET /api/v1/songs": () => json(200, { items: [{ id: "s1", title: "Take 1", display: { text: "Take 1" } }], next_cursor: null }),
+    "GET /api/v1/songs/s1/contributions": () => json(200, { items: contributions, next_cursor: null }),
   };
 
-  async function pickRecording() {
-    await userEvent.type(screen.getByLabelText("Find a recording"), "take");
+  async function pickSong() {
+    await userEvent.type(screen.getByLabelText("Find a song"), "take");
     await userEvent.click(screen.getByRole("button", { name: "Find" }));
     await userEvent.click(await screen.findByRole("button", { name: /Take 1/ }));
     await screen.findByLabelText("Type");
@@ -46,7 +47,7 @@ describe("choosing a panel's contribution", () => {
     mockFetch(routes);
     const onSelect = vi.fn();
     renderIntl(<PanelPicker onSelect={onSelect} />);
-    await pickRecording();
+    await pickSong();
     const type = screen.getByLabelText("Type");
     expect(within(type).getAllByRole("option").map((o) => o.textContent)).toEqual(["Any", "Original", "Translation"]);
 
@@ -69,7 +70,7 @@ describe("choosing a panel's contribution", () => {
   it("narrows by type, language and script independently; unrelated slots are not offered", async () => {
     mockFetch(routes);
     renderIntl(<PanelPicker onSelect={vi.fn()} />);
-    await pickRecording();
+    await pickSong();
     await userEvent.selectOptions(screen.getByLabelText("Type"), "translation");
     const langs = within(screen.getByLabelText("Language")).getAllByRole("option").map((o) => (o as HTMLOptionElement).value);
     expect(langs).toEqual(["", "ar", "en"]);
@@ -77,13 +78,13 @@ describe("choosing a panel's contribution", () => {
     expect(within(screen.getByLabelText("Script")).getAllByRole("option").map((o) => (o as HTMLOptionElement).value)).toEqual(["", "Arab"]);
   });
 
-  it("says so when a recording has nothing published, and shows a failed lookup", async () => {
-    mockFetch({ ...routes, "GET /api/v1/recordings/rec1/contributions": () => json(200, { items: [{ ...contributions[0], status: "pending" }], next_cursor: null }) });
+  it("says so when a song has nothing published, and shows a failed lookup", async () => {
+    mockFetch({ ...routes, "GET /api/v1/songs/s1/contributions": () => json(200, { items: [{ ...contributions[0], status: "pending" }], next_cursor: null }) });
     renderIntl(<PanelPicker onSelect={vi.fn()} />);
-    await userEvent.type(screen.getByLabelText("Find a recording"), "take");
+    await userEvent.type(screen.getByLabelText("Find a song"), "take");
     await userEvent.click(screen.getByRole("button", { name: "Find" }));
     await userEvent.click(await screen.findByRole("button", { name: /Take 1/ }));
-    expect(await screen.findByText("This recording has no published lyrics yet.")).toBeInTheDocument();
+    expect(await screen.findByText("This song has no published lyrics yet.")).toBeInTheDocument();
   });
 });
 

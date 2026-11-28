@@ -10,7 +10,6 @@ pub mod captcha;
 pub mod catalogue;
 pub mod community;
 pub mod comparison;
-pub mod contribute;
 pub mod corrections;
 pub mod entities;
 pub mod error;
@@ -22,10 +21,13 @@ pub mod localization;
 pub mod lyrics;
 pub mod media;
 pub mod metadata;
+pub mod moderation;
 pub mod oauth;
 pub mod pagination;
+pub mod removals;
 pub mod search;
 pub mod seo;
+pub mod songs;
 
 pub use error::AppError;
 

@@ -14,26 +14,26 @@ type Slot = { type: ImageEntity; id: string; display: Display };
 const MAX_SLOTS = 6;
 
 /**
- * Offered while adding lyrics: the artists and albums of this recording that have no photo yet, each
+ * Offered while adding lyrics: the artists and album of this song that have no photo yet, each
  * with the usual placeholder and edit button. Entirely optional and independent of saving the lyrics;
  * anything added goes to review like any other photo.
  */
-export function PhotoSlots({ recordingId }: { recordingId: string }) {
+export function PhotoSlots({ songId }: { songId: string }) {
   const t = useTranslations("images");
   const [slots, setSlots] = useState<Slot[]>([]);
   useEffect(() => {
     let live = true;
     (async () => {
-      const rec = await call(api.GET("/api/v1/recordings/{id}", { params: { path: { id: recordingId } } }));
+      const song = await call(api.GET("/api/v1/songs/{id}", { params: { path: { id: songId } } }));
       const seen = new Set<string>();
       const found: Slot[] = [];
-      for (const c of rec.credits) {
+      for (const c of song.credits) {
         if (!seen.has(c.artist_id)) {
           seen.add(c.artist_id);
           found.push({ type: "artist", id: c.artist_id, display: c.artist_display });
         }
       }
-      for (const a of rec.albums) found.push({ type: "album", id: a.album_id, display: a.display });
+      if (song.album) found.push({ type: "album", id: song.album.id, display: song.album.display });
       const states = await Promise.all(
         found.slice(0, 12).map((s) => call(api.GET("/api/v1/entities/{entity_type}/{entity_id}/images", { params: { path: { entity_type: s.type, entity_id: s.id } } })).catch(() => null)),
       );
@@ -42,7 +42,7 @@ export function PhotoSlots({ recordingId }: { recordingId: string }) {
     return () => {
       live = false;
     };
-  }, [recordingId]);
+  }, [songId]);
   if (slots.length === 0) return null;
   return (
     <section className="photos-section" aria-labelledby="photos-title">

@@ -2,10 +2,18 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_READING, READING_KEY, emptyPane, idsParam, initialPanes, loadReading, ofType, parseIds, saveReading, withType, type Lyric } from "./lyric-panes";
 
 const lyric = (id: string, type: string, language: string): Lyric =>
-  ({ id, recording_id: "r1", type, language, script: "Mlym", dir: "ltr", is_primary: id === "a", body: id, revised_at: "2026-01-01T00:00:00Z" }) as Lyric;
+  ({ id, type, language, script: "Mlym", dir: "ltr", is_primary: id === "a", body: id, revised_at: "2026-01-01T00:00:00Z" }) as Lyric;
 const lyrics = [lyric("a", "original", "ml"), lyric("b", "translation", "en"), lyric("c", "translation", "hi"), lyric("d", "transliteration", "ml")];
 
 describe("lyric columns", () => {
+  it("numbers columns the same way every time, and never twice at once", () => {
+    expect(initialPanes(lyrics, ["b", "a"])).toEqual(initialPanes(lyrics, ["b", "a"]));
+    const two = initialPanes(lyrics, ["b", "a"]);
+    const left = [two[1], emptyPane(lyrics, two)];
+    const keys = [...left, emptyPane(lyrics, left)].map((p) => p.key);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
   it("start with the main lyric, or with the ones the address names", () => {
     expect(initialPanes(lyrics).map((p) => p.lyricId)).toEqual(["a"]);
     expect(initialPanes(lyrics, ["b", "a"]).map((p) => p.lyricId)).toEqual(["b", "a"]);

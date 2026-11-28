@@ -112,7 +112,7 @@ async fn invalid_role_unknown_user_and_own_account_are_refused(pool: PgPool) {
         &r,
         Method::POST,
         &format!("/api/v1/admin/users/{ghost}/disable"),
-        None,
+        Some(json!({ "content": "keep" })),
         Some(&admin),
     )
     .await
@@ -127,7 +127,8 @@ async fn invalid_role_unknown_user_and_own_account_are_refused(pool: PgPool) {
         } else {
             Method::DELETE
         };
-        send(&r, method, &uri, None, Some(&admin))
+        let body = (method == Method::POST).then(|| json!({ "content": "keep" }));
+        send(&r, method, &uri, body, Some(&admin))
             .await
             .assert_problem(StatusCode::CONFLICT, "own_account");
     }
@@ -148,11 +149,11 @@ async fn disabling_ends_sessions_blocks_login_and_can_be_undone(pool: PgPool) {
         &r,
         Method::POST,
         &format!("/api/v1/admin/users/{user}/disable"),
-        None,
+        Some(json!({ "content": "keep" })),
         Some(&admin),
     )
     .await;
-    assert_eq!(off.body["status"], "disabled");
+    assert_eq!(off.body["user"]["status"], "disabled", "{}", off.body);
     assert_eq!(
         get(&r, "/api/v1/me", Some(&cookie)).await.status,
         StatusCode::UNAUTHORIZED
@@ -178,11 +179,11 @@ async fn disabling_ends_sessions_blocks_login_and_can_be_undone(pool: PgPool) {
         &r,
         Method::POST,
         &format!("/api/v1/admin/users/{user}/enable"),
-        None,
+        Some(json!({})),
         Some(&admin),
     )
     .await;
-    assert_eq!(on.body["status"], "active");
+    assert_eq!(on.body["user"]["status"], "active", "{}", on.body);
     let login = post(
         &r,
         "/api/v1/auth/login",

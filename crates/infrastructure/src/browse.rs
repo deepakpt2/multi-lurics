@@ -2,8 +2,9 @@
 //! one metadata kind, and typed suggestions. Everything reads the existing catalogue tables; nothing
 //! is copied. The one place that knows which metadata kinds exist is [`Facet`].
 //!
-//! A *filter* is a (facet, value). Different filters combine with AND, and every query here applies
-//! the same song predicate, so a list, a count, a facet list and a suggestion can never disagree
+//! A *filter* is a (facet, value) or words to search for. Filters combine with AND, except that several
+//! values of a kind a song has only one of (two albums, two languages) mean any of them. Every query here
+//! applies the same song predicate, so a list, a count, a facet list and a suggestion can never disagree
 //! about what "matches the active filters" means. All user input travels as bound parameters.
 
 use crate::search::Ranking;
@@ -45,7 +46,7 @@ pub enum Kind {
 }
 
 pub const RELIGIONS: [&str; 7] = ["hindu", "sikh", "buddhist", "jain", "christian", "muslim", "other"];
-pub const CATEGORIES: [&str; 2] = ["mainstream", "devotional"];
+pub const CATEGORIES: [&str; 3] = domain::catalogue::CATEGORIES;
 
 impl Facet {
     pub const ALL: [Facet; 12] = [
@@ -95,35 +96,42 @@ impl Facet {
         }
     }
 
+    /// Whether a song has at most one value of this kind. Asking for two such values means either; for
+    /// the others (people, tags) it means a song that has both.
+    pub fn single(self) -> bool {
+        !matches!(
+            self,
+            Self::Artist | Self::Singer | Self::Lyricist | Self::Composer | Self::Tag
+        )
+    }
+
     /// Rows of (song, value[, label]) for this facet, before any filtering.
     fn links(self) -> &'static str {
         match self {
-            Self::Singer => {
-                "SELECT r.composition_id AS song, k.artist_id AS v FROM credits k JOIN recordings r ON r.id = k.recording_id
-                 WHERE k.role IN ('performer', 'featured_performer')"
+            Self::Singer => "SELECT k.song_id AS song, k.artist_id AS v FROM song_credits k WHERE k.role = 'singer'",
+            Self::Lyricist => {
+                "SELECT k.song_id AS song, k.artist_id AS v FROM song_credits k WHERE k.role = 'lyricist'"
             }
-            Self::Lyricist => "SELECT k.composition_id AS song, k.artist_id AS v FROM credits k WHERE k.role = 'lyricist'",
-            Self::Composer => "SELECT k.composition_id AS song, k.artist_id AS v FROM credits k WHERE k.role = 'composer'",
-            Self::Artist => {
-                "SELECT k.composition_id AS song, k.artist_id AS v FROM credits k WHERE k.composition_id IS NOT NULL
-                 UNION ALL SELECT r.composition_id, k.artist_id FROM credits k JOIN recordings r ON r.id = k.recording_id"
+            Self::Composer => {
+                "SELECT k.song_id AS song, k.artist_id AS v FROM song_credits k WHERE k.role = 'composer'"
             }
-            Self::Album => {
-                "SELECT r.composition_id AS song, t.album_id AS v FROM album_tracks t JOIN recordings r ON r.id = t.recording_id"
+            Self::Artist => "SELECT k.song_id AS song, k.artist_id AS v FROM song_credits k",
+            Self::Album => "SELECT c.id AS song, c.album_id AS v FROM songs c WHERE c.album_id IS NOT NULL",
+            Self::Raga => "SELECT c.id AS song, c.raga_id AS v FROM songs c WHERE c.raga_id IS NOT NULL",
+            Self::Deity => "SELECT c.id AS song, c.deity_id AS v FROM songs c WHERE c.deity_id IS NOT NULL",
+            Self::Religion => {
+                "SELECT c.id AS song, c.religion AS v, c.religion AS label FROM songs c WHERE c.religion IS NOT NULL"
             }
-            Self::Raga => "SELECT c.id AS song, c.raga_id AS v FROM compositions c WHERE c.raga_id IS NOT NULL",
-            Self::Deity => "SELECT c.id AS song, c.deity_id AS v FROM compositions c WHERE c.deity_id IS NOT NULL",
-            Self::Religion => "SELECT c.id AS song, c.religion AS v, c.religion AS label FROM compositions c WHERE c.religion IS NOT NULL",
-            Self::Category => "SELECT c.id AS song, c.category AS v, c.category AS label FROM compositions c",
+            Self::Category => "SELECT c.id AS song, c.category AS v, c.category AS label FROM songs c",
             Self::Form => {
-                "SELECT c.id AS song, c.devotional_form AS v, c.devotional_form AS label FROM compositions c
+                "SELECT c.id AS song, c.devotional_form AS v, c.devotional_form AS label FROM songs c
                  WHERE c.devotional_form IS NOT NULL"
             }
-            Self::Tag => "SELECT composition_id AS song, tag_id AS v FROM composition_tags",
+            Self::Tag => "SELECT song_id AS song, tag_id AS v FROM song_tags",
+            // The language the song is sung in, not the languages its lyrics have been translated into.
             Self::Language => {
-                "SELECT r.composition_id AS song, lower(l.iso639_3) AS v, coalesce(l.endonym, l.name_en) AS label
-                 FROM contributions x JOIN recordings r ON r.id = x.recording_id JOIN languages l ON l.id = x.language_id
-                 WHERE x.published_revision_id IS NOT NULL"
+                "SELECT c.id AS song, lower(l.iso639_3) AS v, coalesce(l.endonym, l.name_en) AS label
+                 FROM songs c JOIN languages l ON l.id = c.language_id"
             }
         }
     }
@@ -136,15 +144,16 @@ pub enum Value {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Filter {
-    pub facet: Facet,
-    pub value: Value,
+pub enum Filter {
+    /// The song has this value.
+    Is { facet: Facet, value: Value },
+    /// The words are found in the song's names, its credits or its published lyrics.
+    Words(String),
 }
 
-/// A song is public when it has a published lyric: the same rule as `seo_is_public('composition', …)`.
+/// A song is public when it has a published lyric: the same rule as `seo_is_public('song', …)`.
 pub(crate) const PUBLISHED: &str =
-    "EXISTS (SELECT 1 FROM recordings pr JOIN contributions px ON px.recording_id = pr.id
-                          WHERE pr.composition_id = c.id AND px.published_revision_id IS NOT NULL)";
+    "EXISTS (SELECT 1 FROM contributions px WHERE px.song_id = c.id AND px.published_revision_id IS NOT NULL)";
 
 fn push_value(qb: &mut QueryBuilder<'_, Postgres>, v: &Value) {
     match v {
@@ -153,38 +162,118 @@ fn push_value(qb: &mut QueryBuilder<'_, Postgres>, v: &Value) {
     };
 }
 
-/// ` AND (…)` for each filter, over a `compositions c` row.
-fn push_filters(qb: &mut QueryBuilder<'_, Postgres>, filters: &[Filter]) {
+/// One condition on a `songs c` row: the song has `value` for `facet`.
+fn push_is(qb: &mut QueryBuilder<'_, Postgres>, facet: Facet, value: &Value) {
+    let column = match facet {
+        Facet::Raga => "c.raga_id",
+        Facet::Deity => "c.deity_id",
+        Facet::Religion => "c.religion",
+        Facet::Category => "c.category",
+        Facet::Form => "c.devotional_form",
+        // Entity and language facets: the song has a link row with this value.
+        _ => {
+            qb.push("EXISTS (SELECT 1 FROM (")
+                .push(facet.links())
+                .push(") fl WHERE fl.song = c.id AND fl.v = ");
+            push_value(qb, value);
+            qb.push(")");
+            return;
+        }
+    };
+    qb.push(column).push(" = ");
+    push_value(qb, value);
+}
+
+/// The songs a search for `words` finds: by the song's own names, raga, deity and tags, by the name of
+/// anyone credited on it or of its album, or by a line of a published lyric (three or more characters).
+/// Words with nothing to search for match nothing.
+fn push_words(qb: &mut QueryBuilder<'_, Postgres>, words: &str) {
+    let key = |qb: &mut QueryBuilder<'_, Postgres>| {
+        qb.push("lyrics_search_key(").push_bind(words.to_owned()).push(")");
+    };
+    let compact = |qb: &mut QueryBuilder<'_, Postgres>| {
+        qb.push("replace(");
+        key(qb);
+        qb.push(", ' ', '')");
+    };
+    qb.push("(");
+    compact(qb);
+    qb.push(
+        " <> '' AND c.id IN (SELECT m.song FROM search_documents d CROSS JOIN LATERAL (
+              SELECT d.entity_id AS song WHERE d.entity_type = 'song'
+              UNION ALL SELECT k.song_id FROM song_credits k WHERE d.entity_type = 'artist' AND k.artist_id = d.entity_id
+              UNION ALL SELECT s.id FROM songs s WHERE d.entity_type = 'album' AND s.album_id = d.entity_id) m
+          WHERE d.entity_type IN ('song', 'artist', 'album') AND (d.compact = ",
+    );
+    compact(qb);
+    qb.push(" OR d.key LIKE ");
+    key(qb);
+    qb.push(" || '%' OR d.key LIKE '% ' || ");
+    key(qb);
+    qb.push(" || '%' OR d.compact LIKE ");
+    compact(qb);
+    // Typos are forgiven in a song's own entry only: a near miss on a person's name would bring in all
+    // their songs (the suggestions offer misspelt names as filters instead).
+    qb.push(" || '%' OR (d.entity_type = 'song' AND d.key % ");
+    key(qb);
+    qb.push(") OR ");
+    crate::search::push_sounds_like(qb, words);
+    qb.push(
+        ") AND (d.origin IN ('name', 'metadata')
+              OR (d.origin = 'alias' AND EXISTS (
+                   SELECT 1 FROM entity_aliases a WHERE a.id = d.source_id AND a.verification_state = 'verified'))
+              OR (d.origin IN ('localization', 'transliteration') AND EXISTS (
+                   SELECT 1 FROM entity_localizations l WHERE l.id = d.source_id AND l.verification_state = 'verified')))
+          UNION SELECT ls.song_id FROM lyric_search ls WHERE char_length(",
+    );
+    compact(qb);
+    qb.push(") >= 3 AND ls.key LIKE '%' || ");
+    key(qb);
+    qb.push(" || '%'))");
+}
+
+/// ` AND (…)` for each filter, over a `songs c` row. Filters of the facet in `except` are left out when
+/// a song can have only one of its values: that is how the other values of that kind can still be offered.
+fn push_filters_except(qb: &mut QueryBuilder<'_, Postgres>, filters: &[Filter], except: Option<Facet>) {
+    let mut grouped: Vec<Facet> = Vec::new();
     for f in filters {
-        qb.push(" AND ");
-        match f.facet {
-            Facet::Raga => {
-                qb.push("c.raga_id = ");
+        match f {
+            Filter::Words(words) => {
+                qb.push(" AND ");
+                push_words(qb, words);
             }
-            Facet::Deity => {
-                qb.push("c.deity_id = ");
+            Filter::Is { facet, value } if !facet.single() => {
+                qb.push(" AND ");
+                push_is(qb, *facet, value);
             }
-            Facet::Religion => {
-                qb.push("c.religion = ");
-            }
-            Facet::Category => {
-                qb.push("c.category = ");
-            }
-            Facet::Form => {
-                qb.push("c.devotional_form = ");
-            }
-            // Entity and language facets: the song has a link row with this value.
-            _ => {
-                qb.push("EXISTS (SELECT 1 FROM (")
-                    .push(f.facet.links())
-                    .push(") fl WHERE fl.song = c.id AND fl.v = ");
-                push_value(qb, &f.value);
+            Filter::Is { facet, .. } => {
+                if except == Some(*facet) || grouped.contains(facet) {
+                    continue;
+                }
+                grouped.push(*facet);
+                qb.push(" AND (");
+                let mut first = true;
+                for other in filters {
+                    let Filter::Is { facet: f2, value } = other else {
+                        continue;
+                    };
+                    if f2 != facet {
+                        continue;
+                    }
+                    if !first {
+                        qb.push(" OR ");
+                    }
+                    first = false;
+                    push_is(qb, *f2, value);
+                }
                 qb.push(")");
-                continue;
             }
         }
-        push_value(qb, &f.value);
     }
+}
+
+fn push_filters(qb: &mut QueryBuilder<'_, Postgres>, filters: &[Filter]) {
+    push_filters_except(qb, filters, None);
 }
 
 // ---------- slugs ----------
@@ -337,7 +426,7 @@ pub async fn text_label(conn: &mut PgConnection, facet: Facet, v: &str) -> Res<O
 pub enum Sort {
     Newest,
     Title,
-    /// Grouped by album (the first album the song is on, as the cards show), in track order, then by title.
+    /// Grouped by album, songs in the order they were added to the catalogue.
     Album,
 }
 
@@ -346,7 +435,25 @@ pub struct SongRow {
     pub id: Uuid,
     pub title: String,
     pub year: Option<i16>,
+    /// The language the song is sung in.
+    pub language_code: String,
+    pub language_name: String,
     pub total: i64,
+}
+
+/// The columns of a [`SongRow`] (all but `total`), from `songs c`.
+const CARD: &str = "c.id, c.title, c.year,
+    (SELECT lower(coalesce(l.iso639_1, l.iso639_3)) FROM languages l WHERE l.id = c.language_id) AS language_code,
+    (SELECT coalesce(l.endonym, l.name_en) FROM languages l WHERE l.id = c.language_id) AS language_name";
+
+/// Card rows for chosen songs, in no particular order.
+pub async fn songs_by_id(conn: &mut PgConnection, ids: &[Uuid]) -> Res<Vec<SongRow>> {
+    sqlx::query_as(&format!(
+        "SELECT {CARD}, 0::bigint AS total FROM songs c WHERE c.id = ANY($1)"
+    ))
+    .bind(ids)
+    .fetch_all(conn)
+    .await
 }
 
 pub async fn list_songs(
@@ -356,23 +463,15 @@ pub async fn list_songs(
     limit: i64,
     offset: i64,
 ) -> Res<Vec<SongRow>> {
-    let mut qb = QueryBuilder::new("SELECT c.id, c.title, c.year, count(*) OVER() AS total FROM compositions c WHERE ");
+    let mut qb = QueryBuilder::new(format!("SELECT {CARD}, count(*) OVER() AS total FROM songs c WHERE "));
     qb.push(PUBLISHED);
     push_filters(&mut qb, filters);
     qb.push(match sort {
         Sort::Newest => " ORDER BY c.created_at DESC, c.id DESC",
         Sort::Title => " ORDER BY lower(c.title), c.id",
         Sort::Album => {
-            " ORDER BY (SELECT a.title FROM album_tracks t JOIN recordings r ON r.id = t.recording_id
-                                 JOIN albums a ON a.id = t.album_id WHERE r.composition_id = c.id
-                                 ORDER BY a.title, a.id LIMIT 1) NULLS LAST,
-                       (SELECT a.id FROM album_tracks t JOIN recordings r ON r.id = t.recording_id
-                                 JOIN albums a ON a.id = t.album_id WHERE r.composition_id = c.id
-                                 ORDER BY a.title, a.id LIMIT 1),
-                       (SELECT t.position FROM album_tracks t JOIN recordings r ON r.id = t.recording_id
-                                 JOIN albums a ON a.id = t.album_id WHERE r.composition_id = c.id
-                                 ORDER BY a.title, a.id LIMIT 1),
-                       lower(c.title), c.id"
+            " ORDER BY (SELECT a.title FROM albums a WHERE a.id = c.album_id) NULLS LAST, c.album_id,
+                       c.created_at, lower(c.title), c.id"
         }
     });
     qb.push(" LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
@@ -380,7 +479,7 @@ pub async fn list_songs(
 }
 
 pub async fn count_songs(conn: &mut PgConnection, filters: &[Filter]) -> Res<i64> {
-    let mut qb = QueryBuilder::new("SELECT count(*) FROM compositions c WHERE ");
+    let mut qb = QueryBuilder::new("SELECT count(*) FROM songs c WHERE ");
     qb.push(PUBLISHED);
     push_filters(&mut qb, filters);
     qb.build_query_scalar().fetch_one(conn).await
@@ -393,15 +492,12 @@ pub struct PersonRow {
     pub name: String,
 }
 
-/// Singers of each song (performer credits on any of its recordings), in credit order.
+/// Singers of each song, in credit order.
 pub async fn singers(conn: &mut PgConnection, songs: &[Uuid]) -> Res<Vec<PersonRow>> {
     sqlx::query_as(
-        "SELECT song, id, name FROM (
-             SELECT DISTINCT ON (r.composition_id, a.id) r.composition_id AS song, a.id, a.name, k.position, k.created_at
-             FROM credits k JOIN recordings r ON r.id = k.recording_id JOIN artists a ON a.id = k.artist_id
-             WHERE r.composition_id = ANY($1) AND k.role IN ('performer', 'featured_performer')
-             ORDER BY r.composition_id, a.id, k.position) s
-         ORDER BY song, position, created_at",
+        "SELECT k.song_id AS song, a.id, a.name FROM song_credits k JOIN artists a ON a.id = k.artist_id
+         WHERE k.song_id = ANY($1) AND k.role = 'singer'
+         ORDER BY k.song_id, k.position, k.created_at",
     )
     .bind(songs)
     .fetch_all(conn)
@@ -417,9 +513,8 @@ pub struct AlbumRow {
 
 pub async fn albums(conn: &mut PgConnection, songs: &[Uuid]) -> Res<Vec<AlbumRow>> {
     sqlx::query_as(
-        "SELECT DISTINCT r.composition_id AS song, a.id, a.title FROM album_tracks t
-         JOIN recordings r ON r.id = t.recording_id JOIN albums a ON a.id = t.album_id
-         WHERE r.composition_id = ANY($1) ORDER BY 1, 3, 2",
+        "SELECT s.id AS song, a.id, a.title FROM songs s JOIN albums a ON a.id = s.album_id
+         WHERE s.id = ANY($1) ORDER BY 1",
     )
     .bind(songs)
     .fetch_all(conn)
@@ -438,10 +533,10 @@ pub struct LyricLanguage {
 /// Languages of each song's published lyrics, by kind (`original`, `translation`, `transliteration`).
 pub async fn lyric_languages(conn: &mut PgConnection, songs: &[Uuid]) -> Res<Vec<LyricLanguage>> {
     sqlx::query_as(
-        "SELECT DISTINCT r.composition_id AS song, x.type AS kind, x.is_primary, lower(coalesce(l.iso639_1, l.iso639_3)) AS code,
+        "SELECT DISTINCT x.song_id AS song, x.type AS kind, x.is_primary, lower(coalesce(l.iso639_1, l.iso639_3)) AS code,
                 coalesce(l.endonym, l.name_en) AS name
-         FROM contributions x JOIN recordings r ON r.id = x.recording_id JOIN languages l ON l.id = x.language_id
-         WHERE r.composition_id = ANY($1) AND x.published_revision_id IS NOT NULL
+         FROM contributions x JOIN languages l ON l.id = x.language_id
+         WHERE x.song_id = ANY($1) AND x.published_revision_id IS NOT NULL
          ORDER BY 1, 2, 3 DESC, 5",
     )
     .bind(songs)
@@ -482,7 +577,9 @@ fn push_name_match(qb: &mut QueryBuilder<'_, Postgres>, entity_type: &str, id_ex
     .push_bind(q.to_owned())
     .push("), ' ', '') || '%' OR d.key % lyrics_search_key(")
     .push_bind(q.to_owned())
-    .push(")))");
+    .push(") OR ");
+    crate::search::push_sounds_like(qb, q);
+    qb.push("))");
 }
 
 /// Artists or albums credited on songs that match the filters, with how many such songs each has.
@@ -509,11 +606,11 @@ pub async fn list_entities(
     let mut qb = QueryBuilder::new(format!(
         "SELECT e.id, {name} AS name, g.songs, count(*) OVER() AS total FROM (
              SELECT l.v AS id, count(DISTINCT c.id)::bigint AS songs FROM ({}) l
-             JOIN compositions c ON c.id = l.song WHERE ",
+             JOIN songs c ON c.id = l.song WHERE ",
         facet.links()
     ));
     qb.push(PUBLISHED);
-    push_filters(&mut qb, filters);
+    push_filters_except(&mut qb, filters, Some(facet));
     qb.push(format!(" GROUP BY l.v) g JOIN {table} e ON e.id = g.id WHERE TRUE"));
     if let Some(q) = q.filter(|q| !q.trim().is_empty()) {
         qb.push(" AND ");
@@ -539,9 +636,9 @@ pub async fn list_values(
         "SELECT v AS value, label, songs, count(*) OVER() AS total FROM (SELECT l.v, min(l.label) AS label, count(DISTINCT c.id)::bigint AS songs FROM (",
     );
     qb.push(facet.links())
-        .push(") l JOIN compositions c ON c.id = l.song WHERE ")
+        .push(") l JOIN songs c ON c.id = l.song WHERE ")
         .push(PUBLISHED);
-    push_filters(&mut qb, filters);
+    push_filters_except(&mut qb, filters, Some(facet));
     if let Some(q) = q.filter(|q| !q.trim().is_empty()) {
         qb.push(" AND (lyrics_search_key(l.label) LIKE lyrics_search_key(")
             .push_bind(q.to_owned())
@@ -573,19 +670,13 @@ pub struct NameHit {
 }
 
 fn role_exists(role: &str, id: &str) -> String {
-    match role {
-        "singer" => format!(
-            "EXISTS (SELECT 1 FROM credits k JOIN recordings r ON r.id = k.recording_id JOIN compositions c ON c.id = r.composition_id
-              WHERE k.artist_id = {id} AND k.role IN ('performer', 'featured_performer')"
-        ),
-        other => format!(
-            "EXISTS (SELECT 1 FROM credits k JOIN compositions c ON c.id = k.composition_id
-              WHERE k.artist_id = {id} AND k.role = '{other}'"
-        ),
-    }
+    format!(
+        "EXISTS (SELECT 1 FROM song_credits k JOIN songs c ON c.id = k.song_id
+          WHERE k.artist_id = {id} AND k.role = '{role}'"
+    )
 }
 
-/// Names of `doc_type` (`artist`, `album` or `composition`) matching `q`, ranked, and restricted to
+/// Names of `doc_type` (`artist`, `album` or `song`) matching `q`, ranked, and restricted to
 /// those that have a published song matching the active filters. For artists each row also says
 /// which roles apply in that context (so "Yesudas" can be offered as a singer and as a composer).
 pub async fn suggest_names(
@@ -632,33 +723,31 @@ pub async fn suggest_names(
         );
     // Context: the entity must be on at least one published song that matches every active filter.
     match doc_type {
-        "composition" => {
-            qb.push("EXISTS (SELECT 1 FROM compositions c WHERE c.id = d.entity_id AND ")
+        "song" => {
+            qb.push("EXISTS (SELECT 1 FROM songs c WHERE c.id = d.entity_id AND ")
                 .push(PUBLISHED);
             push_filters(&mut qb, filters);
             qb.push(")");
         }
         "album" => {
-            qb.push(
-                "EXISTS (SELECT 1 FROM album_tracks t JOIN recordings r ON r.id = t.recording_id
-                  JOIN compositions c ON c.id = r.composition_id WHERE t.album_id = d.entity_id AND ",
-            )
-            .push(PUBLISHED);
-            push_filters(&mut qb, filters);
+            qb.push("EXISTS (SELECT 1 FROM songs c WHERE c.album_id = d.entity_id AND ")
+                .push(PUBLISHED);
+            push_filters_except(&mut qb, filters, Some(Facet::Album));
             qb.push(")");
         }
         "raga" | "deity" | "tag" => {
-            let (from, cond) = match doc_type {
-                "raga" => ("compositions c", "c.raga_id = d.entity_id"),
-                "deity" => ("compositions c", "c.deity_id = d.entity_id"),
+            let (from, cond, facet) = match doc_type {
+                "raga" => ("songs c", "c.raga_id = d.entity_id", Facet::Raga),
+                "deity" => ("songs c", "c.deity_id = d.entity_id", Facet::Deity),
                 _ => (
-                    "composition_tags ct JOIN compositions c ON c.id = ct.composition_id",
+                    "song_tags ct JOIN songs c ON c.id = ct.song_id",
                     "ct.tag_id = d.entity_id",
+                    Facet::Tag,
                 ),
             };
             qb.push(format!("EXISTS (SELECT 1 FROM {from} WHERE {cond} AND "))
                 .push(PUBLISHED);
-            push_filters(&mut qb, filters);
+            push_filters_except(&mut qb, filters, Some(facet));
             qb.push(")");
         }
         _ => {
@@ -737,18 +826,18 @@ pub async fn suggest_values(conn: &mut PgConnection, q: &str, filters: &[Filter]
             continue;
         }
         qb.push(format!(
-            " UNION ALL (SELECT '{facet}', {col}, {col}, count(*)::bigint FROM compositions c WHERE {col} = ANY("
+            " UNION ALL (SELECT '{facet}', {col}, {col}, count(*)::bigint FROM songs c WHERE {col} = ANY("
         ))
         .push_bind(list)
         .push(") AND ")
         .push(PUBLISHED);
-        push_filters(&mut qb, filters);
+        push_filters_except(&mut qb, filters, Facet::parse(facet));
         qb.push(format!(" GROUP BY 2 ORDER BY 4 DESC LIMIT {per_kind})"));
     }
     qb.push(
         " UNION ALL (SELECT 'language', lower(l.iso639_3), min(coalesce(l.endonym, l.name_en)), count(DISTINCT c.id)::bigint
           FROM languages l JOIN contributions x ON x.language_id = l.id AND x.published_revision_id IS NOT NULL
-          JOIN recordings r ON r.id = x.recording_id JOIN compositions c ON c.id = r.composition_id
+          JOIN songs c ON c.id = x.song_id
           WHERE TRUE",
     );
     qb.push(" AND (lyrics_search_key(l.name_en) LIKE lyrics_search_key(")
@@ -758,7 +847,7 @@ pub async fn suggest_values(conn: &mut PgConnection, q: &str, filters: &[Filter]
         .push(") || '%' OR lower(l.iso639_3) = ")
         .push_bind(lower)
         .push(")");
-    push_filters(&mut qb, filters);
+    push_filters_except(&mut qb, filters, Some(Facet::Language));
     qb.push(format!(" GROUP BY 2 ORDER BY 4 DESC LIMIT {per_kind})"));
     qb.build_query_as().fetch_all(conn).await
 }

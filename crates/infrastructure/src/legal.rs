@@ -120,24 +120,25 @@ pub async fn decide_notice(
 
 /// Withdraws the public pointer and, if it was the slot's primary, promotes the oldest remaining
 /// published alternative so the slot still has exactly one primary.
-pub async fn withdraw(conn: &mut PgConnection, id: Uuid, note: &str) -> Res<()> {
+pub async fn withdraw(conn: &mut PgConnection, id: Uuid, status: &str, note: &str) -> Res<()> {
     sqlx::query(
-        "UPDATE contributions SET published_revision_id = NULL, is_primary = false, status = 'rejected',
+        "UPDATE contributions SET published_revision_id = NULL, is_primary = false, status = $3,
                 review_note = $2, updated_at = now() WHERE id = $1",
     )
     .bind(id)
     .bind(note)
+    .bind(status)
     .execute(&mut *conn)
     .await?;
     sqlx::query(
         "UPDATE contributions SET is_primary = true, updated_at = now() WHERE id = (
             SELECT o.id FROM contributions o JOIN contributions t ON t.id = $1
-             WHERE o.recording_id = t.recording_id AND o.type = t.type AND o.language_id = t.language_id
+             WHERE o.song_id = t.song_id AND o.type = t.type AND o.language_id = t.language_id
                AND o.script_id = t.script_id AND o.published_revision_id IS NOT NULL AND o.id <> t.id
              ORDER BY o.created_at, o.id LIMIT 1)
            AND NOT EXISTS (
             SELECT 1 FROM contributions o JOIN contributions t ON t.id = $1
-             WHERE o.recording_id = t.recording_id AND o.type = t.type AND o.language_id = t.language_id
+             WHERE o.song_id = t.song_id AND o.type = t.type AND o.language_id = t.language_id
                AND o.script_id = t.script_id AND o.is_primary)",
     )
     .bind(id)
@@ -205,7 +206,7 @@ pub async fn reinstate(conn: &mut PgConnection, id: Uuid, revision: Uuid, note: 
     sqlx::query_scalar(
         "UPDATE contributions c SET published_revision_id = $2, status = 'published', review_note = $3,
                 is_primary = NOT EXISTS (
-                    SELECT 1 FROM contributions o WHERE o.recording_id = c.recording_id AND o.type = c.type
+                    SELECT 1 FROM contributions o WHERE o.song_id = c.song_id AND o.type = c.type
                        AND o.language_id = c.language_id AND o.script_id = c.script_id AND o.is_primary),
                 updated_at = now()
           WHERE c.id = $1 RETURNING c.is_primary",

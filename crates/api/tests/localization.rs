@@ -60,7 +60,7 @@ async fn put_default(r: &Router, who: &str, w: &str, lang: &str, version: i32) -
     send(
         r,
         Method::PUT,
-        &format!("/api/v1/entities/composition/{w}/default-language"),
+        &format!("/api/v1/entities/song/{w}/default-language"),
         Some(json!({ "language": lang, "expected_version": version })),
         Some(who),
     )
@@ -161,54 +161,60 @@ async fn display_fallback_chain_including_missing(pool: PgPool) {
     let r = router(&pool);
     let (_, member) = signed_in(&pool, &r, "member@example.com", None).await;
     let (_, moderator) = signed_in(&pool, &r, "mod@example.com", Some(Role::Moderator)).await;
-    let work = make(&r, &member, "compositions", json!({ "title": "Kaatrin Mozhi" })).await;
+    let work = new_song(&pool, &member, json!({ "title": "Kaatrin Mozhi" })).await;
     let w = id(&work);
+    publish_lyrics(&r, &moderator, w).await;
 
-    // Nothing localized and no default language: the base name, flagged, language unknown.
-    let d = display(&r, "compositions", w, "ml").await;
+    // Nothing localized: a song's base name is its English name. Flagged for other readers only.
+    let d = display(&r, "songs", w, "ml").await;
     assert_eq!(
         (d["text"].clone(), d["resolution"].clone(), d["fallback"].clone()),
         (json!("Kaatrin Mozhi"), json!("base"), json!(true))
     );
-    assert_eq!((d["language"].clone(), d["dir"].clone()), (Value::Null, json!("auto")));
+    assert_eq!((d["language"].clone(), d["dir"].clone()), (json!("en"), json!("ltr")));
+    let d = display(&r, "songs", w, "en").await;
+    assert_eq!(
+        (d["text"].clone(), d["resolution"].clone(), d["fallback"].clone()),
+        (json!("Kaatrin Mozhi"), json!("requested"), json!(false))
+    );
 
-    let en = localize(&r, &moderator, "composition", w, name_in("en", "Language of the Wind")).await;
+    let en = localize(&r, &moderator, "song", w, name_in("en", "Language of the Wind")).await;
     assert_eq!(en.status, StatusCode::CREATED, "{}", en.body);
-    localize(&r, &moderator, "composition", w, name_in("ml", "കാറ്റിൻ മൊഴി")).await;
+    localize(&r, &moderator, "song", w, name_in("ml", "കാറ്റിൻ മൊഴി")).await;
 
     // Requested language present.
-    let d = display(&r, "compositions", w, "ml").await;
+    let d = display(&r, "songs", w, "ml").await;
     assert_eq!(
         (d["text"].clone(), d["resolution"].clone(), d["fallback"].clone()),
         (json!("കാറ്റിൻ മൊഴി"), json!("requested"), json!(false))
     );
     assert_eq!((d["language"].clone(), d["dir"].clone()), (json!("ml"), json!("ltr")));
     // Three-letter and region-qualified tags resolve to the same language.
-    assert_eq!(display(&r, "compositions", w, "mal").await["text"], "കാറ്റിൻ മൊഴി");
-    assert_eq!(display(&r, "compositions", w, "ML-in").await["text"], "കാറ്റിൻ മൊഴി");
+    assert_eq!(display(&r, "songs", w, "mal").await["text"], "കാറ്റിൻ മൊഴി");
+    assert_eq!(display(&r, "songs", w, "ML-in").await["text"], "കാറ്റിൻ മൊഴി");
 
-    // No default language declared: any available localization, flagged as a fallback.
-    let d = display(&r, "compositions", w, "ar").await;
+    // No default language declared: the song's English name, flagged, not an arbitrary language.
+    let d = display(&r, "songs", w, "ar").await;
     assert_eq!(
         (d["text"].clone(), d["resolution"].clone(), d["fallback"].clone()),
-        (json!("Language of the Wind"), json!("fallback"), json!(true))
+        (json!("Kaatrin Mozhi"), json!("base"), json!(true))
     );
 
     // Default language Malayalam: used before "any".
     assert_eq!(put_default(&r, &member, w, "ml", 1).await.body["version"], 2);
-    let d = display(&r, "compositions", w, "ar").await;
+    let d = display(&r, "songs", w, "ar").await;
     assert_eq!(
         (d["text"].clone(), d["resolution"].clone(), d["language"].clone()),
         (json!("കാറ്റിൻ മൊഴി"), json!("default_language"), json!("ml"))
     );
     assert_eq!(d["fallback"], true);
 
-    // Default language declared but never localized: the base name, which is written in it.
+    // Default language declared but never localized: the song's English name.
     assert_eq!(put_default(&r, &member, w, "fr", 2).await.body["version"], 3);
-    let d = display(&r, "compositions", w, "ar").await;
+    let d = display(&r, "songs", w, "ar").await;
     assert_eq!(
         (d["text"].clone(), d["resolution"].clone(), d["language"].clone()),
-        (json!("Kaatrin Mozhi"), json!("default_language"), json!("fr"))
+        (json!("Kaatrin Mozhi"), json!("base"), json!("en"))
     );
     put_default(&r, &member, w, "ml", 2)
         .await
@@ -216,13 +222,10 @@ async fn display_fallback_chain_including_missing(pool: PgPool) {
     assert_eq!(put_default(&r, &member, w, "ml", 3).await.status, StatusCode::OK);
 
     // Pending and rejected localizations never reach display.
-    let ar = localize(&r, &member, "composition", w, name_in("ar", "لغة الريح")).await;
+    let ar = localize(&r, &member, "song", w, name_in("ar", "لغة الريح")).await;
     assert_eq!(ar.body["verification_state"], "pending");
-    assert_eq!(
-        display(&r, "compositions", w, "ar").await["resolution"],
-        "default_language"
-    );
-    let ta = localize(&r, &member, "composition", w, name_in("ta", "காற்றின் மொழி")).await;
+    assert_eq!(display(&r, "songs", w, "ar").await["resolution"], "default_language");
+    let ta = localize(&r, &member, "song", w, name_in("ta", "காற்றின் மொழி")).await;
     let rejected = post(
         &r,
         &format!("/api/v1/localizations/{}/reject", id(&ta.body)),
@@ -231,25 +234,23 @@ async fn display_fallback_chain_including_missing(pool: PgPool) {
     )
     .await;
     assert_eq!(rejected.body["verification_state"], "rejected");
-    assert_eq!(
-        display(&r, "compositions", w, "ta").await["resolution"],
-        "default_language"
-    );
+    assert_eq!(display(&r, "songs", w, "ta").await["resolution"], "default_language");
     // Once verified it is served.
     assert_eq!(verify(&r, &moderator, &ar.body).await.status, StatusCode::OK);
-    let d = display(&r, "compositions", w, "ar").await;
+    let d = display(&r, "songs", w, "ar").await;
     assert_eq!(
         (d["text"].clone(), d["resolution"].clone(), d["dir"].clone()),
         (json!("لغة الريح"), json!("requested"), json!("rtl"))
     );
 
     // Script selection inside one language.
-    let song = make(&r, &member, "compositions", json!({ "title": "Song" })).await;
+    let song = new_song(&pool, &member, json!({ "title": "Song" })).await;
     let s = id(&song);
+    publish_lyrics(&r, &moderator, s).await;
     localize(
         &r,
         &moderator,
-        "composition",
+        "song",
         s,
         json!({ "language": "sr", "script": "Latn", "name": "Pesma", "provenance": "community" }),
     )
@@ -257,7 +258,7 @@ async fn display_fallback_chain_including_missing(pool: PgPool) {
     let cyr = localize(
         &r,
         &moderator,
-        "composition",
+        "song",
         s,
         json!({ "language": "sr", "script": "Cyrl", "name": "Песма", "provenance": "community" }),
     )
@@ -271,7 +272,7 @@ async fn display_fallback_chain_including_missing(pool: PgPool) {
         ("sr-Latn", "Pesma", "Latn"),
         ("sr", "Pesma", "Latn"),
     ] {
-        let d = display(&r, "compositions", s, tag).await;
+        let d = display(&r, "songs", s, tag).await;
         assert_eq!(
             (d["text"].clone(), d["script"].clone(), d["fallback"].clone()),
             (json!(text), json!(script), json!(false)),
@@ -281,7 +282,7 @@ async fn display_fallback_chain_including_missing(pool: PgPool) {
     }
 
     // Every read path uses the same resolver: lists and nested references.
-    let list = get(&r, "/api/v1/compositions?lang=ml", None).await;
+    let list = get(&r, "/api/v1/songs?lang=ml", None).await;
     let item = list.body["items"]
         .as_array()
         .unwrap()
@@ -289,16 +290,19 @@ async fn display_fallback_chain_including_missing(pool: PgPool) {
         .find(|i| i["id"] == work["id"])
         .unwrap();
     assert_eq!(item["display"]["text"], "കാറ്റിൻ മൊഴി");
-    let rec = make(
+    let album = make(&r, &member, "albums", json!({ "title": "Wind Album", "kind": "album" })).await;
+    let moved = patch_song(
         &r,
-        &member,
-        "recordings",
-        json!({ "composition_id": w, "title": "Take 1" }),
+        w,
+        json!({ "expected_version": item["version"], "album": { "id": album["id"] } }),
+        Some(&member),
     )
     .await;
-    let detail = get(&r, &format!("/api/v1/recordings/{}?lang=ar", id(&rec)), None).await;
-    assert_eq!(detail.body["composition"]["display"]["text"], "لغة الريح");
-    assert_eq!(detail.body["display"]["resolution"], "base");
+    assert_eq!(moved.status, StatusCode::OK, "{}", moved.body);
+    localize(&r, &moderator, "album", id(&album), name_in("ar", "ألبوم الريح")).await;
+    let detail = get(&r, &format!("/api/v1/songs/{w}?lang=ar"), None).await;
+    assert_eq!(detail.body["display"]["text"], "لغة الريح");
+    assert_eq!(detail.body["album"]["display"]["text"], "ألبوم الريح");
 
     // Bad tags are field errors, not silent defaults.
     for (tag, code) in [
@@ -307,7 +311,7 @@ async fn display_fallback_chain_including_missing(pool: PgPool) {
         ("e", "invalid_language_tag"),
         ("en-", "invalid_language_tag"),
     ] {
-        let res = get(&r, &format!("/api/v1/compositions/{w}?lang={tag}"), None).await;
+        let res = get(&r, &format!("/api/v1/songs/{w}?lang={tag}"), None).await;
         res.assert_problem(StatusCode::UNPROCESSABLE_ENTITY, "validation_failed");
         assert_eq!(codes(&res), [("lang".into(), code.into())], "{tag}");
     }
@@ -317,8 +321,9 @@ async fn display_fallback_chain_including_missing(pool: PgPool) {
 async fn rtl_and_mixed_direction_unicode_round_trip(pool: PgPool) {
     let r = router(&pool);
     let (_, moderator) = signed_in(&pool, &r, "mod@example.com", Some(Role::Moderator)).await;
-    let work = make(&r, &moderator, "compositions", json!({ "title": "Mixed" })).await;
+    let work = new_song(&pool, &moderator, json!({ "title": "Mixed" })).await;
     let w = id(&work);
+    publish_lyrics(&r, &moderator, w).await;
 
     // Arabic with embedded Latin and digits, RLM/LRM marks and an isolate; Hebrew with Latin;
     // Malayalam with ZWNJ/ZWJ (chillu forms). Nothing may be normalized, trimmed inside, or stripped.
@@ -334,16 +339,11 @@ async fn rtl_and_mixed_direction_unicode_round_trip(pool: PgPool) {
         if let Some(s) = script {
             body["script"] = json!(s);
         }
-        let res = localize(&r, &moderator, "composition", w, body).await;
+        let res = localize(&r, &moderator, "song", w, body).await;
         assert_eq!(res.status, StatusCode::CREATED, "{lang}: {}", res.body);
         assert_eq!(res.body["name"], *text, "store→response");
     }
-    let list = get(
-        &r,
-        &format!("/api/v1/entities/composition/{w}/localizations?limit=50"),
-        None,
-    )
-    .await;
+    let list = get(&r, &format!("/api/v1/entities/song/{w}/localizations?limit=50"), None).await;
     let items = list.body["items"].as_array().unwrap();
     for (lang, script, text, dir) in &cases {
         let item = items
@@ -366,7 +366,7 @@ async fn rtl_and_mixed_direction_unicode_round_trip(pool: PgPool) {
             Some(s) => format!("{lang}-{s}"),
             None => (*lang).to_owned(),
         };
-        let d = display(&r, "compositions", w, &tag).await;
+        let d = display(&r, "songs", w, &tag).await;
         assert_eq!(
             (d["text"].as_str().unwrap(), d["dir"].as_str().unwrap()),
             (*text, *dir),
@@ -386,7 +386,7 @@ async fn rtl_and_mixed_direction_unicode_round_trip(pool: PgPool) {
         let res = localize(
             &r,
             &moderator,
-            "composition",
+            "song",
             w,
             json!({ "language": "fr", "name": bad, "provenance": "community" }),
         )
@@ -445,14 +445,9 @@ async fn one_artist_one_id_many_names_and_verified_aliases(pool: PgPool) {
     assert_eq!(display(&r, "artists", a, "ja").await["resolution"], "fallback");
 
     // Credits show the artist in the reader's language; the id is unchanged.
-    let work = make(
-        &r,
-        &owner,
-        "compositions",
-        json!({ "title": "W", "credits": [{ "artist_id": a, "role": "composer" }] }),
-    )
-    .await;
-    let detail = get(&r, &format!("/api/v1/compositions/{}?lang=ar", id(&work)), None).await;
+    let work = new_song(&pool, &owner, json!({ "title": "W", "composers": [{ "id": a }] })).await;
+    publish_lyrics(&r, &moderator, id(&work)).await;
+    let detail = get(&r, &format!("/api/v1/songs/{}?lang=ar", id(&work)), None).await;
     assert_eq!(detail.body["credits"][0]["artist_id"], artist["id"]);
     assert_eq!(detail.body["credits"][0]["artist_display"]["text"], "يسوداس");
     assert_eq!(detail.body["credits"][0]["artist_display"]["dir"], "rtl");
@@ -479,12 +474,17 @@ async fn one_artist_one_id_many_names_and_verified_aliases(pool: PgPool) {
     )
     .await;
     assert_eq!(codes(&unsourced), [("source".into(), "required".into())]);
-    let genre = make(&r, &owner, "taxonomy/genres", json!({ "name": "Ghazal" })).await;
+    let tag = new_song(&pool, &owner, json!({ "title": "Tagged", "tags": ["Ghazal"] })).await;
+    assert_eq!(tag["tags"], json!(["Ghazal"]));
+    let tag: String = sqlx::query_scalar("SELECT id::text FROM tags")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     let ok = localize(
         &r,
         &moderator,
-        "genre",
-        id(&genre),
+        "tag",
+        &tag,
         json!({ "language": "fr", "name": "Ghazal", "provenance": "machine" }),
     )
     .await;
@@ -575,48 +575,36 @@ async fn one_artist_one_id_many_names_and_verified_aliases(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
-async fn credits_keep_songwriter_translator_and_adapter_separate(pool: PgPool) {
+async fn credits_keep_songwriters_and_singers_separate(pool: PgPool) {
     let r = router(&pool);
     let (_, owner) = signed_in(&pool, &r, "owner@example.com", None).await;
     let (_, moderator) = signed_in(&pool, &r, "mod@example.com", Some(Role::Moderator)).await;
     let mut ids = vec![];
-    for n in ["Writer", "Translator Person", "Adapter Person"] {
+    for n in ["Writer", "Singer Person"] {
         ids.push(id(&make(&r, &owner, "artists", json!({ "name": n, "kind": "person" })).await).to_owned());
     }
-    let work = make(
-        &r,
+    let work = new_song(
+        &pool,
         &owner,
-        "compositions",
-        json!({ "title": "Song", "credits": [
-            { "artist_id": ids[0], "role": "composer" }, { "artist_id": ids[0], "role": "lyricist" },
-            { "artist_id": ids[1], "role": "translator" }, { "artist_id": ids[2], "role": "adapter" } ] }),
+        json!({ "title": "Song", "composers": [{ "id": ids[0] }], "lyricists": [{ "id": ids[0] }],
+                "singers": [{ "id": ids[1] }] }),
     )
     .await;
+    publish_lyrics(&r, &moderator, id(&work)).await;
     let credits = work["credits"].as_array().unwrap();
     let cat = |role: &str| credits.iter().find(|c| c["role"] == role).unwrap()["role_category"].clone();
     assert_eq!(
-        (cat("composer"), cat("lyricist"), cat("translator"), cat("adapter")),
+        (cat("composer"), cat("lyricist"), cat("singer")),
         (
             json!("original_songwriter"),
             json!("original_songwriter"),
-            json!("translator"),
-            json!("adapter")
+            json!("performance")
         )
     );
-    // The three groups are disjoint and complete.
-    let group = |c: &str| credits.iter().filter(|k| k["role_category"] == c).count();
-    assert_eq!(
-        (group("original_songwriter"), group("translator"), group("adapter")),
-        (2, 1, 1)
-    );
-    assert_eq!(credits.len(), 4);
-
-    // A translator credit is a work-level credit: refused on a recording.
-    let rec = post(&r, "/api/v1/recordings", json!({ "composition_id": id(&work), "title": "R", "credits": [{ "artist_id": ids[1], "role": "translator" }] }), Some(&owner)).await;
-    assert_eq!(codes(&rec), [("credits".into(), "role_not_applicable".into())]);
+    assert_eq!(credits.len(), 3);
 
     // Role labels are localizable entities; the category does not change with language.
-    let role_id = credits.iter().find(|c| c["role"] == "translator").unwrap()["role_id"]
+    let role_id = credits.iter().find(|c| c["role"] == "composer").unwrap()["role_id"]
         .as_str()
         .unwrap();
     let loc = localize(
@@ -624,43 +612,40 @@ async fn credits_keep_songwriter_translator_and_adapter_separate(pool: PgPool) {
         &moderator,
         "credit_role",
         role_id,
-        json!({ "language": "ar", "name": "مترجم", "provenance": "human_translation" }),
+        json!({ "language": "ar", "name": "ملحن", "provenance": "human_translation" }),
     )
     .await;
     assert_eq!(loc.status, StatusCode::CREATED, "{}", loc.body);
-    let ar = get(&r, &format!("/api/v1/compositions/{}?lang=ar", id(&work)), None).await;
-    let t = ar.body["credits"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["role"] == "translator")
-        .unwrap()
-        .clone();
+    let composer = |body: &Value| {
+        body["credits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["role"] == "composer")
+            .unwrap()
+            .clone()
+    };
+    let ar = get(&r, &format!("/api/v1/songs/{}?lang=ar", id(&work)), None).await;
+    let t = composer(&ar.body);
     assert_eq!(
         (
             t["role_display"]["text"].clone(),
             t["role_display"]["dir"].clone(),
             t["role_category"].clone()
         ),
-        (json!("مترجم"), json!("rtl"), json!("translator"))
+        (json!("ملحن"), json!("rtl"), json!("original_songwriter"))
     );
-    let en = get(&r, &format!("/api/v1/compositions/{}?lang=en", id(&work)), None).await;
-    let t = en.body["credits"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["role"] == "translator")
-        .unwrap()
-        .clone();
+    let en = get(&r, &format!("/api/v1/songs/{}?lang=en", id(&work)), None).await;
+    let t = composer(&en.body);
     assert_eq!(
         (t["role_display"]["text"].clone(), t["role_display"]["language"].clone()),
-        (json!("Translator"), json!("en"))
+        (json!("Music director"), json!("en"))
     );
 
     // Artist page groups by the same categories.
     let page = get(&r, &format!("/api/v1/artists/{}", ids[1]), None).await;
-    assert_eq!(page.body["credits"][0]["role_category"], "translator");
-    assert_eq!(count(&pool, "SELECT count(DISTINCT category) FROM credit_roles WHERE category IN ('original_songwriter','translator','adapter')").await, 3);
+    assert_eq!(page.body["credits"][0]["role_category"], "performance");
+    assert_eq!(count(&pool, "SELECT count(*) FROM credit_roles").await, 3);
 }
 
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
@@ -669,9 +654,9 @@ async fn metadata_write_authorization(pool: PgPool) {
     let (_, author) = signed_in(&pool, &r, "author@example.com", None).await;
     let (_, other) = signed_in(&pool, &r, "other@example.com", None).await;
     let (_, moderator) = signed_in(&pool, &r, "mod@example.com", Some(Role::Moderator)).await;
-    let work = make(&r, &author, "compositions", json!({ "title": "W" })).await;
+    let work = new_song(&pool, &author, json!({ "title": "W" })).await;
     let w = id(&work);
-    let uri = format!("/api/v1/entities/composition/{w}/localizations");
+    let uri = format!("/api/v1/entities/song/{w}/localizations");
 
     post(&r, &uri, name_in("en", "Anon"), None)
         .await
@@ -681,7 +666,7 @@ async fn metadata_write_authorization(pool: PgPool) {
         .assert_problem(StatusCode::UNAUTHORIZED, "unauthenticated");
 
     // A member's submission is pending and invisible to the public and to other members.
-    let sub = localize(&r, &author, "composition", w, name_in("en", "Draft name")).await;
+    let sub = localize(&r, &author, "song", w, name_in("en", "Draft name")).await;
     assert_eq!(sub.status, StatusCode::CREATED);
     assert_eq!(
         (sub.body["verification_state"].clone(), sub.body["verified_by"].clone()),
@@ -800,7 +785,7 @@ async fn metadata_write_authorization(pool: PgPool) {
     send(
         &r,
         Method::PUT,
-        &format!("/api/v1/entities/composition/{w}/default-language"),
+        &format!("/api/v1/entities/song/{w}/default-language"),
         Some(json!({ "language": "ml" })),
         Some(&author),
     )
@@ -830,12 +815,12 @@ async fn metadata_write_authorization(pool: PgPool) {
 async fn revision_history_is_immutable_linear_and_audited(pool: PgPool) {
     let r = router(&pool);
     let (_, moderator) = signed_in(&pool, &r, "mod@example.com", Some(Role::Moderator)).await;
-    let work = make(&r, &moderator, "compositions", json!({ "title": "W" })).await;
+    let work = new_song(&pool, &moderator, json!({ "title": "W" })).await;
     let w = id(&work);
     let created = localize(
         &r,
         &moderator,
-        "composition",
+        "song",
         w,
         json!({ "language": "en", "name": "First", "description": "v1", "provenance": "community" }),
     )
@@ -898,7 +883,7 @@ async fn revision_history_is_immutable_linear_and_audited(pool: PgPool) {
         (json!("rejected"), json!(false))
     );
     assert_eq!(
-        get(&r, &format!("/api/v1/entities/composition/{w}/localizations"), None)
+        get(&r, &format!("/api/v1/entities/song/{w}/localizations"), None)
             .await
             .body["items"],
         json!([])
@@ -1015,7 +1000,7 @@ async fn revision_history_is_immutable_linear_and_audited(pool: PgPool) {
     let en2 = localize(
         &r,
         &moderator,
-        "composition",
+        "song",
         w,
         json!({ "language": "en", "script": "Latn", "name": "Alt", "provenance": "community" }),
     )
@@ -1024,14 +1009,14 @@ async fn revision_history_is_immutable_linear_and_audited(pool: PgPool) {
     let grab = localize(
         &r,
         &moderator,
-        "composition",
+        "song",
         w,
         json!({ "language": "en", "script": "Cyrl", "name": "Grab", "provenance": "community", "is_preferred": true }),
     )
     .await;
     grab.assert_problem(StatusCode::CONFLICT, "preferred_slot_taken");
     assert_eq!(grab.body["existing_id"], en2.body["id"]);
-    let dupe_slot = localize(&r, &moderator, "composition", w, name_in("en", "Duplicate slot")).await;
+    let dupe_slot = localize(&r, &moderator, "song", w, name_in("en", "Duplicate slot")).await;
     dupe_slot.assert_problem(StatusCode::CONFLICT, "localization_slot_taken");
     assert_eq!(dupe_slot.body["existing_id"], loc["id"]);
 }
@@ -1043,13 +1028,13 @@ async fn concurrent_metadata_writes_never_fork_history_or_duplicate_slots(pool: 
     let (_, b) = signed_in(&pool, &r, "b@example.com", None).await;
     let (_, m1) = signed_in(&pool, &r, "m1@example.com", Some(Role::Moderator)).await;
     let (_, m2) = signed_in(&pool, &r, "m2@example.com", Some(Role::Moderator)).await;
-    let work = make(&r, &a, "compositions", json!({ "title": "W" })).await;
+    let work = new_song(&pool, &a, json!({ "title": "W" })).await;
     let w = id(&work);
 
     // Same slot from two members at once: exactly one wins, the other is told who holds it.
     let (x, y) = tokio::join!(
-        localize(&r, &a, "composition", w, name_in("ta", "முதல்")),
-        localize(&r, &b, "composition", w, name_in("ta", "இரண்டாவது"))
+        localize(&r, &a, "song", w, name_in("ta", "முதல்")),
+        localize(&r, &b, "song", w, name_in("ta", "இரண்டாவது"))
     );
     let (won, lost) = if x.status == StatusCode::CREATED {
         (x, y)
@@ -1144,28 +1129,29 @@ async fn lost_user(pool: &PgPool, email: &str) -> Value {
 }
 
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
-async fn taxonomy_entities_are_localizable(pool: PgPool) {
+async fn ragas_deities_and_tags_are_localizable(pool: PgPool) {
     let r = router(&pool);
-    let (_, member) = signed_in(&pool, &r, "m@example.com", None).await;
-    let (_, moderator) = signed_in(&pool, &r, "mod@example.com", Some(Role::Moderator)).await;
-    for kind in ["labels", "publishers", "genres"] {
-        let item = make(&r, &member, &format!("taxonomy/{kind}"), json!({ "name": "Base name" })).await;
-        let et = kind.trim_end_matches('s');
-        localize(&r, &moderator, et, id(&item), name_in("ml", "മലയാളം പേര്")).await;
-        let one = get(&r, &format!("/api/v1/taxonomy/{kind}/{}?lang=ml", id(&item)), None).await;
-        assert_eq!(one.body["display"]["text"], "മലയാളം പേര്", "{kind}");
-        let list = get(&r, &format!("/api/v1/taxonomy/{kind}?lang=en"), None).await;
-        assert_eq!(list.body["items"][0]["display"]["resolution"], "fallback", "{kind}");
-        post(&r, &format!("/api/v1/taxonomy/{kind}"), json!({ "name": "x" }), None)
-            .await
-            .assert_problem(StatusCode::UNAUTHORIZED, "unauthenticated");
+    let (_, admin) = signed_in(&pool, &r, "admin@example.com", Some(Role::Admin)).await;
+    for kind in ["raga", "deity", "tag"] {
+        let made = post(
+            &r,
+            "/api/v1/admin/metadata",
+            json!({ "kind": kind, "names": ["Base name"] }),
+            Some(&admin),
+        )
+        .await;
+        assert_eq!(made.status, StatusCode::OK, "{}", made.body);
+        let entity = made.body["results"][0]["id"].as_str().unwrap();
+        let res = localize(&r, &admin, kind, entity, name_in("ml", "മലയാളം പേര്")).await;
+        assert_eq!(res.status, StatusCode::CREATED, "{kind}: {}", res.body);
+        let found = get(
+            &r,
+            &format!("/api/v1/entities/suggest?type={kind}&q=Base&lang=ml"),
+            None,
+        )
+        .await;
+        assert_eq!(found.body["items"][0]["display"]["text"], "മലയാളം പേര്", "{kind}");
     }
-    get(&r, "/api/v1/taxonomy/movies", None)
-        .await
-        .assert_problem(StatusCode::NOT_FOUND, "not_found");
-    post(&r, "/api/v1/taxonomy/labels", json!({ "name": " " }), Some(&member))
-        .await
-        .assert_problem(StatusCode::UNPROCESSABLE_ENTITY, "validation_failed");
 }
 
 /// Language pickers search as you type: a code, or part of the English name or the name in the

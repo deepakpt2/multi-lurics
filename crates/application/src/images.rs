@@ -6,6 +6,7 @@
 use crate::catalogue::{record, settle, snapshot};
 use crate::media::{self, MediaError};
 use crate::pagination::{self, Cursor, Page};
+use crate::removals::{self, Takedown};
 use crate::{authz, lyrics, App, AppError, RequestMeta};
 use domain::{DomainError, Principal, Role};
 use infrastructure::entities as ent;
@@ -310,8 +311,24 @@ pub async fn reject(app: &App, p: &Principal, meta: &RequestMeta, id: Uuid, note
             let before = repo::get(&mut tx, id, true)
                 .await?
                 .ok_or(AppError::NotFound { entity: "image" })?;
-            // A moderator may also take down a public image.
-            if !matches!(before.status.as_str(), "pending" | "approved") {
+            // A moderator may also take down a public image. That one keeps its files, so it can be restored.
+            if before.status == "approved" {
+                let takedown = Takedown {
+                    kind: "image",
+                    target: id,
+                    reason: note,
+                    batch: None,
+                    parent: None,
+                    penalise: false,
+                };
+                removals::remove_in_tx(&mut tx, p, meta, takedown).await?;
+                let row = repo::get(&mut tx, id, false)
+                    .await?
+                    .ok_or(AppError::NotFound { entity: "image" })?;
+                tx.commit().await?;
+                return Ok(row);
+            }
+            if before.status != "pending" {
                 return Err(AppError::Conflict {
                     code: "invalid_state_transition",
                     current_revision_id: None,
@@ -334,7 +351,9 @@ pub async fn reject(app: &App, p: &Principal, meta: &RequestMeta, id: Uuid, note
         }
         .await,
     )?;
-    let _ = app.media.delete_prefix(&id.to_string()).await;
+    if row.status == "rejected" {
+        let _ = app.media.delete_prefix(&id.to_string()).await;
+    }
     Ok(row)
 }
 

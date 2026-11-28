@@ -7,7 +7,9 @@ import { Link, useRouter } from "@/i18n/navigation";
 import { Name } from "../localization/localized";
 import { NamesLink } from "../localization/names";
 import { Field, SelectField, formValues, useSubmit } from "../form";
-import { ARTIST_KINDS, FormActions, KindFilter, ListShell, Loaded, groupByCategory, SaveProblem, Verbatim, str, text, useLoad, usePaged, type S } from "./common";
+import { ProblemAlert } from "../states";
+import { ARTIST_KINDS, FormActions, KindFilter, ListShell, Loaded, groupByCategory, Verbatim, str, text, useLoad, usePaged, type S } from "./common";
+import { RecordTools } from "../moderation/record-tools";
 
 type Query = Record<string, string>;
 
@@ -68,12 +70,6 @@ export function ArtistDetail({ id }: { id: string }) {
           <dl className="details">
             <dt>{tf("kind")}</dt>
             <dd>{t(`artistKinds.${a.kind}`)}</dd>
-            {a.isni && (
-              <>
-                <dt>{tf("isni")}</dt>
-                <dd dir="ltr">{a.isni}</dd>
-              </>
-            )}
           </dl>
           <p className="actions">
             <Link className="button" href={`/artists/${id}/edit`}>
@@ -90,8 +86,8 @@ export function ArtistDetail({ id }: { id: string }) {
                 <h3>{t(`roleCategories.${category}`)}</h3>
                 <ul className="credits">
                   {group.map((c) => (
-                    <li key={`${c.target_id}-${c.role}`}>
-                      <Link href={`/${c.target_type}s/${c.target_id}`}>
+                    <li key={`${c.song_id}-${c.role}`}>
+                      <Link href={`/songs/${c.song_id}`}>
                         <Name display={c.title_display} />
                       </Link>
                       <span className="muted">
@@ -104,6 +100,7 @@ export function ArtistDetail({ id }: { id: string }) {
               </section>
             ))
           )}
+          <RecordTools kind="artist" id={id} version={a.version} />
         </article>
       )}
     </Loaded>
@@ -117,13 +114,11 @@ export function ArtistForm({ initial, onReload, fillOnly }: { initial?: S["Artis
   // "Add missing details": only what is still empty is shown and sent (the server enforces the same rule).
   const fill = !!fillOnly && !!initial;
   const showDisambiguation = !fill || !initial?.disambiguation;
-  const showIsni = !fill || !initial?.isni;
   const s = useSubmit(async (v: Record<string, string>) => {
     const body = {
       name: fill ? undefined : v.name,
       kind: fill ? undefined : (v.kind as S["ArtistKind"]),
       disambiguation: showDisambiguation ? text(v.disambiguation) : undefined,
-      isni: showIsni ? text(v.isni) : undefined,
     };
     const saved = initial
       ? await call(api.PATCH("/api/v1/artists/{id}", { params: { path: { id: initial.id } }, body: { ...body, expected_version: initial.version } }))
@@ -133,13 +128,12 @@ export function ArtistForm({ initial, onReload, fillOnly }: { initial?: S["Artis
   });
   return (
     <form noValidate onSubmit={(e) => (e.preventDefault(), s.submit(formValues(e.currentTarget)))}>
-      {s.error !== undefined && <SaveProblem error={s.error} kind="artists" onReload={onReload} />}
-      {fill && <p className="muted">{showDisambiguation || showIsni ? tc("fillHint") : tc("nothingMissing")}</p>}
+      {s.error !== undefined && <ProblemAlert error={s.error} onReload={onReload} />}
+      {fill && <p className="muted">{showDisambiguation ? tc("fillHint") : tc("nothingMissing")}</p>}
       {!fill && <Field name="name" dir="auto" verbatim required defaultValue={initial?.name} hint={t("name")} fieldErrors={s.fieldErrors} />}
       {!fill && <SelectField name="kind" options={ARTIST_KINDS} labels="catalogue.artistKinds" defaultValue={initial?.kind} fieldErrors={s.fieldErrors} />}
       {showDisambiguation && <Field name="disambiguation" dir="auto" verbatim defaultValue={initial?.disambiguation} hint={t("disambiguation")} fieldErrors={s.fieldErrors} />}
-      {showIsni && <Field name="isni" dir="ltr" defaultValue={initial?.isni} hint={t("isni")} fieldErrors={s.fieldErrors} />}
-      <FormActions submitting={s.submitting} disabled={fill && !showDisambiguation && !showIsni} cancelHref={initial ? (fill ? "/" : `/artists/${initial.id}`) : "/artists"} />
+      <FormActions submitting={s.submitting} disabled={fill && !showDisambiguation} cancelHref={initial ? (fill ? "/" : `/artists/${initial.id}`) : "/artists"} />
     </form>
   );
 }

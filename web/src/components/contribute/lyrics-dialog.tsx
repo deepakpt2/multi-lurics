@@ -3,46 +3,33 @@
 import { X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
-import { ENGLISH, type Block } from "@/lib/contribute";
-import { useLoad } from "../catalogue/common";
-import type { components } from "@/api/schema";
-import { LanguagePicker } from "../localization/language-picker";
-import { languageLabel, listScripts, scriptLabel } from "../localization/names";
+import type { Block, LyricType } from "@/lib/contribute";
 import { ProblemAlert } from "../states";
-
-const TYPES = ["original", "translation", "transliteration"] as const;
+import { LyricFields } from "./lyric-fields";
 
 /**
- * The window for one set of lyrics: what it is (original, translation, transliteration), its language,
- * then the text. Saving hands it to the page that opened the window and closes it. Nothing here knows
- * about recordings or compositions.
+ * The window for adding one set of lyrics to a song from its page. Saving hands it to the page that
+ * opened the window.
  */
 export function LyricsDialog({
   title,
-  initial,
+  type = "original",
   onClose,
   onSave,
 }: {
   /** The song's name, shown in the heading. */
   title?: string;
-  initial?: Partial<Block>;
+  type?: LyricType;
   onClose: () => void;
   /** Resolves when saved; a rejection is shown in the window and the text is kept. */
-  onSave: (b: Pick<Block, "type" | "language" | "script" | "body" | "title">) => Promise<void> | void;
+  onSave: (b: Block) => Promise<void> | void;
 }) {
   const t = useTranslations("contribute.dialog");
-  const tl = useTranslations("lyrics");
   const tc = useTranslations("contribute");
   const id = useId();
-  const refs = useLoad("scripts", async () => (await listScripts()).items);
-  const [chosen, setChosen] = useState<components["schemas"]["Language"] | null>(null);
-  const [type, setType] = useState<Block["type"]>(initial?.type ?? "original");
-  const [language, setLanguage] = useState(initial?.language ?? "");
-  const [script, setScript] = useState(initial?.script ?? "");
-  const [body, setBody] = useState(initial?.body ?? "");
-  const [songTitle, setSongTitle] = useState(initial?.title ?? "");
+  const [block, setBlock] = useState<Block>({ key: "new", type, language: "", script: "", body: "", title: "" });
   const [error, setError] = useState<unknown>(undefined);
-  const [gap, setGap] = useState<"language" | "title" | "lyrics" | null>(null);
+  const [gap, setGap] = useState<"language" | "lyrics" | null>(null);
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLInputElement>(null);
@@ -57,17 +44,14 @@ export function LyricsDialog({
     };
   }, []);
 
-  const scripts = refs.state.status === "ready" ? refs.state.data : [];
-  const rtl = chosen?.is_rtl ?? false;
-
   const save = async () => {
-    const g = !language ? "language" : language !== ENGLISH && !songTitle.trim() ? "title" : !body.trim() ? "lyrics" : null;
+    const g = !block.language ? "language" : !block.body.trim() ? "lyrics" : null;
     setGap(g);
     if (g) return;
     setBusy(true);
     setError(undefined);
     try {
-      await onSave({ type, language, script, body, title: language === ENGLISH ? "" : songTitle.trim() });
+      await onSave(block);
     } catch (e) {
       setError(e);
     } finally {
@@ -108,58 +92,7 @@ export function LyricsDialog({
             {t(`missing.${gap}`)}
           </p>
         )}
-        <div className="field" role="radiogroup" aria-label={tc("fields.type")}>
-          <span className="field-label">{tc("fields.type")}</span>
-          <div className="segmented">
-            {TYPES.map((x) => (
-              <button key={x} type="button" role="radio" aria-checked={type === x} onClick={() => setType(x)}>
-                {tl(`types.${x}`)}
-              </button>
-            ))}
-          </div>
-          {type !== "original" && <p className="muted small">{tc("hints.noOriginalNeeded")}</p>}
-        </div>
-        <div className="field">
-          <label htmlFor={`${id}-lang`}>{tc("fields.language")}</label>
-          <LanguagePicker
-            id={`${id}-lang`}
-            inputRef={first}
-            value={language}
-            onLoaded={setChosen}
-            onChange={(code, l) => {
-              setLanguage(code);
-              setChosen(l ?? null);
-              setScript(l?.default_script ?? "");
-            }}
-          />
-        </div>
-        {language && (
-          <>
-            <div className="field">
-              <label htmlFor={`${id}-script`}>{tc("fields.script")}</label>
-              <select id={`${id}-script`} value={script} onChange={(e) => setScript(e.target.value)}>
-                <option value="">{tc("scriptAuto")}</option>
-                {scripts.map((x) => (
-                  <option key={x.id} value={x.iso15924}>
-                    {scriptLabel(x)}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {language !== ENGLISH && (
-              <div className="field">
-                <label htmlFor={`${id}-title`}>{t("titleIn", { language: chosen ? languageLabel(chosen) : language })}</label>
-                <input id={`${id}-title`} dir={rtl ? "rtl" : "auto"} lang={language} translate="no" value={songTitle} onChange={(e) => setSongTitle(e.target.value)} />
-                <p className="muted small">{t("titleInHint")}</p>
-              </div>
-            )}
-            <div className="field">
-              <label htmlFor={`${id}-body`}>{tc("fields.lyrics")}</label>
-              <textarea id={`${id}-body`} className="lyrics-input" rows={14} dir={rtl ? "rtl" : "ltr"} lang={language} translate="no" value={body} onChange={(e) => setBody(e.target.value)} />
-              <p className="muted small">{tl("bodyHint")}</p>
-            </div>
-          </>
-        )}
+        <LyricFields block={block} onChange={(c) => setBlock((b) => ({ ...b, ...c }))} inputRef={first} />
         <p className="actions">
           <button type="button" className="button primary" disabled={busy} aria-busy={busy} onClick={() => void save()}>
             {busy ? tc("submitting") : t("save")}

@@ -49,8 +49,16 @@ describe("header follows the session", () => {
   });
 });
 
+/** Opens a row's action, confirms in the dialog that follows. */
+async function ask(row: HTMLElement, action: string) {
+  await userEvent.click(within(row).getByRole("button", { name: action }));
+  return screen.findByRole("dialog");
+}
+const confirm = (dialog: HTMLElement, label = "Confirm") => userEvent.click(within(dialog).getByRole("button", { name: label }));
+const sent = async (calls: Request[], path: string) => calls.find((c) => c.method === "POST" && new URL(c.url).pathname === path)!.clone().json();
+
 describe("UsersAdmin", () => {
-  it("lists users, grants and removes moderator, never offers actions on yourself", async () => {
+  it("lists users, asks before granting or removing a role, never offers actions on yourself", async () => {
     const { calls } = mockFetch({
       "GET /api/v1/me": () => json(200, me(["admin"])),
       "GET /api/v1/admin/users": () => json(200, { items: [row("me", "Me", ["admin"]), row("u1", "Asha")], next_cursor: null }),
@@ -60,25 +68,103 @@ describe("UsersAdmin", () => {
     renderIntl(<UsersAdmin />);
     const rows = await screen.findAllByTestId("user-row");
     expect(within(rows[0]).queryByRole("button")).toBeNull();
-    await userEvent.click(within(rows[1]).getByRole("button", { name: "Make moderator" }));
-    await userEvent.click(await within(rows[1]).findByRole("button", { name: "Remove moderator" }));
+    const writes = () => calls.filter((c) => c.method !== "GET").map((c) => c.method);
+
+    const grant = await ask(rows[1], "Make moderator");
+    await userEvent.click(within(grant).getByRole("button", { name: "Cancel" }));
+    expect(writes()).toEqual([]);
+    await confirm(await ask(rows[1], "Make moderator"));
+    await within(rows[1]).findByRole("button", { name: "Remove moderator" });
+    await confirm(await ask(rows[1], "Remove moderator"));
     await within(rows[1]).findByRole("button", { name: "Make moderator" });
-    expect(calls.filter((c) => c.method !== "GET").map((c) => c.method)).toEqual(["PUT", "DELETE"]);
+    expect(writes()).toEqual(["PUT", "DELETE"]);
+    expect(screen.queryByRole("button", { name: /delete/i })).toBeNull();
   });
 
-  it("disables an account and shows server refusals", async () => {
+  it("disables an account only once a reason and what happens to the contributions are given", async () => {
+    const { calls } = mockFetch({
+      "GET /api/v1/me": () => json(200, me(["admin"])),
+      "GET /api/v1/admin/users": () => json(200, { items: [row("u1", "Asha")], next_cursor: null }),
+      "POST /api/v1/admin/users/u1/disable": () => json(200, { user: row("u1", "Asha", [], "disabled"), removed: 0, restored: 0, not_restored: [] }),
+    });
+    renderIntl(<UsersAdmin />);
+    const [card] = await screen.findAllByTestId("user-row");
+    const dialog = await ask(card, "Disable account");
+    const go = within(dialog).getByRole("button", { name: "Disable account" });
+    // Nothing is chosen for the administrator.
+    for (const radio of within(dialog).getAllByRole("radio")) expect(radio).not.toBeChecked();
+    expect(go).toBeDisabled();
+    await userEvent.type(within(dialog).getByRole("textbox"), "spam");
+    expect(go).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole("radio", { name: /^Keep/ }));
+    await userEvent.click(go);
+    expect(await within(card).findByRole("button", { name: "Enable account" })).toBeInTheDocument();
+    expect(within(card).getByText("Disabled")).toBeInTheDocument();
+    expect(await sent(calls, "/api/v1/admin/users/u1/disable")).toEqual({ content: "keep", items: [], reason: "spam" });
+  });
+
+  it("lets the administrator pick what to remove", async () => {
+    const item = (kind: string, id: string, label: string, extra: object = {}) => ({ kind, id, label, context: null, created_at: "2026-03-01T00:00:00Z", state: "published", removable: true, shared: false, song_id: null, removal_id: null, ...extra });
+    const { calls } = mockFetch({
+      "GET /api/v1/me": () => json(200, me(["admin"])),
+      "GET /api/v1/admin/users": () => json(200, { items: [row("u1", "Asha")], next_cursor: null }),
+      "GET /api/v1/admin/users/u1/activity": () =>
+        json(200, {
+          user: row("u1", "Asha"),
+          items: [item("song", "s1", "Rain", { shared: true }), item("comment", "c1", "rude"), item("comment", "c2", "kind"), item("lyric", "l1", "gone", { removable: false, state: "removed" })],
+          truncated: false,
+          reports_against: [],
+        }),
+      "POST /api/v1/admin/users/u1/disable": () => json(200, { user: row("u1", "Asha", [], "disabled"), removed: 1, restored: 0, not_restored: [] }),
+    });
+    renderIntl(<UsersAdmin />);
+    const [card] = await screen.findAllByTestId("user-row");
+    const dialog = await ask(card, "Disable account");
+    await userEvent.type(within(dialog).getByRole("textbox"), "spam");
+    await userEvent.click(within(dialog).getByRole("radio", { name: /^Choose/ }));
+    const go = within(dialog).getByRole("button", { name: "Disable account" });
+    expect(go).toBeDisabled();
+    await userEvent.click(await within(dialog).findByRole("checkbox", { name: "rude" }));
+    // What is already down is not offered.
+    expect(within(dialog).queryByRole("checkbox", { name: "gone" })).toBeNull();
+    expect(within(dialog).getByRole("checkbox", { name: /Rain/ })).not.toBeChecked();
+    await userEvent.click(go);
+    await within(card).findByRole("button", { name: "Enable account" });
+    expect(await sent(calls, "/api/v1/admin/users/u1/disable")).toEqual({ content: "selected", items: [{ kind: "comment", id: "c1" }], reason: "spam" });
+  });
+
+  it("offers to restore on enabling, with what the disabling removed already ticked", async () => {
+    const removal = (id: string, label: string, batch_id: string | null) => ({ id, kind: "comment", target_id: `t-${id}`, label, context: null, batch_id, reason: "spam", removed_at: "2026-03-01T00:00:00Z", removed_by: "me", removed_by_name: "Me" });
+    const { calls } = mockFetch({
+      "GET /api/v1/me": () => json(200, me(["admin"])),
+      "GET /api/v1/admin/users": () => json(200, { items: [row("u1", "Asha", [], "disabled")], next_cursor: null }),
+      "GET /api/v1/moderation/removals": () => json(200, { items: [removal("r1", "with the account", "b1"), removal("r2", "on its own", null)], next_cursor: null }),
+      "POST /api/v1/admin/users/u1/enable": () => json(200, { user: row("u1", "Asha"), removed: 0, restored: 1, not_restored: [] }),
+    });
+    renderIntl(<UsersAdmin />);
+    const [card] = await screen.findAllByTestId("user-row");
+    const dialog = await ask(card, "Enable account");
+    expect(await within(dialog).findByRole("checkbox", { name: /with the account/ })).toBeChecked();
+    expect(within(dialog).getByRole("checkbox", { name: /on its own/ })).not.toBeChecked();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Enable account" }));
+    await within(card).findByRole("button", { name: "Disable account" });
+    expect(await sent(calls, "/api/v1/admin/users/u1/enable")).toEqual({ restore: ["r1"] });
+  });
+
+  it("keeps the dialog open with the reason when the server refuses", async () => {
     mockFetch({
       "GET /api/v1/me": () => json(200, me(["admin"])),
-      "GET /api/v1/admin/users": () => json(200, { items: [row("u1", "Asha"), row("u2", "Ravi")], next_cursor: null }),
-      "POST /api/v1/admin/users/u1/disable": () => json(200, row("u1", "Asha", [], "disabled")),
+      "GET /api/v1/admin/users": () => json(200, { items: [row("u2", "Ravi")], next_cursor: null }),
       "POST /api/v1/admin/users/u2/disable": () => problem(403, "forbidden"),
     });
     renderIntl(<UsersAdmin />);
-    const rows = await screen.findAllByTestId("user-row");
-    await userEvent.click(within(rows[0]).getByRole("button", { name: "Disable account" }));
-    expect(await within(rows[0]).findByRole("button", { name: "Enable account" })).toBeInTheDocument();
-    expect(within(rows[0]).getByText("Disabled")).toBeInTheDocument();
-    await userEvent.click(within(rows[1]).getByRole("button", { name: "Disable account" }));
-    await waitFor(() => expect(within(rows[1]).getByRole("alert")).toBeInTheDocument());
+    const [card] = await screen.findAllByTestId("user-row");
+    const dialog = await ask(card, "Disable account");
+    await userEvent.type(within(dialog).getByRole("textbox"), "spam");
+    await userEvent.click(within(dialog).getByRole("radio", { name: /^Keep/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Disable account" }));
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toBeInTheDocument());
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(within(card).getByText("Active")).toBeInTheDocument();
   });
 });

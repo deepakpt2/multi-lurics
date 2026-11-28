@@ -3,14 +3,14 @@
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { api, call } from "@/api/client";
-import type { Block } from "@/lib/contribute";
+import { buildLyric, type LyricType } from "@/lib/contribute";
 import { LyricsDialog } from "./lyrics-dialog";
 
 /**
  * Adds one set of lyrics (a translation, a transliteration or another original) to a song that is already
  * in the catalogue. Afterwards it says whether the lyrics are live or waiting for a moderator.
  */
-export function AddLyricsDialog({ songId, title, type, onClose }: { songId: string; title?: string; type?: Block["type"]; onClose: () => void }) {
+export function AddLyricsDialog({ songId, title, type, onClose }: { songId: string; title?: string; type?: LyricType; onClose: () => void }) {
   const t = useTranslations("contribute");
   const [status, setStatus] = useState<string | null>(null);
   if (status)
@@ -30,11 +30,11 @@ export function AddLyricsDialog({ songId, title, type, onClose }: { songId: stri
   return (
     <LyricsDialog
       title={title}
-      initial={{ type }}
+      type={type}
       onClose={onClose}
       onSave={async (b) => {
-        const r = await call(api.POST("/api/v1/compositions/{id}/lyrics", { params: { path: { id: songId } }, body: b }));
-        setStatus(r.status);
+        const r = await call(api.POST("/api/v1/songs/{id}/lyrics", { params: { path: { id: songId } }, body: buildLyric(b) }));
+        setStatus(r.statuses[0] ?? "pending");
       }}
     />
   );

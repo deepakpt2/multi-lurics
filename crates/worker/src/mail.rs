@@ -1,7 +1,8 @@
 //! Production email delivery. The outbox row is the source of truth: a send that fails is retried
 //! with backoff by the worker loop, and a redelivery after a crash may send a second copy, which is
 //! harmless for verification and reset links (single use) and for notices.
-//! Links are secrets: they are put in the message and never logged.
+//! Links are secrets: they are put in the message and never logged. SMTP connections are pooled and reused
+//! between messages (lettre's `pool` feature).
 
 use crate::Handler;
 use infrastructure::outbox::OutboxEvent;

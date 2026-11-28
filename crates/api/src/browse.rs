@@ -63,8 +63,13 @@ pub struct BrowseQuery {
     pub page_size: Option<i64>,
     /// Preferred display language, e.g. `ml`. Names in this language are shown when they exist.
     pub lang: Option<String>,
+    /// Words to search for in song, singer, writer, composer and album names, raga, deity, tags and published
+    /// lyrics. May repeat (up to 5); all must be found.
+    pub text: Option<String>,
     /// Filters: each is the slug of an artist, singer, lyricist, composer or album, or the value of a raga,
-    /// deity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match (AND).
+    /// deity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match, except that
+    /// several values of a kind a song has only one of (album, raga, deity, religion, category, form, language)
+    /// match any of them.
     pub artist: Option<String>,
     pub singer: Option<String>,
     pub lyricist: Option<String>,
@@ -140,11 +145,12 @@ fn parse(raw: Option<String>) -> Result<Parsed, application::AppError> {
             "page_size" => p.page_size = number(&mut bad, "page_size", &v),
             "limit" => p.limit = number(&mut bad, "limit", &v),
             "lang" => p.lang = Some(v.into_owned()),
+            "text" => p.selection.words.push(v.into_owned()),
             "sort" => p.sort = Some(v.into_owned()),
             "q" => p.q = Some(v.into_owned()),
             other => {
                 if let Some(f) = FacetKind::parse(other) {
-                    p.selection.0.push((f, v.into_owned()));
+                    p.selection.filters.push((f, v.into_owned()));
                 }
             }
         }
@@ -238,7 +244,7 @@ fn pages(total: i64, size: i64) -> i64 {
 
 #[utoipa::path(get, path = "/api/v1/browse/songs", operation_id = "browse_songs", tag = "browse",
     params(BrowseQuery, SongsQuery), responses(
-    (status = 200, body = BrowseSongsResponse, description = "Songs with a published lyric that match every filter."),
+    (status = 200, body = BrowseSongsResponse, description = "Songs with a published lyric that match the filters."),
     (status = 304, description = "Unchanged since `If-None-Match`."),
     (status = 422, body = Problem, content_type = "application/problem+json")))]
 pub async fn songs(State(app): State<App>, headers: HeaderMap, RawQuery(raw): RawQuery) -> ApiResult<Response> {

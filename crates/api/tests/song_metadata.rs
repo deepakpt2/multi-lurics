@@ -1,13 +1,16 @@
-//! Indian-song metadata on a composition: category (mainstream/devotional), raga, religion, deity, tags.
-//! Title, year, lyricist, music director (composer credit), singers and album are existing fields.
+//! Song types (film, non-film, devotional) and the metadata of Indian songs: raga, religion, deity, tags.
 
 mod common;
 
 use axum::http::{Method, StatusCode};
 use common::*;
 use domain::Role;
-use serde_json::json;
+use serde_json::{json, Value};
 use sqlx::PgPool;
+
+fn id(v: &Value) -> String {
+    v["id"].as_str().unwrap().to_owned()
+}
 
 fn codes(res: &Res) -> Vec<(String, String)> {
     res.body["errors"]
@@ -24,43 +27,41 @@ fn codes(res: &Res) -> Vec<(String, String)> {
 async fn devotional_metadata_round_trips_and_filters(pool: PgPool) {
     let r = router(&pool);
     let (_, c) = signed_in(&pool, &r, "ed@example.com", None).await;
-    let made = post(
-        &r,
-        "/api/v1/compositions",
+    let s = new_song(
+        &pool,
+        &c,
         json!({
             "title": "Hanuman Chalisa", "year": 1990, "category": "devotional", "raga": "  Mohanam ",
             "religion": "hindu", "deity": "Hanuman", "tags": ["Bhajan", " bhajan ", "Morning", ""]
         }),
-        Some(&c),
     )
     .await;
-    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
-    let s = &made.body;
     assert_eq!(s["category"], "devotional");
     assert_eq!(s["raga"], "Mohanam");
     assert_eq!(s["religion"], "hindu");
     assert_eq!(s["deity"], "Hanuman");
     assert_eq!(s["tags"], json!(["Bhajan", "Morning"]));
 
-    // A plain song defaults to mainstream with no devotional fields.
-    let plain = post(&r, "/api/v1/compositions", json!({ "title": "Film song" }), Some(&c)).await;
-    assert_eq!(plain.status, StatusCode::CREATED);
-    assert_eq!(plain.body["category"], "mainstream");
-    assert_eq!(plain.body["tags"], json!([]));
+    // Other types carry no devotional fields.
+    let film = new_song(&pool, &c, json!({ "title": "Film song", "category": "film" })).await;
+    assert_eq!(film["category"], "film");
+    assert_eq!(film["religion"], json!(null));
+    assert_eq!(film["tags"], json!([]));
 
     for (q, want) in [
         ("category=devotional", 1),
-        ("category=mainstream", 1),
+        ("category=film", 1),
+        ("category=non_film", 0),
         ("raga=MOHANAM", 1),
         ("deity=hanuman", 1),
         ("tag=MORNING", 1),
         ("tag=nothing", 0),
     ] {
-        let l = get(&r, &format!("/api/v1/compositions?{q}"), None).await;
+        let l = get(&r, &format!("/api/v1/songs?{q}"), Some(&c)).await;
         assert_eq!(l.status, StatusCode::OK);
         assert_eq!(l.body["items"].as_array().unwrap().len(), want, "{q}");
     }
-    let bad = get(&r, "/api/v1/compositions?category=film", None).await;
+    let bad = get(&r, "/api/v1/songs?category=mainstream", None).await;
     assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
@@ -68,34 +69,38 @@ async fn devotional_metadata_round_trips_and_filters(pool: PgPool) {
 async fn invalid_metadata_is_rejected_with_field_codes(pool: PgPool) {
     let r = router(&pool);
     let (_, c) = signed_in(&pool, &r, "ed@example.com", None).await;
+    let devotional = |mut extra: Value| {
+        extra["category"] = json!("devotional");
+        extra
+    };
     let cases = [
+        (json!({ "category": "" }), ("category", "required")),
+        (json!({ "category": "mainstream" }), ("category", "invalid_value")),
+        (json!({ "language": "" }), ("language", "required")),
+        (json!({ "language": "klingon" }), ("language", "unknown_language")),
+        (json!({ "title": "" }), ("title", "required")),
+        (json!({ "title": "ഗാനം" }), ("title", "english_required")),
+        // A song not sung in English also needs its name in its own language.
+        (json!({ "language": "ml" }), ("original_title", "required")),
+        (devotional(json!({})), ("religion", "required")),
         (
-            json!({ "title": "T", "category": "film" }),
-            ("category", "invalid_value"),
-        ),
-        (
-            json!({ "title": "T", "category": "devotional", "religion": "pagan" }),
+            devotional(json!({ "religion": "pagan" })),
             ("religion", "invalid_value"),
         ),
+        (json!({ "religion": "hindu" }), ("religion", "devotional_only")),
         (
-            json!({ "title": "T", "religion": "hindu" }),
-            ("religion", "devotional_only"),
-        ),
-        (
-            json!({ "title": "T", "category": "devotional", "deity": "x".repeat(101) }),
+            devotional(json!({ "religion": "hindu", "deity": "x".repeat(101) })),
             ("deity", "too_long"),
         ),
+        (json!({ "tags": vec!["x".repeat(41)] }), ("tags", "too_long")),
         (
-            json!({ "title": "T", "tags": vec!["x".repeat(41)] }),
-            ("tags", "too_long"),
-        ),
-        (
-            json!({ "title": "T", "tags": (0..21).map(|i| format!("t{i}")).collect::<Vec<_>>() }),
+            json!({ "tags": (0..21).map(|i| format!("t{i}")).collect::<Vec<_>>() }),
             ("tags", "too_many"),
         ),
+        (json!({ "lyrics": [] }), ("lyrics", "required")),
     ];
     for (body, (f, code)) in cases {
-        let res = post(&r, "/api/v1/compositions", body.clone(), Some(&c)).await;
+        let res = post(&r, "/api/v1/songs", song_form(body.clone()), Some(&c)).await;
         assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         assert!(
             codes(&res).contains(&(f.into(), code.into())),
@@ -103,7 +108,7 @@ async fn invalid_metadata_is_rejected_with_field_codes(pool: PgPool) {
             codes(&res)
         );
     }
-    let n = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM compositions")
+    let n = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM songs")
         .fetch_one(&pool)
         .await
         .unwrap();
@@ -114,22 +119,20 @@ async fn invalid_metadata_is_rejected_with_field_codes(pool: PgPool) {
 async fn patch_updates_clears_and_leaving_devotional_drops_religion(pool: PgPool) {
     let r = router(&pool);
     let (_, c) = signed_in(&pool, &r, "ed@example.com", None).await;
-    let made = post(
-        &r,
-        "/api/v1/compositions",
+    let made = new_song(
+        &pool,
+        &c,
         json!({ "title": "T", "category": "devotional", "religion": "sikh", "deity": "Waheguru", "raga": "Bhairavi", "tags": ["a"] }),
-        Some(&c),
     )
     .await;
-    let uri = format!("/api/v1/compositions/{}", made.body["id"].as_str().unwrap());
-    let v = made.body["version"].as_i64().unwrap();
+    let sid = id(&made);
+    let v = made["version"].as_i64().unwrap();
 
     // Untouched fields stay; null clears; tags replace the whole list.
-    let p = send(
+    let p = patch_song(
         &r,
-        Method::PATCH,
-        &uri,
-        Some(json!({ "expected_version": v, "raga": null, "tags": ["b", "c"] })),
+        &sid,
+        json!({ "expected_version": v, "raga": null, "tags": ["b", "c"] }),
         Some(&c),
     )
     .await;
@@ -138,13 +141,12 @@ async fn patch_updates_clears_and_leaving_devotional_drops_religion(pool: PgPool
     assert_eq!(p.body["deity"], "Waheguru");
     assert_eq!(p.body["tags"], json!(["b", "c"]));
 
-    // Switching to mainstream clears religion and deity.
+    // Leaving devotional clears religion and deity.
     let v = p.body["version"].as_i64().unwrap();
-    let p = send(
+    let p = patch_song(
         &r,
-        Method::PATCH,
-        &uri,
-        Some(json!({ "expected_version": v, "category": "mainstream" })),
+        &sid,
+        json!({ "expected_version": v, "category": "non_film" }),
         Some(&c),
     )
     .await;
@@ -152,7 +154,7 @@ async fn patch_updates_clears_and_leaving_devotional_drops_religion(pool: PgPool
     assert_eq!(p.body["religion"], json!(null));
     assert_eq!(p.body["deity"], json!(null));
 
-    let audited = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM audit_log WHERE action = 'composition.updated'")
+    let audited = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM audit_log WHERE action = 'song.updated'")
         .fetch_one(&pool)
         .await
         .unwrap();
@@ -165,19 +167,12 @@ async fn only_editors_may_change_metadata(pool: PgPool) {
     let (_, owner) = signed_in(&pool, &r, "owner@example.com", None).await;
     let (_, stranger) = signed_in(&pool, &r, "stranger@example.com", None).await;
     let (_, moderator) = signed_in(&pool, &r, "mod@example.com", Some(Role::Moderator)).await;
-    let made = post(&r, "/api/v1/compositions", json!({ "title": "T" }), Some(&owner)).await;
-    let uri = format!("/api/v1/compositions/{}", made.body["id"].as_str().unwrap());
-    let body = json!({ "expected_version": 1, "category": "devotional", "deity": "Murugan" });
+    let made = new_song(&pool, &owner, json!({ "title": "T" })).await;
+    let uri = format!("/api/v1/songs/{}", id(&made));
+    let body = json!({ "expected_version": 1, "category": "devotional", "religion": "hindu", "deity": "Murugan" });
 
     assert_eq!(
-        post(
-            &r,
-            "/api/v1/compositions",
-            json!({ "title": "x", "category": "devotional" }),
-            None
-        )
-        .await
-        .status,
+        post(&r, "/api/v1/songs", song_form(json!({})), None).await.status,
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(
@@ -194,11 +189,10 @@ async fn only_editors_may_change_metadata(pool: PgPool) {
         send(&r, Method::PATCH, &uri, Some(body), Some(&moderator)).await.status,
         StatusCode::OK
     );
-    let deity: Option<String> =
-        sqlx::query_scalar("SELECT d.name FROM compositions c JOIN deities d ON d.id = c.deity_id")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let deity: Option<String> = sqlx::query_scalar("SELECT d.name FROM songs c JOIN deities d ON d.id = c.deity_id")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     assert_eq!(deity.as_deref(), Some("Murugan"));
 }
 
@@ -206,8 +200,8 @@ async fn only_editors_may_change_metadata(pool: PgPool) {
 async fn concurrent_edits_with_the_same_version_conflict(pool: PgPool) {
     let r = router(&pool);
     let (_, c) = signed_in(&pool, &r, "ed@example.com", None).await;
-    let made = post(&r, "/api/v1/compositions", json!({ "title": "T" }), Some(&c)).await;
-    let uri = format!("/api/v1/compositions/{}", made.body["id"].as_str().unwrap());
+    let made = new_song(&pool, &c, json!({ "title": "T" })).await;
+    let uri = format!("/api/v1/songs/{}", id(&made));
     let one = json!({ "expected_version": 1, "raga": "Kalyani" });
     let two = json!({ "expected_version": 1, "raga": "Todi" });
     let (a, b) = tokio::join!(
@@ -218,7 +212,7 @@ async fn concurrent_edits_with_the_same_version_conflict(pool: PgPool) {
     s.sort();
     assert_eq!(s, [StatusCode::OK, StatusCode::CONFLICT], "{} / {}", a.body, b.body);
     let (version, raga): (i32, Option<String>) =
-        sqlx::query_as("SELECT c.version, r.name FROM compositions c JOIN ragas r ON r.id = c.raga_id")
+        sqlx::query_as("SELECT c.version, r.name FROM songs c JOIN ragas r ON r.id = c.raga_id")
             .fetch_one(&pool)
             .await
             .unwrap();
@@ -239,15 +233,15 @@ async fn index(pool: &PgPool) {
 async fn songs_are_found_by_raga_deity_and_tag_and_follow_edits(pool: PgPool) {
     let r = router(&pool);
     let (_, c) = signed_in(&pool, &r, "ed@example.com", None).await;
-    let made = post(
-        &r,
-        "/api/v1/compositions",
+    let made = new_song(
+        &pool,
+        &c,
         json!({ "title": "Aarti", "category": "devotional", "religion": "hindu", "deity": "Hanuman",
                 "raga": "Mohanam", "tags": ["bhajan"] }),
-        Some(&c),
     )
     .await;
-    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let (_, moderator) = signed_in(&pool, &r, "mod@example.com", Some(Role::Moderator)).await;
+    publish_lyrics(&r, &moderator, &id(&made)).await;
     index(&pool).await;
 
     let found = |body: &serde_json::Value| -> Vec<(String, String)> {
@@ -264,7 +258,7 @@ async fn songs_are_found_by_raga_deity_and_tag_and_follow_edits(pool: PgPool) {
             })
             .collect()
     };
-    let id = made.body["id"].as_str().unwrap().to_owned();
+    let id = id(&made);
     for q in ["hanuman", "MOHANAM", "bhajan"] {
         let res = get(&r, &format!("/api/v1/search?q={q}"), None).await;
         assert_eq!(res.status, StatusCode::OK);
@@ -272,7 +266,7 @@ async fn songs_are_found_by_raga_deity_and_tag_and_follow_edits(pool: PgPool) {
     }
 
     // Editing the deity moves the song: the old value stops matching once the worker has run.
-    let uri = format!("/api/v1/compositions/{id}");
+    let uri = format!("/api/v1/songs/{id}");
     let p = send(
         &r,
         Method::PATCH,
@@ -291,22 +285,10 @@ async fn songs_are_found_by_raga_deity_and_tag_and_follow_edits(pool: PgPool) {
 async fn raga_and_deity_reuse_the_spelling_already_in_use(pool: PgPool) {
     let r = router(&pool);
     let (_, c) = signed_in(&pool, &r, "ed@example.com", None).await;
-    post(
-        &r,
-        "/api/v1/compositions",
-        json!({ "title": "A", "raga": "Mohanam" }),
-        Some(&c),
-    )
-    .await;
-    let b = post(
-        &r,
-        "/api/v1/compositions",
-        json!({ "title": "B", "raga": " mohanam " }),
-        Some(&c),
-    )
-    .await;
-    assert_eq!(b.body["raga"], "Mohanam");
-    let n: i64 = sqlx::query_scalar("SELECT count(DISTINCT raga_id) FROM compositions")
+    new_song(&pool, &c, json!({ "title": "A", "raga": "Mohanam" })).await;
+    let b = new_song(&pool, &c, json!({ "title": "B", "raga": " mohanam " })).await;
+    assert_eq!(b["raga"], "Mohanam");
+    let n: i64 = sqlx::query_scalar("SELECT count(DISTINCT raga_id) FROM songs")
         .fetch_one(&pool)
         .await
         .unwrap();
@@ -314,17 +296,20 @@ async fn raga_and_deity_reuse_the_spelling_already_in_use(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
-async fn the_database_refuses_religion_on_a_mainstream_song(pool: PgPool) {
+async fn the_database_holds_the_devotional_rules_below_the_api(pool: PgPool) {
     let r = router(&pool);
     let (_, c) = signed_in(&pool, &r, "ed@example.com", None).await;
-    post(&r, "/api/v1/compositions", json!({ "title": "A" }), Some(&c)).await;
-    let direct = sqlx::query("UPDATE compositions SET religion = 'hindu'")
-        .execute(&pool)
-        .await;
-    assert!(
-        direct.is_err(),
-        "constraint compositions_devotional_check must hold below the API too"
-    );
+    new_song(&pool, &c, json!({ "title": "A" })).await;
+    for (sql, constraint) in [
+        ("UPDATE songs SET religion = 'hindu'", "songs_devotional_check"),
+        (
+            "UPDATE songs SET category = 'devotional'",
+            "songs_religion_required_check",
+        ),
+    ] {
+        let refused = sqlx::query(sql).execute(&pool).await.unwrap_err().to_string();
+        assert!(refused.contains(constraint), "{sql}: {refused}");
+    }
 }
 
 /// "Mohanam" and "മോഹനം" are one raga however they are typed, and so are the other kinds of metadata.
@@ -332,30 +317,20 @@ async fn the_database_refuses_religion_on_a_mainstream_song(pool: PgPool) {
 async fn a_raga_deity_or_tag_typed_in_another_script_links_to_the_same_entity(pool: PgPool) {
     let r = router(&pool);
     let (_, c) = signed_in(&pool, &r, "ed@example.com", None).await;
-    let a = post(
-        &r,
-        "/api/v1/compositions",
-        json!({ "title": "A", "category": "devotional", "raga": "Mohanam", "deity": "Krishna", "tags": ["Bhajan"] }),
-        Some(&c),
-    )
-    .await;
-    assert_eq!(a.status, StatusCode::CREATED, "{}", a.body);
+    let devotional = |title: &str, raga: &str, deity: &str, tags: Value| {
+        json!({ "title": title, "category": "devotional", "religion": "hindu", "raga": raga, "deity": deity,
+                "tags": tags })
+    };
+    new_song(&pool, &c, devotional("A", "Mohanam", "Krishna", json!(["Bhajan"]))).await;
     for (title, raga, deity, tag) in [
         ("B", "മോഹനം", "കൃഷ്ണ", "ഭജൻ"),
         ("C", "मोहनम", "कृष्ण", "भजन"),
         ("D", "MOHANAM", "krishna", "bhajan"),
     ] {
-        let b = post(
-            &r,
-            "/api/v1/compositions",
-            json!({ "title": title, "category": "devotional", "raga": raga, "deity": deity, "tags": [tag, tag] }),
-            Some(&c),
-        )
-        .await;
-        assert_eq!(b.status, StatusCode::CREATED, "{title}: {}", b.body);
+        let b = new_song(&pool, &c, devotional(title, raga, deity, json!([tag, tag]))).await;
         // The song shows the one canonical name, whichever spelling was typed.
         assert_eq!(
-            (b.body["raga"].clone(), b.body["deity"].clone(), b.body["tags"].clone()),
+            (b["raga"].clone(), b["deity"].clone(), b["tags"].clone()),
             (json!("Mohanam"), json!("Krishna"), json!(["Bhajan"])),
             "{title}"
         );
@@ -368,17 +343,11 @@ async fn a_raga_deity_or_tag_typed_in_another_script_links_to_the_same_entity(po
         assert_eq!(n, 1, "{table}: one entity, not one per spelling");
     }
     // A different raga stays different.
-    let other = post(
-        &r,
-        "/api/v1/compositions",
-        json!({ "title": "E", "raga": "Kalyani" }),
-        Some(&c),
-    )
-    .await;
-    assert_eq!(other.body["raga"], "Kalyani");
+    let other = new_song(&pool, &c, json!({ "title": "E", "raga": "Kalyani" })).await;
+    assert_eq!(other["raga"], "Kalyani");
     // The list filter finds every song under any spelling.
     for q in ["mohanam", "മോഹനം", "मोहनम"] {
-        let l = get(&r, &format!("/api/v1/compositions?raga={}", q), Some(&c)).await;
+        let l = get(&r, &format!("/api/v1/songs?raga={}", q), Some(&c)).await;
         assert_eq!(l.body["items"].as_array().unwrap().len(), 4, "{q}: {}", l.body);
     }
 }
@@ -391,14 +360,7 @@ async fn merging_two_ragas_moves_their_songs_and_old_slugs_keep_working(pool: Pg
     let (_, c) = signed_in(&pool, &r, "ed@example.com", None).await;
     let (_, moderator) = signed_in(&pool, &r, "adm@example.com", Some(Role::Admin)).await;
     for (title, raga) in [("A", "Sankarabharanam"), ("B", "Shankarabharanam Raga")] {
-        let res = post(
-            &r,
-            "/api/v1/compositions",
-            json!({ "title": title, "raga": raga }),
-            Some(&c),
-        )
-        .await;
-        assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
+        new_song(&pool, &c, json!({ "title": title, "raga": raga })).await;
     }
     let ids: Vec<String> = sqlx::query_scalar("SELECT id::text FROM ragas ORDER BY name")
         .fetch_all(&pool)
@@ -417,12 +379,12 @@ async fn merging_two_ragas_moves_their_songs_and_old_slugs_keep_working(pool: Pg
     )
     .await;
     assert!(merged.status.is_success(), "{}", merged.body);
-    let n: i64 = sqlx::query_scalar("SELECT count(DISTINCT raga_id) FROM compositions")
+    let n: i64 = sqlx::query_scalar("SELECT count(DISTINCT raga_id) FROM songs")
         .fetch_one(&pool)
         .await
         .unwrap();
     assert_eq!(n, 1);
     // Both songs now carry the surviving name.
-    let l = get(&r, "/api/v1/compositions?raga=Sankarabharanam", Some(&c)).await;
+    let l = get(&r, "/api/v1/songs?raga=Sankarabharanam", Some(&c)).await;
     assert_eq!(l.body["items"].as_array().unwrap().len(), 2, "{}", l.body);
 }

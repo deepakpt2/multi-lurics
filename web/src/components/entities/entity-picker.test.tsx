@@ -79,7 +79,7 @@ describe("entity picker", () => {
     setup({
       "GET /api/v1/entities/suggest": () =>
         json(200, {
-          items: [hit("a1", "Ilaiyaraaja", { matched_via: "alias", detail: "composer", related: [{ kind: "composition", id: "c1", title: "Theme" }], localized_names: [{ language: "ml", name: "ഇളയരാജ" }] })],
+          items: [hit("a1", "Ilaiyaraaja", { matched_via: "alias", detail: "composer", related: [{ kind: "song", id: "s1", title: "Theme" }], localized_names: [{ language: "ml", name: "ഇളയരാജ" }] })],
         }),
     });
     await userEvent.type(screen.getByRole("combobox"), "ilay");

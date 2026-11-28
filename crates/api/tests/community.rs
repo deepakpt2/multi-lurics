@@ -41,7 +41,7 @@ struct World {
     moderator_id: Uuid,
     moderator2: String,
     admin: String,
-    rec: String,
+    song: String,
 }
 
 async fn world(pool: &PgPool) -> World {
@@ -51,22 +51,7 @@ async fn world(pool: &PgPool) -> World {
     let (moderator_id, moderator) = signed_in(pool, &r, "mod@example.com", Some(Role::Moderator)).await;
     let (_, moderator2) = signed_in(pool, &r, "mod2@example.com", Some(Role::Moderator)).await;
     let (_, admin) = signed_in(pool, &r, "admin@example.com", Some(Role::Admin)).await;
-    let w = post(
-        &r,
-        "/api/v1/compositions",
-        json!({ "title": "Kaatrin Mozhi" }),
-        Some(&author),
-    )
-    .await;
-    assert_eq!(w.status, StatusCode::CREATED, "{}", w.body);
-    let rec = post(
-        &r,
-        "/api/v1/recordings",
-        json!({ "composition_id": id(&w.body), "title": "Take 1" }),
-        Some(&author),
-    )
-    .await;
-    assert_eq!(rec.status, StatusCode::CREATED, "{}", rec.body);
+    let song = new_song(pool, &author, json!({ "title": "Kaatrin Mozhi" })).await;
     World {
         r,
         pool: pool.clone(),
@@ -78,7 +63,7 @@ async fn world(pool: &PgPool) -> World {
         moderator_id,
         moderator2,
         admin,
-        rec: id(&rec.body),
+        song: id(&song),
     }
 }
 
@@ -86,7 +71,7 @@ async fn world(pool: &PgPool) -> World {
 async fn published(w: &World, kind: &str, lang: &str, script: &str, body: &str) -> Value {
     let c = post(
         &w.r,
-        &format!("/api/v1/recordings/{}/contributions", w.rec),
+        &format!("/api/v1/songs/{}/contributions", w.song),
         json!({ "type": kind, "language": lang, "script": script, "body": body }),
         Some(&w.author),
     )
@@ -219,7 +204,7 @@ async fn resolve_validates_ids_and_never_reveals_unpublished_work(pool: PgPool) 
     let live = published(&w, "original", "ml", "Mlym", "പരസ്യം").await;
     let pending = post(
         &w.r,
-        &format!("/api/v1/recordings/{}/contributions", w.rec),
+        &format!("/api/v1/songs/{}/contributions", w.song),
         json!({ "type": "translation", "language": "en", "script": "Latn", "body": "secret draft" }),
         Some(&w.author),
     )
@@ -322,7 +307,7 @@ async fn saved_comparisons_are_private_validated_and_limited(pool: PgPool) {
     let c = published(&w, "original", "ml", "Mlym", "ഒന്ന്").await;
     let draft = post(
         &w.r,
-        &format!("/api/v1/recordings/{}/contributions", w.rec),
+        &format!("/api/v1/songs/{}/contributions", w.song),
         json!({ "type": "translation", "language": "en", "script": "Latn", "body": "draft" }),
         Some(&w.author),
     )

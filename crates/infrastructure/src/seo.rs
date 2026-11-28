@@ -48,19 +48,17 @@ pub async fn load_config(conn: &mut PgConnection) -> Res<SeoConfig> {
     })
 }
 
-/// URL scope of each entity type, and back.
+/// URL scope of each entity type, and back. A page's scope is its entity type.
 pub fn scope_of(entity_type: &str) -> &'static str {
     match entity_type {
-        "composition" => "song",
-        "recording" => "recording",
+        "song" => "song",
         _ => "artist",
     }
 }
 
 pub fn entity_type_of(scope: &str) -> Option<&'static str> {
     Some(match scope {
-        "song" => "composition",
-        "recording" => "recording",
+        "song" => "song",
         "artist" => "artist",
         _ => return None,
     })
@@ -93,8 +91,7 @@ pub async fn is_public(conn: &mut PgConnection, entity_type: &str, id: Uuid) -> 
 
 fn table_title(entity_type: &str) -> (&'static str, &'static str) {
     match entity_type {
-        "composition" => ("compositions", "title"),
-        "recording" => ("recordings", "title"),
+        "song" => ("songs", "title"),
         _ => ("artists", "name"),
     }
 }
@@ -315,13 +312,13 @@ pub async fn find_slug_any(conn: &mut PgConnection, entity_type: &str, slug: &st
 pub struct Core {
     pub title: String,
     pub year: Option<i16>,
-    /// ISWC, ISRC or ISNI.
-    pub code: Option<String>,
     pub kind: Option<String>,
     pub detail: Option<String>,
-    pub duration_ms: Option<i32>,
-    pub parent_id: Option<Uuid>,
-    /// Song metadata; empty for recordings and artists.
+    /// Song metadata; empty for artists.
+    pub original_title: Option<String>,
+    pub language: Option<String>,
+    pub album_id: Option<Uuid>,
+    pub album_title: Option<String>,
     pub category: Option<String>,
     pub raga: Option<String>,
     pub religion: Option<String>,
@@ -336,9 +333,20 @@ pub struct Core {
 
 pub async fn core(conn: &mut PgConnection, entity_type: &str, id: Uuid) -> Res<Option<Core>> {
     let sql = match entity_type {
-        "composition" => "SELECT title, year, iswc AS code, NULL::text AS kind, NULL::text AS detail, NULL::int AS duration_ms, NULL::uuid AS parent_id, category, (SELECT r.name FROM ragas r WHERE r.id = raga_id) AS raga, religion, (SELECT d.name FROM deities d WHERE d.id = deity_id) AS deity, ARRAY(SELECT g.name FROM composition_tags ct JOIN tags g ON g.id = ct.tag_id WHERE ct.composition_id = compositions.id ORDER BY ct.position, g.id) AS tags, devotional_form, source_work, occasions, youtube_id, updated_at FROM compositions WHERE id = $1",
-        "recording" => "SELECT title, year, isrc AS code, NULL::text AS kind, NULL::text AS detail, duration_ms, composition_id AS parent_id, NULL::text AS category, NULL::text AS raga, NULL::text AS religion, NULL::text AS deity, '{}'::text[] AS tags, NULL::text AS devotional_form, NULL::text AS source_work, '{}'::text[] AS occasions, NULL::text AS youtube_id, updated_at FROM recordings WHERE id = $1",
-        _ => "SELECT name AS title, NULL::smallint AS year, isni AS code, kind, disambiguation AS detail, NULL::int AS duration_ms, NULL::uuid AS parent_id, NULL::text AS category, NULL::text AS raga, NULL::text AS religion, NULL::text AS deity, '{}'::text[] AS tags, NULL::text AS devotional_form, NULL::text AS source_work, '{}'::text[] AS occasions, NULL::text AS youtube_id, updated_at FROM artists WHERE id = $1",
+        "song" => "SELECT s.title, s.year, NULL::text AS kind, NULL::text AS detail, s.original_title,
+                coalesce(l.iso639_1, l.iso639_3) AS language, s.album_id, al.title AS album_title, s.category,
+                (SELECT r.name FROM ragas r WHERE r.id = s.raga_id) AS raga, s.religion,
+                (SELECT d.name FROM deities d WHERE d.id = s.deity_id) AS deity,
+                ARRAY(SELECT g.name FROM song_tags st JOIN tags g ON g.id = st.tag_id WHERE st.song_id = s.id ORDER BY st.position, g.id) AS tags,
+                s.devotional_form, s.source_work, s.occasions, s.youtube_id, s.updated_at
+            FROM songs s JOIN languages l ON l.id = s.language_id LEFT JOIN albums al ON al.id = s.album_id
+            WHERE s.id = $1",
+        _ => "SELECT name AS title, NULL::smallint AS year, kind, disambiguation AS detail, NULL::text AS original_title,
+                NULL::text AS language, NULL::uuid AS album_id, NULL::text AS album_title, NULL::text AS category,
+                NULL::text AS raga, NULL::text AS religion, NULL::text AS deity, '{}'::text[] AS tags,
+                NULL::text AS devotional_form, NULL::text AS source_work, '{}'::text[] AS occasions,
+                NULL::text AS youtube_id, updated_at
+            FROM artists WHERE id = $1",
     };
     sqlx::query_as(sql).bind(id).fetch_optional(conn).await
 }
@@ -350,17 +358,15 @@ pub struct CreditRow {
     pub role: String,
 }
 
-/// Credits on a composition or recording, in listed order.
-pub async fn credits(conn: &mut PgConnection, entity_type: &str, id: Uuid) -> Res<Vec<CreditRow>> {
-    let col = if entity_type == "composition" {
-        "composition_id"
-    } else {
-        "recording_id"
-    };
-    sqlx::query_as(&format!("SELECT x.artist_id, a.name, x.role FROM credits x JOIN artists a ON a.id = x.artist_id WHERE x.{col} = $1 ORDER BY x.position, x.role, a.name"))
-        .bind(id)
-        .fetch_all(conn)
-        .await
+/// A song's singers, music directors and lyricists, in listed order.
+pub async fn credits(conn: &mut PgConnection, song: Uuid) -> Res<Vec<CreditRow>> {
+    sqlx::query_as(
+        "SELECT x.artist_id, a.name, x.role FROM song_credits x JOIN artists a ON a.id = x.artist_id
+         WHERE x.song_id = $1 ORDER BY x.position, x.role, a.name",
+    )
+    .bind(song)
+    .fetch_all(conn)
+    .await
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -369,20 +375,16 @@ pub struct Linked {
     pub title: String,
 }
 
-/// Public related pages, by relation. Always limited.
-pub async fn linked(conn: &mut PgConnection, relation: &str, id: Uuid) -> Res<Vec<Linked>> {
-    let sql = match relation {
-        "recordings_of_song" => "SELECT id, title FROM recordings r WHERE composition_id = $1 AND seo_is_public('recording', id) ORDER BY created_at, id LIMIT 50",
-        "songs_of_artist" => "SELECT c.id, c.title FROM compositions c WHERE seo_is_public('composition', c.id) AND (
-                EXISTS (SELECT 1 FROM credits x WHERE x.artist_id = $1 AND x.composition_id = c.id)
-                OR EXISTS (SELECT 1 FROM credits x JOIN recordings r ON r.id = x.recording_id WHERE x.artist_id = $1 AND r.composition_id = c.id))
-             ORDER BY c.title, c.id LIMIT 100",
-        "recordings_of_artist" => "SELECT r.id, r.title FROM recordings r WHERE seo_is_public('recording', r.id)
-             AND EXISTS (SELECT 1 FROM credits x WHERE x.artist_id = $1 AND x.recording_id = r.id)
-             ORDER BY r.title, r.id LIMIT 100",
-        _ => return Ok(Vec::new()),
-    };
-    sqlx::query_as(sql).bind(id).fetch_all(conn).await
+/// The public songs an artist is credited on. Always limited.
+pub async fn songs_of_artist(conn: &mut PgConnection, artist: Uuid) -> Res<Vec<Linked>> {
+    sqlx::query_as(
+        "SELECT s.id, s.title FROM songs s WHERE seo_is_public('song', s.id)
+             AND EXISTS (SELECT 1 FROM song_credits x WHERE x.artist_id = $1 AND x.song_id = s.id)
+         ORDER BY s.title, s.id LIMIT 100",
+    )
+    .bind(artist)
+    .fetch_all(conn)
+    .await
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -397,40 +399,30 @@ pub struct RelatedRow {
 /// form. Each shared thing adds to a song's score; the reasons are returned so the page can say why.
 pub async fn related_songs(conn: &mut PgConnection, id: Uuid, limit: i64) -> Res<Vec<RelatedRow>> {
     sqlx::query_as(
-        "WITH me AS (SELECT id, deity_id, raga_id, devotional_form FROM compositions WHERE id = $1),
+        "WITH me AS (SELECT id, album_id, deity_id, raga_id, devotional_form FROM songs WHERE id = $1),
               sig AS (
-                SELECT r2.composition_id AS id, 'album' AS reason, 4 AS w
-                  FROM recordings r1 JOIN album_tracks a ON a.recording_id = r1.id
-                  JOIN album_tracks a2 ON a2.album_id = a.album_id
-                  JOIN recordings r2 ON r2.id = a2.recording_id
-                 WHERE r1.composition_id = $1
+                SELECT c2.id, 'album' AS reason, 4 AS w FROM me JOIN songs c2 ON c2.album_id = me.album_id
                 UNION ALL
-                SELECT r2.composition_id, 'singer', 3
-                  FROM recordings r1 JOIN credits k ON k.recording_id = r1.id AND k.role IN ('performer', 'featured_performer')
-                  JOIN credits k2 ON k2.artist_id = k.artist_id AND k2.role IN ('performer', 'featured_performer')
-                  JOIN recordings r2 ON r2.id = k2.recording_id
-                 WHERE r1.composition_id = $1
+                SELECT k2.song_id, k.role, CASE WHEN k.role = 'singer' THEN 3 ELSE 2 END
+                  FROM song_credits k JOIN song_credits k2 ON k2.artist_id = k.artist_id AND k2.role = k.role
+                 WHERE k.song_id = $1
                 UNION ALL
-                SELECT c2.id, 'deity', 3 FROM me JOIN compositions c2 ON c2.deity_id = me.deity_id
+                SELECT c2.id, 'deity', 3 FROM me JOIN songs c2 ON c2.deity_id = me.deity_id
                 UNION ALL
-                SELECT c2.id, 'raga', 2 FROM me JOIN compositions c2 ON c2.raga_id = me.raga_id
+                SELECT c2.id, 'raga', 2 FROM me JOIN songs c2 ON c2.raga_id = me.raga_id
                 UNION ALL
-                SELECT k2.composition_id, k.role, 2
-                  FROM credits k JOIN credits k2 ON k2.artist_id = k.artist_id AND k2.role = k.role
-                 WHERE k.composition_id = $1 AND k.role IN ('composer', 'lyricist') AND k2.composition_id IS NOT NULL
+                SELECT t2.song_id, 'tag', 1
+                  FROM song_tags t JOIN song_tags t2 ON t2.tag_id = t.tag_id WHERE t.song_id = $1
                 UNION ALL
-                SELECT t2.composition_id, 'tag', 1
-                  FROM composition_tags t JOIN composition_tags t2 ON t2.tag_id = t.tag_id WHERE t.composition_id = $1
-                UNION ALL
-                SELECT c2.id, 'form', 1 FROM me JOIN compositions c2 ON c2.devotional_form = me.devotional_form
+                SELECT c2.id, 'form', 1 FROM me JOIN songs c2 ON c2.devotional_form = me.devotional_form
               ),
               ranked AS (
                 SELECT s.id, array_agg(DISTINCT s.reason) AS reasons, sum(s.w) AS score
                 FROM sig s WHERE s.id <> $1 GROUP BY s.id ORDER BY sum(s.w) DESC, s.id LIMIT $2 * 4
               )
          SELECT c.id, c.title, r.reasons
-         FROM ranked r JOIN compositions c ON c.id = r.id
-         WHERE seo_is_public('composition', c.id)
+         FROM ranked r JOIN songs c ON c.id = r.id
+         WHERE seo_is_public('song', c.id)
          ORDER BY r.score DESC, lower(c.title), c.id LIMIT $2",
     )
     .bind(id)
@@ -450,7 +442,6 @@ pub async fn is_public_batch(conn: &mut PgConnection, entity_type: &str, ids: &[
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct LyricRow {
     pub contribution_id: Uuid,
-    pub recording_id: Uuid,
     pub kind: String,
     pub language: String,
     pub script: String,
@@ -461,15 +452,15 @@ pub struct LyricRow {
 }
 
 /// Published lyrics only, via the single public read model.
-pub async fn lyrics(conn: &mut PgConnection, recording_ids: &[Uuid]) -> Res<Vec<LyricRow>> {
+pub async fn lyrics(conn: &mut PgConnection, song: Uuid) -> Res<Vec<LyricRow>> {
     sqlx::query_as(
-        "SELECT p.contribution_id, p.recording_id, p.type AS kind, coalesce(l.iso639_1, l.iso639_3) AS language,
+        "SELECT p.contribution_id, p.type AS kind, coalesce(l.iso639_1, l.iso639_3) AS language,
                 s.iso15924 AS script, s.is_rtl AS rtl, p.is_primary, p.body, p.revised_at
          FROM published_lyrics p JOIN languages l ON l.id = p.language_id JOIN scripts s ON s.id = p.script_id
-         WHERE p.recording_id = ANY($1)
+         WHERE p.song_id = $1
          ORDER BY p.is_primary DESC, p.type = 'original' DESC, p.revised_at DESC, p.contribution_id LIMIT 20",
     )
-    .bind(recording_ids)
+    .bind(song)
     .fetch_all(conn)
     .await
 }
@@ -485,8 +476,7 @@ pub struct SitemapRow {
 
 pub async fn sitemap_count(conn: &mut PgConnection) -> Res<i64> {
     sqlx::query_scalar(
-        "SELECT (SELECT count(*) FROM compositions WHERE seo_is_public('composition', id))
-              + (SELECT count(*) FROM recordings WHERE seo_is_public('recording', id))
+        "SELECT (SELECT count(*) FROM songs WHERE seo_is_public('song', id))
               + (SELECT count(*) FROM artists WHERE seo_is_public('artist', id))",
     )
     .fetch_one(conn)
@@ -499,11 +489,8 @@ pub async fn sitemap_page(conn: &mut PgConnection, offset: i64, limit: i64) -> R
         "SELECT entity_type, entity_id, lastmod FROM (
              SELECT 'artist' AS entity_type, a.id AS entity_id, a.updated_at AS lastmod FROM artists a WHERE seo_is_public('artist', a.id)
              UNION ALL
-             SELECT 'composition', c.id, greatest(c.updated_at, (SELECT max(k.updated_at) FROM contributions k JOIN recordings r ON r.id = k.recording_id WHERE r.composition_id = c.id AND k.published_revision_id IS NOT NULL))
-             FROM compositions c WHERE seo_is_public('composition', c.id)
-             UNION ALL
-             SELECT 'recording', r.id, greatest(r.updated_at, (SELECT max(k.updated_at) FROM contributions k WHERE k.recording_id = r.id AND k.published_revision_id IS NOT NULL))
-             FROM recordings r WHERE seo_is_public('recording', r.id)
+             SELECT 'song', c.id, greatest(c.updated_at, (SELECT max(k.updated_at) FROM contributions k WHERE k.song_id = c.id AND k.published_revision_id IS NOT NULL))
+             FROM songs c WHERE seo_is_public('song', c.id)
          ) e ORDER BY entity_type, entity_id OFFSET $1 LIMIT $2",
     )
     .bind(offset)

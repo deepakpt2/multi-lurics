@@ -6,14 +6,15 @@ import { push } from "@/test/setup";
 import { parseState, type BrowseFilter, type BrowseState, type FacetResponse, type SongsResponse, type Suggestion } from "@/lib/browse";
 import { BrowseView } from "./browse";
 import { FacetList } from "./facet-list";
-import { DEBOUNCE_MS, FilterSearch } from "./filter-search";
+import { DEBOUNCE_MS, FilterSearch, HeaderSearch } from "./filter-search";
 
 const refresh = vi.fn();
 vi.mock("@/i18n/navigation", async () => {
   const { createElement } = await import("react");
   return {
-    Link: ({ href, children, ...rest }: { href: string; children: React.ReactNode; locale?: string }) => {
+    Link: ({ href, children, ...rest }: { href: string; children: React.ReactNode; locale?: string; prefetch?: boolean }) => {
       delete rest.locale;
+      delete rest.prefetch;
       return createElement("a", { href, ...rest }, children);
     },
     useRouter: () => ({ push, refresh }),
@@ -145,6 +146,70 @@ const song = (title: string, over: Record<string, unknown> = {}) => ({
 const songs = (over: Partial<SongsResponse> = {}): SongsResponse =>
   ({ items: [song("Karunamayane")], page: 1, page_size: 20, total: 1, total_pages: 1, filters: [], ...over }) as SongsResponse;
 
+describe("searching as filtering", () => {
+  const items = [sugg("singer", "yesudas", "Yesudas")];
+  const mocks = () => mockFetch({ "GET /api/v1/browse/suggest": () => json(200, { items }), "POST /api/v1/search/suggest/accepted": () => new Response(null, { status: 204 }) });
+
+  it("Enter without a chosen suggestion searches for the words, keeping the filters", async () => {
+    mocks();
+    const onChange = vi.fn();
+    renderIntl(<FilterSearch state={state("singer=a")} filters={[]} onChange={onChange} />);
+    const box = screen.getByRole("combobox");
+    await userEvent.type(box, " mazha {Enter}");
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ filters: [{ facet: "singer", slug: "a" }], texts: ["mazha"], page: 1 }));
+    expect(box).toHaveValue("");
+    expect(push).not.toHaveBeenCalled();
+    // The same through the button, with the full search still one click away.
+    await userEvent.type(box, "raga");
+    expect(screen.getByRole("link", { name: /Search everything for “raga”/ })).toHaveAttribute("href", "/search?q=raga");
+    await userEvent.click(screen.getByRole("button", { name: "Show songs with “raga”" }));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ texts: ["raga"] }));
+  });
+
+  it("shows searched words as chips beside the filters; they narrow suggestions and are removed first", async () => {
+    const { calls } = mocks();
+    const onChange = vi.fn();
+    renderIntl(<FilterSearch state={state("singer=a&text=mazha")} filters={[filter("singer", "a", "A")]} context={[{ facet: "raga", slug: "mohanam" }]} onChange={onChange} />);
+    const box = screen.getByRole("combobox");
+    await userEvent.type(box, "{Backspace}");
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ texts: [], filters: [{ facet: "singer", slug: "a" }] }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove Words: mazha" }));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ texts: [] }));
+    await userEvent.type(box, "yesu");
+    await screen.findByRole("option");
+    const url = new URL(calls.at(-1)!.url);
+    expect([url.searchParams.getAll("raga"), url.searchParams.getAll("singer"), url.searchParams.getAll("text")]).toEqual([["mohanam"], ["a"], ["mazha"]]);
+  });
+
+  it("never shows a slower, older answer", async () => {
+    const answers: ((r: Response) => void)[] = [];
+    mockFetch({ "GET /api/v1/browse/suggest": () => new Promise<Response>((resolve) => answers.push(resolve)) as never });
+    renderIntl(<FilterSearch state={state("")} filters={[]} onChange={() => {}} />);
+    const box = screen.getByRole("combobox");
+    await userEvent.type(box, "ab");
+    await wait(DEBOUNCE_MS + 20);
+    await userEvent.type(box, "c");
+    await wait(DEBOUNCE_MS + 20);
+    answers.at(-1)!(json(200, { items: [sugg("singer", "new", "Fresh")] }));
+    answers[0](json(200, { items: [sugg("singer", "old", "Stale")] }));
+    expect(await screen.findByRole("option", { name: /Fresh/ })).toBeInTheDocument();
+    expect(screen.queryByText("Stale")).not.toBeInTheDocument();
+  });
+
+  it("in the header, choosing a suggestion opens browse with that filter, and Enter searches everything", async () => {
+    mocks();
+    renderIntl(<HeaderSearch />);
+    const box = screen.getByRole("combobox", { name: "Search lyrics, songs, artists and albums" });
+    await userEvent.type(box, "yesu");
+    await userEvent.click(await screen.findByRole("option", { name: /Singer/ }));
+    expect(push).toHaveBeenLastCalledWith("/browse?singer=yesudas");
+    await userEvent.type(box, "al pha{Enter}");
+    expect(push).toHaveBeenLastCalledWith("/search?q=al%20pha");
+    expect(box).toHaveValue("");
+    expect(screen.queryByRole("list", { name: "Active filters" })).toBeNull();
+  });
+});
+
 describe("browse page", () => {
   it("lists songs with title, singer, album, language and translations, linking to the song page", () => {
     renderIntl(<BrowseView state={state("")} result={{ ok: true, data: songs() }} />);
@@ -155,10 +220,22 @@ describe("browse page", () => {
     expect(within(card).getByText("മലയാളം")).toBeInTheDocument();
     expect(within(card).getByText("English")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "1 song" })).toBeInTheDocument();
-    // Links to every metadata page, singular routes.
-    for (const [name, href] of [["Albums", "/browse/album"], ["Artists", "/browse/artist"], ["Singers", "/browse/singer"], ["Lyricists", "/browse/lyricist"], ["Composers", "/browse/composer"]]) {
-      expect(within(screen.getByRole("navigation", { name: "Browse by" })).getByRole("link", { name })).toHaveAttribute("href", href);
-    }
+  });
+
+  it("has a card for each kind of metadata; a name adds a filter and the card leads to the whole list", () => {
+    const group = (facet: "singer" | "album" | "raga", names: string[], total = names.length) => ({
+      facet,
+      result: { ok: true as const, data: { facet, items: names.map((n) => ({ slug: n.toLowerCase(), label: disp(n), songs: 1 })), page: 1, page_size: 18, total, total_pages: 1, filters: [] } as unknown as FacetResponse },
+    });
+    renderIntl(<BrowseView state={state("album=x&text=rain")} result={{ ok: true, data: songs() }} directory={[group("singer", ["Chithra", "Yesudas"], 40), group("album", ["Y"]), group("raga", [])]} />);
+    const nav = screen.getByRole("navigation", { name: "Browse by" });
+    expect(within(nav).getByRole("link", { name: "Singers (A–Z)" })).toHaveAttribute("href", "/browse/singer?album=x&text=rain");
+    expect(within(nav).getByRole("link", { name: "Chithra" })).toHaveAttribute("href", "/browse?album=x&singer=chithra&text=rain");
+    expect(within(nav).getByRole("link", { name: "Y" })).toHaveAttribute("href", "/browse?album=x&album=y&text=rain");
+    expect(within(nav).getByRole("link", { name: "See all 40" })).toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: "Ragas (A–Z)" })).toBeNull();
+    // With filters chosen the songs come before the cards.
+    expect(screen.getByRole("list", { name: "Songs" }).compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("a person on a card opens that person's own page, whatever filters are chosen", () => {
@@ -205,6 +282,11 @@ describe("metadata page", () => {
     expect(screen.getByRole("link", { name: "Yesudas" })).toHaveAttribute("href", "/browse?album=x&singer=yesudas");
     expect(screen.getByText("2 songs")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "All songs" })).toHaveAttribute("href", "/browse?album=x");
+  });
+
+  it("shows a song type by its name, not its code", () => {
+    renderIntl(<FacetList facet="category" state={state("")} q="" result={{ ok: true, data: facet({ facet: "category", items: [{ slug: "non_film", label: disp("non_film"), songs: 1 }] }) }} />);
+    expect(screen.getByRole("link", { name: "Non-film" })).toBeInTheDocument();
   });
 
   it("translates religion codes, keeps the search text across pages, and has an empty state", () => {

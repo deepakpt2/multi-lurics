@@ -26,20 +26,20 @@ const rev = (id: string, no: number, body: string, over: Record<string, unknown>
   restored_from_revision_id: null, created_by: "u1", created_at: T, published: false, ...over,
 });
 const contribution = (over: Record<string, unknown> = {}) => ({
-  id: "c1", recording_id: "rec1", type: "translation", language: "ar", script: "Arab", dir: "rtl", is_primary: true,
+  id: "c1", song_id: "s1", type: "translation", language: "ar", script: "Arab", dir: "rtl", is_primary: true,
   status: "published", source_contribution_id: null, created_by: "u1", created_at: T, updated_at: T,
   published: rev("r1", 1, "كلمات\nالأغنية", { published: true }), head: null, current_revision_id: null,
   has_unpublished_changes: false, review_note: null, ...over,
 });
-const recording = { id: "rec1", title: "Take", display: disp("Take") };
+const song = { id: "s1", title: "Take", display: disp("Take") };
 const body = async (req: Request) => JSON.parse(await req.clone().text());
 
 describe("lyric editor: new contribution", () => {
   const routes = { "GET /api/v1/languages": () => json(200, languages), "GET /api/v1/scripts": () => json(200, scripts) };
 
   it("types in the script's direction, sends a retry key and goes to the new contribution", async () => {
-    const { calls } = mockFetch({ ...routes, "POST /api/v1/recordings/rec1/contributions": () => json(201, contribution({ id: "c9" })) });
-    renderIntl(<ContributionNew recordingId="rec1" query={{}} />);
+    const { calls } = mockFetch({ ...routes, "POST /api/v1/songs/s1/contributions": () => json(201, contribution({ id: "c9" })) });
+    renderIntl(<ContributionNew songId="s1" query={{}} />);
     const bodyField = await screen.findByLabelText("Lyrics");
     expect(bodyField).toHaveAttribute("dir", "ltr");
     await pickLanguage(screen, "ara", /Arabic/);
@@ -59,10 +59,10 @@ describe("lyric editor: new contribution", () => {
     let n = 0;
     mockFetch({
       ...routes,
-      "POST /api/v1/recordings/rec1/contributions": () =>
+      "POST /api/v1/songs/s1/contributions": () =>
         n++ === 0 ? problem(422, "validation_failed", { errors: [{ field: "body", code: "too_long" }] }) : problem(401, "unauthenticated"),
     });
-    renderIntl(<ContributionNew recordingId="rec1" query={{ language: "mal", script: "Mlym" }} />);
+    renderIntl(<ContributionNew songId="s1" query={{ language: "mal", script: "Mlym" }} />);
     await userEvent.type(await screen.findByLabelText("Lyrics"), "x");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("This is too long.")).toBeInTheDocument();
@@ -77,7 +77,7 @@ describe("contribution detail", () => {
   it("public reader: published text in its own language and direction, no editing or review controls", async () => {
     mockFetch({
       "GET /api/v1/contributions/c1": () => json(200, contribution()),
-      "GET /api/v1/recordings/rec1": () => json(200, recording),
+      "GET /api/v1/songs/s1": () => json(200, song),
       "GET /api/v1/me": () => problem(401, "unauthenticated"),
     });
     renderIntl(<ContributionDetail id="c1" />);
@@ -93,7 +93,7 @@ describe("contribution detail", () => {
     mockFetch({
       "GET /api/v1/contributions/c1": () =>
         json(200, contribution({ status: "pending", current_revision_id: "r2", has_unpublished_changes: true, head: rev("r2", 2, "draft text") })),
-      "GET /api/v1/recordings/rec1": () => json(200, recording),
+      "GET /api/v1/songs/s1": () => json(200, song),
       "GET /api/v1/me": () => json(200, { id: "u1", roles: [] }),
     });
     renderIntl(<ContributionDetail id="c1" />);
@@ -108,7 +108,7 @@ describe("contribution detail", () => {
     const { calls } = mockFetch({
       "GET /api/v1/contributions/c1": () =>
         json(200, contribution({ status: "pending", published: null, current_revision_id: "r1", head: rev("r1", 1, "x"), has_unpublished_changes: true })),
-      "GET /api/v1/recordings/rec1": () => json(200, recording),
+      "GET /api/v1/songs/s1": () => json(200, song),
       "GET /api/v1/me": () => json(200, { id: "m", roles: ["moderator"] }),
       "POST /api/v1/contributions/c1/publish": () => {
         if (stale) {
@@ -166,7 +166,7 @@ describe("edit conflict", () => {
     mockFetch({ "GET /api/v1/contributions/c1": () => json(200, contribution()) });
     renderIntl(<ContributionEdit id="c1" />);
     expect(await screen.findByText(/You can edit only your own contributions/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add an alternative version" })).toHaveAttribute("href", expect.stringContaining("/recordings/rec1/lyrics/new?type=translation&language=ar"));
+    expect(screen.getByRole("link", { name: "Add an alternative version" })).toHaveAttribute("href", expect.stringContaining("/songs/s1/lyrics/new?type=translation&language=ar"));
     expect(screen.queryByLabelText("Lyrics")).not.toBeInTheDocument();
   });
 });
@@ -214,11 +214,11 @@ describe("revision history", () => {
 });
 
 describe("lists and queues", () => {
-  it("recording page lists published lyrics, with an empty state", async () => {
-    mockFetch({ "GET /api/v1/recordings/rec1/contributions": () => json(200, { items: [], next_cursor: null }) });
-    renderIntl(<LyricsSection recordingId="rec1" />);
+  it("a song page lists published lyrics, with an empty state", async () => {
+    mockFetch({ "GET /api/v1/songs/s1/contributions": () => json(200, { items: [], next_cursor: null }) });
+    renderIntl(<LyricsSection songId="s1" />);
     expect(await screen.findByText("No lyrics have been added yet.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add lyrics" })).toHaveAttribute("href", "/recordings/rec1/lyrics/new");
+    expect(screen.getByRole("link", { name: "Add lyrics" })).toHaveAttribute("href", "/songs/s1/lyrics/new");
   });
 
   it("moderation queue: loading, items with a review link, empty and forbidden states", async () => {

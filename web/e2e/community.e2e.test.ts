@@ -6,6 +6,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ApiProblem, call, createApi } from "@/api/client";
+import { newSong } from "./song";
 
 const BASE = process.env.E2E_BASE_URL!;
 const MAILBOX = process.env.E2E_MAILBOX!;
@@ -47,14 +48,16 @@ describe.runIf(BASE && MAILBOX && DB)("comparison and community (live stack)", (
     const author = await signUp(`e2e-cm-a-${stamp}@example.com`);
     const reader = await signUp(`e2e-cm-r-${stamp}@example.com`);
     const moderator = await signUp(`e2e-cm-m-${stamp}@example.com`, "moderator");
-    const work = await call(author.POST("/api/v1/compositions", { body: { title: `Compare ${stamp}` } }));
-    const recording = await call(author.POST("/api/v1/recordings", { body: { composition_id: work.id, title: "Take 1" } }));
-    const lyric = await call(
-      author.POST("/api/v1/recordings/{id}/contributions", {
-        params: { path: { id: recording.id } },
-        body: { type: "original", language: "ml", script: "Mlym", body: "ആദ്യ വരി" },
+    const work = await call(
+      author.POST("/api/v1/songs", {
+        body: newSong({
+          language: "mal", title: `Compare ${stamp}`, originalTitle: "താരതമ്യം",
+          blocks: [{ key: "1", type: "original", language: "", followsSong: true, script: "", body: "ആദ്യ വരി", title: "" }],
+        }),
       }),
     );
+    const [written] = (await call(author.GET("/api/v1/songs/{id}/lyrics", { params: { path: { id: work.id } } }))).items;
+    const lyric = { id: written.contribution.id, current_revision_id: written.revision_id! };
     const resolveIds = (ids: string[]) => call(reader.GET("/api/v1/comparisons/resolve", { params: { query: { ids: ids.join(",") } } }));
 
     // Pending: no text, whoever asks.
@@ -73,7 +76,9 @@ describe.runIf(BASE && MAILBOX && DB)("comparison and community (live stack)", (
     // The compare page itself renders from an address that holds ids only.
     const page = await fetch(`${BASE}/en/compare?c=${lyric.id}`);
     expect(page.status).toBe(200);
-    expect(await page.text()).not.toContain("ആദ്യ വരി");
+    const compare = await page.text();
+    expect(compare).toContain('<p class="muted">Put up to four published versions'); // rendered, not just answered
+    expect(compare).not.toContain("ആദ്യ വരി");
 
     // Community: the author cannot rate; a reader can; a member cannot moderate.
     const own = await author.PUT("/api/v1/contributions/{id}/rating", { params: { path: { id: lyric.id } }, body: { value: 5 } });

@@ -19,6 +19,6 @@ export async function POST(req: Request) {
   if (!Array.isArray(tags) || tags.length > MAX_TAGS || !tags.every((t) => typeof t === "string" && t.length > 0 && t.length <= 300)) {
     return Response.json({ error: "invalid" }, { status: 400 });
   }
-  for (const tag of new Set(tags as string[])) revalidateTag(tag);
+  for (const tag of new Set(tags as string[])) revalidateTag(tag, { expire: 0 });
   return Response.json({ revalidated: tags.length });
 }

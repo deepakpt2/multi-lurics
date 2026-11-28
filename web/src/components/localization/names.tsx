@@ -7,12 +7,14 @@ import type { components } from "@/api/schema";
 import { Link } from "@/i18n/navigation";
 import { Field, formValues, useFieldError, useSubmit } from "../form";
 import { Loaded, useLoad } from "../catalogue/common";
+import { RemoveButton } from "../moderation/remove-button";
+import { useSession } from "../session";
 import { ProblemAlert } from "../states";
 import { languageName } from "./localized";
 import { LanguagePicker } from "./language-picker";
 
 type S = components["schemas"];
-export type EntityType = "composition" | "recording" | "artist" | "album" | "label" | "publisher" | "genre" | "raga" | "deity" | "tag" | "credit_role";
+export type EntityType = "song" | "artist" | "album" | "raga" | "deity" | "tag" | "credit_role";
 export const PROVENANCES = ["original", "human_translation", "transliteration", "community", "imported", "machine"] as const satisfies readonly S["Provenance"][];
 
 export const listLanguages = () => call(api.GET("/api/v1/languages", { params: { query: { limit: 100 } } }));
@@ -170,6 +172,7 @@ function AliasForm({ entityType, entityId, onSaved }: { entityType: EntityType; 
 export function NamesView({ entityType, entityId }: { entityType: EntityType; entityId: string }) {
   const t = useTranslations("localization");
   const uiLocale = useLocale();
+  const { isModerator } = useSession();
   const load = useLoad(`${entityType}/${entityId}`, async () => {
     const path = { entity_type: entityType, entity_id: entityId };
     const [names, aliases] = await Promise.all([
@@ -199,6 +202,7 @@ export function NamesView({ entityType, entityId }: { entityType: EntityType; en
                       {n.is_preferred ? t("preferredSuffix") : ""}
                     </span>
                     {n.source && <span className="muted small"> {t("sourceLabel", { source: n.source })}</span>}
+                    {isModerator && <RemoveButton kind="translation" id={n.id} onRemoved={load.reload} />}
                   </li>
                 ))}
               </ul>
@@ -214,6 +218,7 @@ export function NamesView({ entityType, entityId }: { entityType: EntityType; en
                       {a.alias}
                     </span>
                     <span className="muted small"> {t("sourceLabel", { source: a.source })}</span>
+                    {isModerator && <RemoveButton kind="alias" id={a.id} onRemoved={load.reload} />}
                   </li>
                 ))}
               </ul>

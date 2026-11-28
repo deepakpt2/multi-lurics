@@ -25,27 +25,19 @@ const MAX_QUERY_CHARS: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Group {
-    Compositions,
-    Recordings,
+    Songs,
     Artists,
     Albums,
-    /// Artists credited as writers or translators of a composition.
+    /// Artists credited as music directors or lyricists of a song.
     Contributors,
 }
 
 impl Group {
-    pub const ALL: [Group; 5] = [
-        Self::Compositions,
-        Self::Recordings,
-        Self::Artists,
-        Self::Albums,
-        Self::Contributors,
-    ];
+    pub const ALL: [Group; 4] = [Self::Songs, Self::Artists, Self::Albums, Self::Contributors];
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Compositions => "compositions",
-            Self::Recordings => "recordings",
+            Self::Songs => "songs",
             Self::Artists => "artists",
             Self::Albums => "albums",
             Self::Contributors => "contributors",
@@ -58,8 +50,7 @@ impl Group {
 
     fn entity(self) -> SearchType {
         match self {
-            Self::Compositions => SearchType::Composition,
-            Self::Recordings => SearchType::Recording,
+            Self::Songs => SearchType::Song,
             Self::Artists | Self::Contributors => SearchType::Artist,
             Self::Albums => SearchType::Album,
         }
@@ -68,19 +59,17 @@ impl Group {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SearchType {
-    Composition,
-    Recording,
+    Song,
     Artist,
     Album,
 }
 
 impl SearchType {
-    pub const ALL: [SearchType; 4] = [Self::Composition, Self::Recording, Self::Artist, Self::Album];
+    pub const ALL: [SearchType; 3] = [Self::Song, Self::Artist, Self::Album];
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Composition => "composition",
-            Self::Recording => "recording",
+            Self::Song => "song",
             Self::Artist => "artist",
             Self::Album => "album",
         }
@@ -92,8 +81,7 @@ impl SearchType {
 
     fn entity(self) -> EntityType {
         match self {
-            Self::Composition => EntityType::Composition,
-            Self::Recording => EntityType::Recording,
+            Self::Song => EntityType::Song,
             Self::Artist => EntityType::Artist,
             Self::Album => EntityType::Album,
         }
@@ -262,24 +250,16 @@ pub struct Matched {
 }
 
 #[derive(Debug, Clone)]
-pub struct Parent {
-    pub id: Uuid,
-    pub title: String,
-}
-
-#[derive(Debug, Clone)]
 pub struct Item {
     pub entity: SearchType,
     pub id: Uuid,
     pub display: Display,
     pub matched: Matched,
-    /// Artist kind, album kind.
+    /// Song type, artist kind, album kind.
     pub sub_kind: Option<String>,
-    /// Artist disambiguation, composition ISWC.
+    /// Artist disambiguation, a song's album.
     pub detail: Option<String>,
     pub year: Option<i16>,
-    /// A recording's composition.
-    pub parent: Option<Parent>,
 }
 
 #[derive(Debug, Clone)]
@@ -376,10 +356,6 @@ async fn describe(app: &App, hits: &[Hit], lang: Option<&str>) -> Result<Vec<Ite
                 sub_kind: f.sub_kind.clone(),
                 detail: f.detail.clone(),
                 year: f.year,
-                parent: f
-                    .parent_id
-                    .zip(f.parent_title.clone())
-                    .map(|(id, title)| Parent { id, title }),
             })
         })
         .collect())

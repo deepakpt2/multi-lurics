@@ -1,5 +1,4 @@
-//! Public pages and the sitemap feed behind the web's `/{locale}/song|artist|recording/{slug}`
-//! routes. Public, published-only, cacheable; unknown or unpublished content is a plain 404
+//! Public pages and the sitemap feed behind the web's `/{locale}/song|artist/{slug}` routes. Public, published-only, cacheable; unknown or unpublished content is a plain 404
 //! that is never cached.
 
 use crate::extract::{ApiPath, ApiQuery};
@@ -36,7 +35,7 @@ impl From<Canonical> for PageRef {
 pub struct PageLink {
     pub id: Uuid,
     pub label: Display,
-    /// `song`, `recording` or `artist`.
+    /// `song` or `artist`.
     pub scope: String,
     /// Where it lives; absent when it has no public page.
     pub page: Option<PageRef>,
@@ -62,7 +61,6 @@ pub struct PageCredit {
 #[derive(Serialize, ToSchema)]
 pub struct PageLyric {
     pub id: Uuid,
-    pub recording_id: Uuid,
     /// `original`, `translation` or `transliteration`.
     #[serde(rename = "type")]
     pub kind: String,
@@ -82,9 +80,16 @@ pub struct PageRelated {
     pub reasons: Vec<String>,
 }
 
+/// The album (for a film song, the film) a song is on.
+#[derive(Serialize, ToSchema)]
+pub struct PageAlbum {
+    pub id: Uuid,
+    pub label: Display,
+}
+
 #[derive(Serialize, ToSchema)]
 pub struct PublicPage {
-    /// `song`, `recording` or `artist`.
+    /// `song` or `artist`.
     pub scope: String,
     pub id: Uuid,
     pub locale: String,
@@ -95,14 +100,17 @@ pub struct PublicPage {
     pub x_default: PageRef,
     pub title: Display,
     pub year: Option<i16>,
-    /// ISWC (song), ISRC (recording) or ISNI (artist).
-    pub code: Option<String>,
     /// Artist kind.
     pub kind: Option<String>,
     /// Artist disambiguation.
     pub detail: Option<String>,
-    pub duration_ms: Option<i32>,
-    /// Song only: `mainstream` or `devotional`.
+    /// Song only: its name in its own language.
+    pub original_title: Option<String>,
+    /// Song only: the language it is sung in, as a tag.
+    pub language: Option<String>,
+    /// Song only.
+    pub album: Option<PageAlbum>,
+    /// Song only: `film`, `non_film` or `devotional`.
     pub category: Option<String>,
     /// Song only.
     pub raga: Option<String>,
@@ -122,13 +130,9 @@ pub struct PublicPage {
     pub youtube_id: Option<String>,
     /// Song only: songs that share an album, singer, deity, raga, composer, tag or form with this one.
     pub related: Vec<PageRelated>,
-    /// A recording's song.
-    pub parent: Option<PageLink>,
     pub credits: Vec<PageCredit>,
     /// An artist's songs.
     pub songs: Vec<PageLink>,
-    /// A song's or an artist's recordings.
-    pub recordings: Vec<PageLink>,
     /// Published lyrics only.
     pub lyrics: Vec<PageLyric>,
     pub updated_at: DateTime<Utc>,
@@ -145,10 +149,14 @@ impl From<uc::Page> for PublicPage {
             x_default: p.x_default.into(),
             title: p.title.into(),
             year: p.year,
-            code: p.code,
             kind: p.kind,
             detail: p.detail,
-            duration_ms: p.duration_ms,
+            original_title: p.original_title,
+            language: p.language,
+            album: p.album.map(|a| PageAlbum {
+                id: a.id,
+                label: a.label.into(),
+            }),
             category: p.category,
             raga: p.raga,
             religion: p.religion,
@@ -166,7 +174,6 @@ impl From<uc::Page> for PublicPage {
                     reasons: r.reasons,
                 })
                 .collect(),
-            parent: p.parent.map(Into::into),
             credits: p
                 .credits
                 .into_iter()
@@ -176,13 +183,11 @@ impl From<uc::Page> for PublicPage {
                 })
                 .collect(),
             songs: p.songs.into_iter().map(Into::into).collect(),
-            recordings: p.recordings.into_iter().map(Into::into).collect(),
             lyrics: p
                 .lyrics
                 .into_iter()
                 .map(|l| PageLyric {
                     id: l.id,
-                    recording_id: l.recording_id,
                     kind: l.kind,
                     language: l.language,
                     script: l.script,
@@ -218,7 +223,7 @@ fn encode(s: &str) -> String {
 }
 
 #[utoipa::path(get, path = "/api/v1/pages/{scope}/{slug}", operation_id = "get_public_page", tag = "seo",
-    params(("scope" = String, Path, description = "`song`, `recording` or `artist`"), ("slug" = String, Path, description = "Unicode slug, percent-encoded"), PageQuery),
+    params(("scope" = String, Path, description = "`song` or `artist`"), ("slug" = String, Path, description = "Unicode slug, percent-encoded"), PageQuery),
     responses(
         (status = 200, body = PublicPage, description = "Published content only."),
         (status = 301, body = PageRef, description = "Not the canonical address (an old slug, another spelling, or a locale without content). Body and `Location` name the canonical one."),
@@ -263,7 +268,7 @@ pub struct SitemapQuery {
 
 #[derive(Serialize, ToSchema)]
 pub struct SitemapItem {
-    /// `song`, `recording` or `artist`.
+    /// `song` or `artist`.
     pub scope: String,
     pub id: Uuid,
     pub lastmod: DateTime<Utc>,

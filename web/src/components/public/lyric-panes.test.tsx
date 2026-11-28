@@ -6,7 +6,7 @@ import { READING_KEY, type Lyric } from "@/lib/lyric-panes";
 import { LyricPanes } from "./lyric-panes";
 
 const lyric = (id: string, type: string, language: string, body: string, script = "Mlym"): Lyric =>
-  ({ id, recording_id: "r1", type, language, script, dir: "ltr", is_primary: id === "a", body, revised_at: "2026-01-01T00:00:00Z" }) as Lyric;
+  ({ id, type, language, script, dir: "ltr", is_primary: id === "a", body, revised_at: "2026-01-01T00:00:00Z" }) as Lyric;
 const lyrics = [
   lyric("a", "original", "ml", "കാറ്റിൻ മൊഴി"),
   lyric("b", "translation", "en", "Words of the wind", "Latn"),

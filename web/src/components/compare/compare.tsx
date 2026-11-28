@@ -7,26 +7,17 @@ import type { components } from "@/api/schema";
 import { Picker, Verbatim } from "../catalogue/common";
 import { EmptyState, LoadingState, ProblemAlert } from "../states";
 import { languageName } from "../localization/localized";
+import { MAX_PANELS } from "@/lib/compare-ids";
 
 type S = components["schemas"];
 type Item = S["ContributionSummary"];
 type Panel = S["ResolvedPanel"];
 
-export const MAX_PANELS = 4;
 const idsParam = (ids: string[]) => ids.join(",");
 
-/** The URL carries contribution ids and nothing else; lyric text never goes into an address. */
-export function parseIds(raw: string | null | undefined): string[] {
-  return (raw ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .slice(0, MAX_PANELS);
-}
+// ---------- one panel's picker: song → type → language → script → exact contribution ----------
 
-// ---------- one panel's picker: recording → type → language → script → exact contribution ----------
-
-type Pick = { recording?: { id: string; label: string } };
+type Pick = { song?: { id: string; label: string } };
 
 /**
  * Chooses one published contribution. Each panel is independent, and the last step is the
@@ -45,14 +36,14 @@ export function PanelPicker({ onSelect, onCancel }: { onSelect: (contributionId:
   const [script, setScript] = useState("");
 
   const choose = async (o: { id: string; label: string }) => {
-    setPick({ recording: o });
+    setPick({ song: o });
     setItems(null);
     setKind("");
     setLanguage("");
     setScript("");
     setError(undefined);
     try {
-      const page = await call(api.GET("/api/v1/recordings/{id}/contributions", { params: { path: { id: o.id }, query: { limit: 100 } } }));
+      const page = await call(api.GET("/api/v1/songs/{id}/contributions", { params: { path: { id: o.id }, query: { limit: 100 } } }));
       setItems(page.items.filter((c) => c.status === "published"));
     } catch (e) {
       setError(e);
@@ -67,20 +58,20 @@ export function PanelPicker({ onSelect, onCancel }: { onSelect: (contributionId:
   return (
     <div className="panel-picker">
       <Picker
-        label={t("recording")}
+        label={t("song")}
         search={async (prefix) => {
-          const page = await call(api.GET("/api/v1/recordings", { params: { query: { prefix, limit: 8 } } }));
+          const page = await call(api.GET("/api/v1/songs", { params: { query: { prefix, limit: 8 } } }));
           return page.items.map((r) => ({ id: r.id, label: r.display.text || r.title }));
         }}
         onPick={choose}
       />
-      {pick.recording && (
+      {pick.song && (
         <p className="muted small">
-          {t("recordingChosen")} <Verbatim>{pick.recording.label}</Verbatim>
+          {t("songChosen")} <Verbatim>{pick.song.label}</Verbatim>
         </p>
       )}
       {error !== undefined && <ProblemAlert error={error} />}
-      {pick.recording && items === null && error === undefined && <LoadingState />}
+      {pick.song && items === null && error === undefined && <LoadingState />}
       {items && items.length === 0 && <EmptyState title={t("noPublished")} />}
       {items && items.length > 0 && (
         <div className="panel-fields">
@@ -154,13 +145,12 @@ function PanelView({ panel, onRemove, onChange, index }: { panel: Panel; onRemov
       {c ? (
         <>
           <header className="compare-head">
-            <h2 dir="auto" translate="no">{c.composition_title}</h2>
+            <h2 dir="auto" translate="no">{c.song_title}</h2>
             <p className="meta">
               <span className="badge">{tl(`types.${c.type as "original"}`)}</span>{" "}
               <span lang={c.language}>{languageName(c.language, locale)}</span>{tl("separator")}{c.script}{" "}
               <span className={c.is_primary ? "badge badge-primary" : "badge"}>{c.is_primary ? t("primary") : t("alternativeShort")}</span>
             </p>
-            <p className="muted small" dir="auto">{c.recording_title}</p>
           </header>
           {/* The text's own language and direction, never the interface's. */}
           <pre className="lyrics" lang={c.language} dir={c.dir} translate="no" data-testid={`panel-body-${index}`}>

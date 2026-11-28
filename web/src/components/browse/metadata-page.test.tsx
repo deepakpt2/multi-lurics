@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { json, mockFetch, renderIntl } from "@/test/utils";
+import { push } from "@/test/setup";
 import type { BrowseSong, SongsResponse } from "@/lib/browse";
 import { MetadataPage, groupByAlbum } from "./metadata-page";
 
@@ -46,7 +48,7 @@ describe("a metadata page", () => {
     // Metadata inside the page links to its own page too.
     expect(within(album).getAllByRole("link", { name: "Chithra" })[0]).toHaveAttribute("href", "/browse/singer/chithra");
     expect(screen.getByRole("heading", { name: "Not on an album" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Filter songs" })).toHaveAttribute("href", "/browse?singer=chithra");
+    expect(screen.getByRole("combobox", { name: "Search songs, singers, albums and more" })).toBeInTheDocument();
     // "Add a song here" opens the one contribution form with this singer filled in.
     expect(screen.getByRole("link", { name: "Add a song here" })).toHaveAttribute("href", "/contribute?singer=a1&singer_name=Chithra");
   });
@@ -58,6 +60,27 @@ describe("a metadata page", () => {
     expect(screen.getByText("Soundtrack · 1989")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Add a song here" })).toHaveAttribute("href", "/contribute?album=a1&album_name=Kireedam");
     expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
+  });
+
+  it("filters its own songs: more filters stay on the page, another album moves to that album", async () => {
+    const suggestion = (kind: string, slug: string, text: string) => ({ kind, slug, label: disp(text), matched: text, via: "name" });
+    const { calls } = mockFetch({
+      "GET /api/v1/me": () => json(401, {}),
+      "GET /api/v1/browse/suggest": () => json(200, { items: [suggestion("raga", "mohanam", "Mohanam"), suggestion("album", "chithram", "Chithram")] }),
+      "POST /api/v1/search/suggest/accepted": () => new Response(null, { status: 204 }),
+    });
+    const own = filter({ facet: "album", slug: "kireedam", label: disp("Kireedam"), kind: "soundtrack", detail: null });
+    renderIntl(<MetadataPage facet="album" slug="kireedam" state={{ ...state, pageSize: 20, texts: ["kannum"] }} result={{ ok: true, data: data([song("Kannum", "Kireedam")], { filters: [own] as never }) }} />);
+    expect(screen.getByRole("heading", { name: "1 song" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove Words: kannum" })).toBeInTheDocument();
+    const box = screen.getByRole("combobox");
+    await userEvent.type(box, "ch");
+    await userEvent.click(await screen.findByRole("option", { name: /Mohanam/ }));
+    expect(push.mock.calls.at(-1)![0]).toBe("/browse/album/kireedam?raga=mohanam&text=kannum");
+    expect(new URL(calls.find((c) => c.url.includes("suggest?"))!.url).searchParams.get("album")).toBe("kireedam");
+    await userEvent.type(box, "ch");
+    await userEvent.click(await screen.findByRole("option", { name: /Chithram/ }));
+    expect(String(push.mock.calls.at(-1)![0])).toContain("/browse/album/chithram?text=kannum");
   });
 
   it("a coded value such as a devotional form is shown by its translated name", () => {

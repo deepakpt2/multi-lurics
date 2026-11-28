@@ -9,7 +9,18 @@ pub struct Config {
     pub app_base_url: Url,
     pub session_ttl_hours: i64,
     pub cookie_secure: bool,
+    /// Most database connections this process opens (the API pool).
     pub db_max_connections: u32,
+    /// The worker's own limit: it handles one event at a time, so it needs few.
+    pub worker_db_max_connections: u32,
+    /// Connections kept open while idle, so a quiet service answers without reconnecting.
+    pub db_min_connections: u32,
+    /// How long a request waits for a free connection before failing, in seconds.
+    pub db_acquire_timeout_secs: u64,
+    /// An idle connection beyond the minimum is closed after this many seconds.
+    pub db_idle_timeout_secs: u64,
+    /// Every connection is replaced after this many seconds (follows failovers, bounds server-side memory).
+    pub db_max_lifetime_secs: u64,
     pub dev_mailbox_dir: Option<String>,
     /// Requests per minute per client for typeahead endpoints.
     pub search_rate_per_min: u32,
@@ -122,6 +133,21 @@ impl Config {
         if db_max_connections == 0 {
             errs.push("LYRICS_DB_MAX_CONNECTIONS must be at least 1".into());
         }
+        let mut within = |key: &str, default: &str, range: std::ops::RangeInclusive<u64>| -> u64 {
+            let value: Option<u64> = parse_or(&mut errs, get(key), key, default);
+            if value.is_some_and(|v| !range.contains(&v)) {
+                errs.push(format!("{key} must be between {} and {}", range.start(), range.end()));
+            }
+            value.unwrap_or(*range.start())
+        };
+        let worker_db_max_connections = within("LYRICS_WORKER_DB_MAX_CONNECTIONS", "2", 1..=100) as u32;
+        let db_min_connections = within("LYRICS_DB_MIN_CONNECTIONS", "1", 0..=1000) as u32;
+        let db_acquire_timeout_secs = within("LYRICS_DB_ACQUIRE_TIMEOUT_SECS", "5", 1..=60);
+        let db_idle_timeout_secs = within("LYRICS_DB_IDLE_TIMEOUT_SECS", "600", 10..=86_400);
+        let db_max_lifetime_secs = within("LYRICS_DB_MAX_LIFETIME_SECS", "1800", 30..=86_400);
+        if db_max_connections > 0 && db_min_connections > db_max_connections {
+            errs.push("LYRICS_DB_MIN_CONNECTIONS must not exceed LYRICS_DB_MAX_CONNECTIONS".into());
+        }
 
         let search_rate_per_min: u32 = parse_or(
             &mut errs,
@@ -233,6 +259,11 @@ impl Config {
             session_ttl_hours,
             cookie_secure,
             db_max_connections,
+            worker_db_max_connections,
+            db_min_connections,
+            db_acquire_timeout_secs,
+            db_idle_timeout_secs,
+            db_max_lifetime_secs,
             dev_mailbox_dir: get("LYRICS_DEV_MAILBOX_DIR"),
             search_rate_per_min,
             auth_rate_per_min,
@@ -353,6 +384,32 @@ mod tests {
             ("LYRICS_DB_MAX_CONNECTIONS", "0"),
         ]);
         let ConfigError(errs) = cfg(&pairs).unwrap_err();
+        assert_eq!(errs.len(), 4, "{errs:?}");
+    }
+
+    #[test]
+    fn pool_settings_have_defaults_and_limits() {
+        let c = cfg(OK).unwrap();
+        assert_eq!(
+            (c.db_max_connections, c.worker_db_max_connections, c.db_min_connections),
+            (10, 2, 1)
+        );
+        assert_eq!(
+            (
+                c.db_acquire_timeout_secs,
+                c.db_idle_timeout_secs,
+                c.db_max_lifetime_secs
+            ),
+            (5, 600, 1800)
+        );
+        let mut bad = OK.to_vec();
+        bad.extend([
+            ("LYRICS_DB_MIN_CONNECTIONS", "11"),
+            ("LYRICS_DB_ACQUIRE_TIMEOUT_SECS", "0"),
+            ("LYRICS_DB_MAX_LIFETIME_SECS", "soon"),
+            ("LYRICS_WORKER_DB_MAX_CONNECTIONS", "0"),
+        ]);
+        let ConfigError(errs) = cfg(&bad).unwrap_err();
         assert_eq!(errs.len(), 4, "{errs:?}");
     }
 

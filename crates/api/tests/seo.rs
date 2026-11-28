@@ -82,35 +82,20 @@ async fn artist(w: &World, name: &str) -> Value {
     res.body
 }
 
-async fn song(w: &World, title: &str, credits: Value) -> Value {
-    let res = post(
-        &w.r,
-        "/api/v1/compositions",
-        json!({ "title": title, "credits": credits }),
-        Some(&w.member),
-    )
-    .await;
-    assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
-    res.body
-}
-
-async fn recording(w: &World, comp: &Value, title: &str) -> Value {
-    let res = post(
-        &w.r,
-        "/api/v1/recordings",
-        json!({ "composition_id": comp["id"], "title": title }),
-        Some(&w.member),
-    )
-    .await;
-    assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
-    res.body
+/// A song without lyrics; `extra` adds fields of the new-song request.
+async fn song(w: &World, pool: &PgPool, title: &str, extra: Value) -> Value {
+    let mut body = json!({ "title": title });
+    for (k, v) in extra.as_object().unwrap() {
+        body[k] = v.clone();
+    }
+    new_song(pool, &w.member, body).await
 }
 
 /// A moderator's lyric publishes at once (the default trust policy).
-async fn publish(w: &World, rec: &Value, body: &str) -> Value {
+async fn publish(w: &World, song: &Value, body: &str) -> Value {
     let res = post(
         &w.r,
-        &format!("/api/v1/recordings/{}/contributions", id(rec)),
+        &format!("/api/v1/songs/{}/contributions", id(song)),
         json!({ "type": "original", "language": "ml", "script": "Mlym", "body": body }),
         Some(&w.moderator),
     )
@@ -119,13 +104,11 @@ async fn publish(w: &World, rec: &Value, body: &str) -> Value {
     res.body
 }
 
-/// A published song with one recording.
-async fn published_song(w: &World, pool: &PgPool, title: &str, credits: Value) -> (Value, Value) {
-    let c = song(w, title, credits).await;
-    let r = recording(w, &c, "Take 1").await;
-    publish(w, &r, "വരികൾ").await;
+async fn published_song(w: &World, pool: &PgPool, title: &str, extra: Value) -> Value {
+    let s = song(w, pool, title, extra).await;
+    publish(w, &s, "വരികൾ").await;
     index(pool).await;
-    (c, r)
+    s
 }
 
 async fn page(w: &World, scope: &str, locale: &str, slug: &str) -> Res {
@@ -184,11 +167,11 @@ async fn localize(
 async fn a_published_song_gets_a_readable_title_url_that_resolves_to_its_stable_id(pool: PgPool) {
     let w = world(&pool).await;
     let singer = artist(&w, "A. R. Rahman").await;
-    let (c, r) = published_song(
+    let c = published_song(
         &w,
         &pool,
         "Kaatrin Mozhi (Live)",
-        json!([{ "artist_id": singer["id"], "role": "composer" }]),
+        json!({ "composers": [{ "id": singer["id"] }], "album": { "name": "Mozhi" } }),
     )
     .await;
     assert_eq!(
@@ -213,7 +196,12 @@ async fn a_published_song_gets_a_readable_title_url_that_resolves_to_its_stable_
         res.body["credits"][0]["artist"]["page"],
         json!({ "locale": "en", "slug": "a-r-rahman" })
     );
-    assert_eq!(res.body["recordings"][0]["id"], r["id"]);
+    // The page carries the song's own facts.
+    assert_eq!(
+        (res.body["language"].clone(), res.body["category"].clone()),
+        (json!("en"), json!("non_film"))
+    );
+    assert_eq!(res.body["album"]["label"]["text"], "Mozhi");
     assert_eq!(res.body["lyrics"][0]["body"], "വരികൾ");
     assert_eq!(res.body["lyrics"][0]["dir"], "ltr");
     assert!(res.headers[header::CACHE_CONTROL]
@@ -224,11 +212,9 @@ async fn a_published_song_gets_a_readable_title_url_that_resolves_to_its_stable_
     let art = page(&w, "artist", "en", "a-r-rahman").await;
     assert_eq!(art.body["id"], singer["id"]);
     assert_eq!(art.body["songs"][0]["page"]["slug"], "kaatrin-mozhi-live");
-    let rec = page(&w, "recording", "en", "take-1").await;
-    assert_eq!(
-        (rec.body["id"].clone(), rec.body["parent"]["id"].clone()),
-        (r["id"].clone(), c["id"].clone())
-    );
+    page(&w, "recording", "en", "kaatrin-mozhi-live")
+        .await
+        .assert_problem(StatusCode::NOT_FOUND, "not_found");
     // A scope is a namespace: an artist slug is not a song.
     page(&w, "song", "en", "a-r-rahman")
         .await
@@ -244,12 +230,11 @@ async fn a_published_song_gets_a_readable_title_url_that_resolves_to_its_stable_
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
 async fn unpublished_content_has_no_url_and_a_404_is_never_cacheable(pool: PgPool) {
     let w = world(&pool).await;
-    let c = song(&w, "Hidden Draft", json!([])).await;
-    let r = recording(&w, &c, "Draft Take").await;
+    let c = song(&w, &pool, "Hidden Draft", json!({})).await;
     // A member's lyric is pending: no page, no slug.
     let draft = post(
         &w.r,
-        &format!("/api/v1/recordings/{}/contributions", id(&r)),
+        &format!("/api/v1/songs/{}/contributions", id(&c)),
         json!({ "type": "original", "language": "ml", "script": "Mlym", "body": "സ്വകാര്യം" }),
         Some(&w.member),
     )
@@ -267,7 +252,7 @@ async fn unpublished_content_has_no_url_and_a_404_is_never_cacheable(pool: PgPoo
     );
 
     // Published: it appears. Withdrawn again: it disappears at once, history stays for later.
-    let lyric = publish(&w, &r, "പ്രസിദ്ധീകരിച്ചത്").await;
+    let lyric = publish(&w, &c, "പ്രസിദ്ധീകരിച്ചത്").await;
     index(&pool).await;
     assert_eq!(page(&w, "song", "en", "hidden-draft").await.status, StatusCode::OK);
     assert!(!page(&w, "song", "en", "hidden-draft")
@@ -285,7 +270,7 @@ async fn unpublished_content_has_no_url_and_a_404_is_never_cacheable(pool: PgPoo
         .await
         .assert_problem(StatusCode::NOT_FOUND, "not_found");
     index(&pool).await;
-    page(&w, "recording", "en", "draft-take")
+    page(&w, "song", "en", "hidden-draft")
         .await
         .assert_problem(StatusCode::NOT_FOUND, "not_found");
     assert!(
@@ -297,15 +282,15 @@ async fn unpublished_content_has_no_url_and_a_404_is_never_cacheable(pool: PgPoo
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
 async fn editing_a_title_keeps_the_old_url_alive_with_a_301_and_history_is_retained(pool: PgPool) {
     let w = world(&pool).await;
-    let (c, _) = published_song(&w, &pool, "Old Title", json!([])).await;
+    let c = published_song(&w, &pool, "Old Title", json!({})).await;
     let cid = id(&c);
-    let uri = format!("/api/v1/compositions/{cid}");
+    let uri = format!("/api/v1/songs/{cid}");
     let edit = |title: &'static str, version: i64| {
         send(
             &w.r,
             Method::PATCH,
             &uri,
-            Some(json!({ "title": title, "credits": [], "expected_version": version })),
+            Some(json!({ "title": title, "expected_version": version })),
             Some(&w.member),
         )
     };
@@ -356,8 +341,8 @@ async fn editing_a_title_keeps_the_old_url_alive_with_a_301_and_history_is_retai
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
 async fn collisions_are_resolved_the_same_way_every_time(pool: PgPool) {
     let w = world(&pool).await;
-    let (a, _) = published_song(&w, &pool, "Moonlight", json!([])).await;
-    let (b, _) = published_song(&w, &pool, "Moonlight", json!([])).await;
+    let a = published_song(&w, &pool, "Moonlight", json!({})).await;
+    let b = published_song(&w, &pool, "Moonlight", json!({})).await;
     let (sa, sb) = (
         slug_of(&pool, &id(&a), "en").await.unwrap(),
         slug_of(&pool, &id(&b), "en").await.unwrap(),
@@ -366,31 +351,28 @@ async fn collisions_are_resolved_the_same_way_every_time(pool: PgPool) {
     assert_eq!(sb, format!("moonlight-{}", &id(&b).replace('-', "")[..8]));
     // Re-running the sync (redelivery, another worker) never flips them.
     for _ in 0..3 {
-        sqlx::query("INSERT INTO outbox (topic, aggregate_type, aggregate_id, payload) SELECT 'search.reindex', 'composition', id, '{}' FROM compositions").execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO outbox (topic, aggregate_type, aggregate_id, payload) SELECT 'search.reindex', 'song', id, '{}' FROM songs").execute(&pool).await.unwrap();
         index(&pool).await;
     }
     assert_eq!(slug_of(&pool, &id(&a), "en").await.unwrap(), sa);
     assert_eq!(slug_of(&pool, &id(&b), "en").await.unwrap(), sb);
     assert_eq!(page(&w, "song", "en", &sb).await.body["id"], b["id"]);
 
-    // Reserved words and slug-less titles never take a bare route name or an empty slug.
-    let (s, _) = published_song(&w, &pool, "Search", json!([])).await;
+    // Reserved words never take a bare route name.
+    let s = published_song(&w, &pool, "Search", json!({})).await;
     assert!(slug_of(&pool, &id(&s), "en").await.unwrap().starts_with("search-"));
-    let (p, _) = published_song(&w, &pool, "?!?", json!([])).await;
-    assert!(slug_of(&pool, &id(&p), "en").await.unwrap().starts_with("id-"));
 
     // Two syncs of equal titles racing each other: exactly one plain slug, no error, no duplicate.
-    let x = song(&w, "Racing Title", json!([])).await;
-    let y = song(&w, "Racing Title", json!([])).await;
+    let x = song(&w, &pool, "Racing Title", json!({})).await;
+    let y = song(&w, &pool, "Racing Title", json!({})).await;
     for c in [&x, &y] {
-        let r = recording(&w, c, "Take").await;
-        publish(&w, &r, "വരി").await;
+        publish(&w, c, "വരി").await;
     }
     let sync = |e: String| {
         let pool = pool.clone();
         async move {
             let mut tx = pool.begin().await.unwrap();
-            infrastructure::seo::sync(&mut tx, "composition", Uuid::parse_str(&e).unwrap()).await?;
+            infrastructure::seo::sync(&mut tx, "song", Uuid::parse_str(&e).unwrap()).await?;
             tx.commit().await
         }
     };
@@ -421,7 +403,7 @@ async fn collisions_are_resolved_the_same_way_every_time(pool: PgPool) {
 async fn canonical_and_hreflang_cover_only_locales_that_have_content_including_non_latin(pool: PgPool) {
     native_script_addresses(&pool).await;
     let w = world(&pool).await;
-    let (c, _) = published_song(&w, &pool, "Kaatrin Mozhi", json!([])).await;
+    let c = published_song(&w, &pool, "Kaatrin Mozhi", json!({})).await;
     let cid = id(&c);
     // English only so far: Arabic has no content, so there is no Arabic alternate.
     let en = page(&w, "song", "en", "kaatrin-mozhi").await;
@@ -435,17 +417,7 @@ async fn canonical_and_hreflang_cover_only_locales_that_have_content_including_n
     assert_eq!(ar.body, json!({ "locale": "en", "slug": "kaatrin-mozhi" }));
 
     // A pending Arabic title is not content; a verified one is.
-    localize(
-        &pool,
-        "composition",
-        &cid,
-        "ara",
-        "Arab",
-        "كاترين موزي",
-        "pending",
-        w.admin_id,
-    )
-    .await;
+    localize(&pool, "song", &cid, "ara", "Arab", "كاترين موزي", "pending", w.admin_id).await;
     index(&pool).await;
     assert_eq!(slug_of(&pool, &cid, "ar").await, None);
     sqlx::query("UPDATE entity_localizations SET verification_state = 'verified', verified_by = $1, verified_at = now() WHERE name = 'كاترين موزي'")
@@ -499,13 +471,14 @@ async fn canonical_and_hreflang_cover_only_locales_that_have_content_including_n
 async fn native_scripts_and_spelling_variants_have_one_url(pool: PgPool) {
     native_script_addresses(&pool).await;
     let w = world(&pool).await;
-    let (c, _) = published_song(&w, &pool, "കാറ്റിൻ മൊഴി", json!([])).await;
-    let slug = slug_of(&pool, &id(&c), "en").await.unwrap();
+    let singer = artist(&w, "കാറ്റിൻ മൊഴി").await;
+    published_song(&w, &pool, "Latin Name", json!({ "singers": [{ "id": singer["id"] }] })).await;
+    let slug = slug_of(&pool, &id(&singer), "en").await.unwrap();
     assert_eq!(
         slug, "കാറ്റിൻ-മൊഴി",
         "the native script is kept, virama and vowel signs intact"
     );
-    assert_eq!(page(&w, "song", "en", &slug).await.body["id"], c["id"]);
+    assert_eq!(page(&w, "artist", "en", &slug).await.body["id"], singer["id"]);
     // Decomposed Unicode or upper case are variants of the same slug and redirect to the exact one.
     let decomposed: String = {
         use unicode_normalization::UnicodeNormalization;
@@ -513,12 +486,10 @@ async fn native_scripts_and_spelling_variants_have_one_url(pool: PgPool) {
     };
     if decomposed != slug {
         assert_eq!(
-            page(&w, "song", "en", &decomposed).await.status,
+            page(&w, "artist", "en", &decomposed).await.status,
             StatusCode::MOVED_PERMANENTLY
         );
     }
-    let (l, _) = published_song(&w, &pool, "Latin Name", json!([])).await;
-    let _ = l;
     let upper = page(&w, "song", "en", "LATIN-Name").await;
     assert_eq!(
         (upper.status, upper.body),
@@ -535,11 +506,11 @@ async fn a_merged_artist_url_redirects_to_the_survivor(pool: PgPool) {
     let keep = artist(&w, "Ilaiyaraaja").await;
     let dup = artist(&w, "Ilayaraja").await;
     for a in [&keep, &dup] {
-        let (_, _) = published_song(
+        published_song(
             &w,
             &pool,
             &format!("Song of {}", a["name"].as_str().unwrap()),
-            json!([{ "artist_id": a["id"], "role": "composer" }]),
+            json!({ "composers": [{ "id": a["id"] }] }),
         )
         .await;
     }
@@ -574,12 +545,13 @@ async fn a_merged_artist_url_redirects_to_the_survivor(pool: PgPool) {
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
 async fn the_sitemap_lists_published_pages_once_with_content_locale_alternates(pool: PgPool) {
     let w = world(&pool).await;
-    let (c, _) = published_song(&w, &pool, "First Song", json!([])).await;
-    published_song(&w, &pool, "Second Song", json!([])).await;
-    song(&w, "Never Published", json!([])).await;
+    let singer = artist(&w, "Chitra").await;
+    let c = published_song(&w, &pool, "First Song", json!({ "singers": [{ "id": singer["id"] }] })).await;
+    published_song(&w, &pool, "Second Song", json!({})).await;
+    song(&w, &pool, "Never Published", json!({})).await;
     localize(
         &pool,
-        "composition",
+        "song",
         &id(&c),
         "ara",
         "Arab",
@@ -592,13 +564,13 @@ async fn the_sitemap_lists_published_pages_once_with_content_locale_alternates(p
 
     let sm = get(&w.r, "/api/v1/sitemap", None).await;
     assert_eq!(sm.status, StatusCode::OK, "{}", sm.body);
-    // 2 songs and 2 recordings; the unpublished song is absent.
+    // 2 songs and the singer of one; the unpublished song is absent.
     assert_eq!(
         (sm.body["total"].clone(), sm.body["pages"].clone()),
-        (json!(4), json!(1))
+        (json!(3), json!(1))
     );
     let items = sm.body["items"].as_array().unwrap();
-    assert_eq!(items.len(), 4);
+    assert_eq!(items.len(), 3);
     let first = items.iter().find(|i| i["id"] == c["id"]).unwrap();
     assert_eq!(first["canonical"], json!({ "locale": "en", "slug": "first-song" }));
     assert_eq!(first["alternates"].as_array().unwrap().len(), 2);
@@ -610,7 +582,7 @@ async fn the_sitemap_lists_published_pages_once_with_content_locale_alternates(p
     assert!(items.iter().all(|i| !i.to_string().contains("never-published")));
 
     // Pages of a configurable size cover every entry exactly once.
-    sqlx::query("UPDATE settings SET value = jsonb_set(value, '{sitemap_page_size}', '3') WHERE key = 'seo'")
+    sqlx::query("UPDATE settings SET value = jsonb_set(value, '{sitemap_page_size}', '2') WHERE key = 'seo'")
         .execute(&pool)
         .await
         .unwrap();
@@ -626,7 +598,7 @@ async fn the_sitemap_lists_published_pages_once_with_content_locale_alternates(p
     let n = seen.len();
     seen.sort();
     seen.dedup();
-    assert_eq!((n, seen.len()), (4, 4));
+    assert_eq!((n, seen.len()), (3, 3));
     get(&w.r, "/api/v1/sitemap?page=-1", None)
         .await
         .assert_problem(StatusCode::UNPROCESSABLE_ENTITY, "validation_failed");
@@ -670,12 +642,11 @@ async fn publishing_and_slug_changes_invalidate_exactly_the_affected_pages(pool:
         url,
         secret: "s3cret-s3cret-s3cret".into(),
     };
-    let c = song(&w, "Fresh Song", json!([])).await;
-    let r = recording(&w, &c, "Take 1").await;
+    let c = song(&w, &pool, "Fresh Song", json!({})).await;
     index_with(&pool, Some(rv.clone())).await.unwrap();
     // Nothing is published yet: the worker still reports, so a cached 404 can never outlive a publish.
     seen.lock().unwrap().clear();
-    publish(&w, &r, "വരി").await;
+    publish(&w, &c, "വരി").await;
     index_with(&pool, Some(rv.clone())).await.unwrap();
     let calls = seen.lock().unwrap().clone();
     assert!(!calls.is_empty());
@@ -686,7 +657,6 @@ async fn publishing_and_slug_changes_invalidate_exactly_the_affected_pages(pool:
         format!("entity:{}", id(&c)),
         "slug:song:en:fresh-song".into(),
         "slug:song:ar:fresh-song".into(),
-        "slug:recording:en:take-1".into(),
         "sitemap".into(),
     ] {
         assert!(all.contains(&tag), "missing {tag} in {all}");
@@ -697,8 +667,8 @@ async fn publishing_and_slug_changes_invalidate_exactly_the_affected_pages(pool:
     send(
         &w.r,
         Method::PATCH,
-        &format!("/api/v1/compositions/{}", id(&c)),
-        Some(json!({ "title": "Renamed Song", "credits": [], "expected_version": 1 })),
+        &format!("/api/v1/songs/{}", id(&c)),
+        Some(json!({ "title": "Renamed Song", "expected_version": 1 })),
         Some(&w.member),
     )
     .await;
@@ -723,12 +693,12 @@ async fn publishing_and_slug_changes_invalidate_exactly_the_affected_pages(pool:
 async fn a_failed_invalidation_is_retried_not_dropped(pool: PgPool) {
     let w = world(&pool).await;
     let (url, _) = mock_web("500 Internal Server Error").await;
-    let (c, _) = published_song(&w, &pool, "Retry Me", json!([])).await;
+    let c = published_song(&w, &pool, "Retry Me", json!({})).await;
     sqlx::query("UPDATE outbox SET processed_at = now()")
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO outbox (topic, aggregate_type, aggregate_id, payload) VALUES ('search.reindex', 'composition', $1::uuid, '{}')").bind(id(&c)).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO outbox (topic, aggregate_type, aggregate_id, payload) VALUES ('search.reindex', 'song', $1::uuid, '{}')").bind(id(&c)).execute(&pool).await.unwrap();
     index_with(
         &pool,
         Some(Revalidate {
@@ -745,15 +715,15 @@ async fn a_failed_invalidation_is_retried_not_dropped(pool: PgPool) {
     assert_eq!(slug_of(&pool, &id(&c), "en").await.as_deref(), Some("retry-me"));
 }
 
-/// The default: addresses are Latin letters, made from the English title, whatever other titles exist.
+/// The default: addresses are Latin letters, made from the English name, whatever other names exist.
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
 async fn addresses_are_always_latin_and_come_from_the_english_title(pool: PgPool) {
     let w = world(&pool).await;
-    let (c, _) = published_song(&w, &pool, "Kaatrin Mozhi", json!([])).await;
+    let c = published_song(&w, &pool, "Kaatrin Mozhi", json!({})).await;
     let cid = id(&c);
     localize(
         &pool,
-        "composition",
+        "song",
         &cid,
         "ara",
         "Arab",
@@ -767,27 +737,24 @@ async fn addresses_are_always_latin_and_come_from_the_english_title(pool: PgPool
     assert_eq!(slug_of(&pool, &cid, "en").await.as_deref(), Some("kaatrin-mozhi"));
     assert_eq!(slug_of(&pool, &cid, "ar").await.as_deref(), Some("kaatrin-mozhi"));
 
-    // A song whose main title is not Latin gets an id address until it has an English title.
-    let (m, _) = published_song(&w, &pool, "കാറ്റിൻ മൊഴി", json!([])).await;
-    let mid = id(&m);
-    let before = slug_of(&pool, &mid, "en").await.unwrap();
-    assert!(before.starts_with("id-"), "{before}");
-    localize(
+    // A name that is not Latin gets an id address until it has an English one. (A song always has one.)
+    let singer = artist(&w, "ചിത്ര").await;
+    published_song(
+        &w,
         &pool,
-        "composition",
-        &mid,
-        "eng",
-        "Latn",
-        "Kaattin Mozhi",
-        "verified",
-        w.admin_id,
+        "Another Song",
+        json!({ "singers": [{ "id": singer["id"] }] }),
     )
     .await;
+    let sid = id(&singer);
+    let before = slug_of(&pool, &sid, "en").await.unwrap();
+    assert!(before.starts_with("id-"), "{before}");
+    localize(&pool, "artist", &sid, "eng", "Latn", "Chithra", "verified", w.admin_id).await;
     index(&pool).await;
-    assert_eq!(slug_of(&pool, &mid, "en").await.as_deref(), Some("kaattin-mozhi"));
+    assert_eq!(slug_of(&pool, &sid, "en").await.as_deref(), Some("chithra"));
     // The old address redirects to the new one.
     assert_eq!(
-        page(&w, "song", "en", &before).await.status,
+        page(&w, "artist", "en", &before).await.status,
         StatusCode::MOVED_PERMANENTLY
     );
 }

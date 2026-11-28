@@ -19,7 +19,7 @@ async fn main() -> anyhow::Result<()> {
             std::process::exit(78);
         }
     };
-    let pool = db::connect(&config.database_url, 2).await?;
+    let pool = db::connect(&config, config.worker_db_max_connections).await?;
     // Real delivery when SMTP is configured, the file sink for development, otherwise log only.
     let handler: Box<dyn Handler> = match (&config.smtp_url, &config.mail_from, &config.dev_mailbox_dir) {
         (Some(url), Some(from), _) => Box::new(Mailer::new(url, from)?),

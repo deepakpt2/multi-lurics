@@ -250,7 +250,7 @@ pub async fn list_scripts(State(app): State<App>, ApiQuery(q): ApiQuery<PageQuer
 #[derive(Serialize, ToSchema)]
 pub struct Localization {
     pub id: Uuid,
-    /// `composition`, `recording`, `artist`, `album`, `label`, `publisher`, `genre` or `credit_role`.
+    /// `song`, `artist`, `album`, `raga`, `deity`, `tag` or `credit_role`.
     pub entity_type: String,
     pub entity_id: Uuid,
     pub language: String,
@@ -589,6 +589,8 @@ pub struct Alias {
     pub created_by: Uuid,
     pub verified_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
+    /// The name of the record this is another name for.
+    pub entity_label: Option<String>,
 }
 
 impl From<rows::AliasRow> for Alias {
@@ -606,6 +608,7 @@ impl From<rows::AliasRow> for Alias {
             created_by: r.created_by,
             verified_by: r.verified_by,
             created_at: r.created_at,
+            entity_label: r.entity_label,
         }
     }
 }
@@ -686,6 +689,24 @@ pub async fn list_aliases(
     }))
 }
 
+#[utoipa::path(get, path = "/api/v1/moderation/aliases", tag = "moderation",
+    params(PageQuery, StateQuery), security(("session" = [])), responses(
+    (status = 200, body = AliasPage),
+    (status = 401, body = Problem, content_type = "application/problem+json"),
+    (status = 403, body = Problem, content_type = "application/problem+json")))]
+pub async fn alias_queue(
+    State(app): State<App>,
+    RequireRole(p, ..): RequireRole<Moderator>,
+    ApiQuery(q): ApiQuery<PageQuery>,
+    ApiQuery(s): ApiQuery<StateQuery>,
+) -> ApiResult<Json<AliasPage>> {
+    let page = uc::alias_queue(&app, &p, s.state.as_deref(), q.cursor.as_deref(), q.limit).await?;
+    Ok(Json(AliasPage {
+        items: page.items.into_iter().map(Into::into).collect(),
+        next_cursor: page.next_cursor,
+    }))
+}
+
 #[utoipa::path(post, path = "/api/v1/aliases/{id}/verify", tag = "moderation", params(("id" = Uuid, Path)),
     security(("session" = [])), responses(
     (status = 200, body = Alias),
@@ -751,109 +772,4 @@ pub async fn set_default_language(
 ) -> ApiResult<Json<VersionBody>> {
     let version = uc::set_default_language(&app, &p, &meta, &entity, id, &b.language, b.expected_version).await?;
     Ok(Json(VersionBody { version }))
-}
-
-// ---------- taxonomy: labels, publishers, genres ----------
-
-#[derive(Serialize, ToSchema)]
-pub struct TaxonomyItem {
-    pub id: Uuid,
-    pub name: String,
-    pub display: Display,
-    pub version: i32,
-    pub created_by: Uuid,
-    pub created_at: DateTime<Utc>,
-}
-
-fn taxonomy_item(
-    kind: domain::localization::EntityType,
-    r: rows::TaxonomyRow,
-    n: &application::localization::Names,
-) -> TaxonomyItem {
-    TaxonomyItem {
-        display: n.get(kind, r.id, &r.name).into(),
-        id: r.id,
-        name: r.name,
-        version: r.version,
-        created_by: r.created_by,
-        created_at: r.created_at,
-    }
-}
-
-#[derive(Serialize, ToSchema)]
-pub struct TaxonomyPage {
-    pub items: Vec<TaxonomyItem>,
-    pub next_cursor: Option<String>,
-}
-
-#[derive(Deserialize, ToSchema)]
-pub struct TaxonomyCreate {
-    #[serde(default)]
-    pub name: String,
-}
-
-fn kind_of(plural: &str) -> &str {
-    plural.strip_suffix('s').unwrap_or(plural)
-}
-
-#[utoipa::path(get, path = "/api/v1/taxonomy/{kind}", tag = "localization",
-    params(("kind" = String, Path, description = "labels, publishers or genres"), PageQuery, LangQuery), responses(
-    (status = 200, body = TaxonomyPage),
-    (status = 404, body = Problem, content_type = "application/problem+json")))]
-pub async fn list_taxonomy(
-    State(app): State<App>,
-    ApiPath(kind): ApiPath<String>,
-    ApiQuery(q): ApiQuery<PageQuery>,
-    ApiQuery(l): ApiQuery<LangQuery>,
-) -> ApiResult<Json<TaxonomyPage>> {
-    let k = kind_of(&kind);
-    let et = domain::localization::EntityType::parse(k).unwrap_or(domain::localization::EntityType::Label);
-    let listed = uc::list_taxonomy(&app, k, q.cursor.as_deref(), q.limit, l.lang.as_deref()).await?;
-    Ok(Json(TaxonomyPage {
-        items: listed
-            .page
-            .items
-            .into_iter()
-            .map(|r| taxonomy_item(et, r, &listed.names))
-            .collect(),
-        next_cursor: listed.page.next_cursor,
-    }))
-}
-
-#[utoipa::path(post, path = "/api/v1/taxonomy/{kind}", tag = "localization", request_body = TaxonomyCreate,
-    params(("kind" = String, Path)), security(("session" = [])), responses(
-    (status = 201, body = TaxonomyItem),
-    (status = 401, body = Problem, content_type = "application/problem+json"),
-    (status = 404, body = Problem, content_type = "application/problem+json"),
-    (status = 422, body = Problem, content_type = "application/problem+json")))]
-pub async fn create_taxonomy(
-    State(app): State<App>,
-    Meta(meta): Meta,
-    RequireUser(p): RequireUser,
-    ApiPath(kind): ApiPath<String>,
-    ApiJson(b): ApiJson<TaxonomyCreate>,
-) -> ApiResult<Created<TaxonomyItem>> {
-    let k = kind_of(&kind);
-    let et = domain::localization::EntityType::parse(k).unwrap_or(domain::localization::EntityType::Label);
-    let (row, names) = uc::create_taxonomy(&app, &p, &meta, k, &b.name).await?;
-    let id = row.id;
-    Ok(created(&format!("taxonomy/{kind}"), id, taxonomy_item(et, row, &names)))
-}
-
-#[utoipa::path(get, path = "/api/v1/taxonomy/{kind}/{id}", tag = "localization",
-    params(("kind" = String, Path), ("id" = Uuid, Path), LangQuery), responses(
-    (status = 200, body = TaxonomyItem),
-    (status = 301, description = "Merged into another record; follow `Location`"),
-    (status = 404, body = Problem, content_type = "application/problem+json")))]
-pub async fn get_taxonomy(
-    State(app): State<App>,
-    ApiPath((kind, id)): ApiPath<(String, Uuid)>,
-    ApiQuery(l): ApiQuery<LangQuery>,
-) -> ApiResult<axum::response::Response> {
-    let k = kind_of(&kind);
-    let et = domain::localization::EntityType::parse(k).unwrap_or(domain::localization::EntityType::Label);
-    let found = uc::get_taxonomy(&app, k, id, l.lang.as_deref())
-        .await
-        .map(|(row, names)| taxonomy_item(et, row, &names));
-    crate::entities::or_redirect(&app, k, &format!("taxonomy/{kind}"), id, l.lang.as_deref(), found).await
 }

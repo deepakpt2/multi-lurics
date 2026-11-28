@@ -6,6 +6,8 @@ pub mod mail;
 use infrastructure::outbox::{self, OutboxEvent};
 use sqlx::PgPool;
 use std::path::PathBuf;
+use std::sync::OnceLock;
+use std::time::Duration;
 
 pub const BATCH_SIZE: i64 = 20;
 pub const LEASE_SECS: i64 = 60;
@@ -63,38 +65,36 @@ pub struct Revalidate {
 
 impl Revalidate {
     pub async fn tags(&self, tags: &[String]) -> anyhow::Result<()> {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let rest = self
-            .url
-            .strip_prefix("http://")
-            .ok_or_else(|| anyhow::anyhow!("revalidate url must be http://"))?;
-        let (host, path) = rest
-            .split_once('/')
-            .map_or((rest, "/".to_owned()), |(h, p)| (h, format!("/{p}")));
-        let addr = if host.contains(':') {
-            host.to_owned()
-        } else {
-            format!("{host}:80")
-        };
-        let body = serde_json::json!({ "tags": tags }).to_string();
-        let request = format!(
-            "POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nx-revalidate-secret: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len(),
-            self.secret
-        );
-        let io = async {
-            let mut stream = tokio::net::TcpStream::connect(&addr).await?;
-            stream.write_all(request.as_bytes()).await?;
-            let mut head = Vec::new();
-            stream.take(4096).read_to_end(&mut head).await?;
-            anyhow::Ok(head)
-        };
-        let head = tokio::time::timeout(std::time::Duration::from_secs(5), io).await??;
-        let status = String::from_utf8_lossy(&head);
-        let code = status.split_whitespace().nth(1).unwrap_or("");
-        anyhow::ensure!(code.starts_with('2'), "revalidate answered {code}");
+        anyhow::ensure!(self.url.starts_with("http://"), "revalidate url must be http://");
+        let res = http()?
+            .post(&self.url)
+            .header("x-revalidate-secret", &self.secret)
+            .json(&serde_json::json!({ "tags": tags }))
+            .send()
+            .await?;
+        let status = res.status();
+        // Reading the answer to its end returns the connection to the pool.
+        res.bytes().await?;
+        anyhow::ensure!(status.is_success(), "revalidate answered {}", status.as_u16());
         Ok(())
     }
+}
+
+/// The process's one HTTP client, so calls to the web app reuse their connection. Idle connections are
+/// dropped before the web server (Node, 5 seconds) would close them. No proxy and no redirects: this is a
+/// call on the internal network that carries a secret.
+fn http() -> anyhow::Result<&'static reqwest::Client> {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .pool_idle_timeout(Duration::from_secs(4))
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .build()?;
+    Ok(CLIENT.get_or_init(|| client))
 }
 
 /// Cache tags that identify every page address of an entity: one per slug it ever had, per locale
@@ -132,13 +132,13 @@ impl<H: Handler> Handler for SearchIndexer<H> {
         }
         if !matches!(
             e.aggregate_type.as_str(),
-            "composition" | "recording" | "artist" | "album" | "raga" | "deity" | "tag"
+            "song" | "artist" | "album" | "raga" | "deity" | "tag"
         ) {
             anyhow::bail!("cannot index aggregate type '{}'", e.aggregate_type);
         }
         let mut tx = self.pool.begin().await?;
         infrastructure::search::reindex(&mut tx, &e.aggregate_type, e.aggregate_id).await?;
-        let pages = matches!(e.aggregate_type.as_str(), "composition" | "recording" | "artist");
+        let pages = matches!(e.aggregate_type.as_str(), "song" | "artist");
         let slugs = if pages {
             infrastructure::seo::sync(&mut tx, &e.aggregate_type, e.aggregate_id).await?
         } else {

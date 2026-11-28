@@ -4,9 +4,15 @@ import { getTranslations, setRequestLocale } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
 import { decodeSlug, describe, fetchPage, jsonLd, pagePath, pageUrl, safeJson, siteUrl, type PublicPage, type Scope } from "@/lib/seo";
+import { languageName } from "@/lib/language-name";
 import { Name } from "../localization/localized";
 import { ContributeButton } from "./contribute";
+import { SongComments } from "../song/song-comments";
+import { SongPicture, type PictureSource } from "../song/song-picture";
+import { SongSections, type Section } from "../song/song-sections";
+import { SongEmpty, SongHero, SongInfo, SongName, type InfoRow } from "../song/song-view";
 import { LyricPanes } from "./lyric-panes";
+import { RecordTools } from "../moderation/record-tools";
 import { parseIds } from "@/lib/lyric-panes";
 import { PageStats } from "./page-stats";
 import { VideoEmbed } from "./video-embed";
@@ -31,7 +37,7 @@ export function publicMetadata(scope: Scope) {
     if (r.kind !== "page") return { robots: { index: false, follow: false } };
     const p = r.page;
     const t = await getTranslations({ locale, namespace: "public" });
-    const artist = p.credits.find((c) => ["performer", "primary_artist", "composer"].includes(c.role))?.artist.label.text;
+    const artist = p.credits.find((c) => ["singer", "composer"].includes(c.role))?.artist.label.text;
     const title = t(`title.${scope}`, { name: p.title.text, artist: artist ?? "" }).replace(/\s+/g, " ").trim();
     const description = describe(p) ?? t(`description.${scope}`, { name: p.title.text });
     const url = pageUrl(p.canonical, scope);
@@ -56,13 +62,235 @@ export function publicMetadata(scope: Scope) {
   };
 }
 
-function PageLinkItem({ link }: { link: PublicPage["recordings"][number] }) {
+/** `plain`: on the song's details, where a name stored as entered needs no label. */
+function PageLinkItem({ link, plain }: { link: PublicPage["songs"][number]; plain?: boolean }) {
+  const Shown = plain ? SongName : Name;
   return link.page ? (
     <Link href={`/${link.scope}/${link.page.slug}`} locale={link.page.locale as never}>
-      <Name display={link.label} />
+      <Shown display={link.label} />
     </Link>
   ) : (
-    <Name display={link.label} />
+    <Shown display={link.label} />
+  );
+}
+
+/** A song: its details, lyrics, video and comments (tabs on a phone), then what else to look at. */
+async function SongBody({ page: p, locale }: { page: PublicPage; locale: string }) {
+  const t = await getTranslations("public");
+  const tv = await getTranslations("songView");
+  const tr = await getTranslations("catalogue");
+  const tf = await getTranslations("fields");
+  const songPath = `/song/${encodeURIComponent(p.canonical.slug)}`;
+  const by = (role: string) => p.credits.filter((c) => c.role === role);
+  const explore = (href: string, text: string, key = text) => (
+    <Link key={key} href={href} dir="auto">
+      {text}
+    </Link>
+  );
+  const verbatim = (text: string) => (
+    <span dir="auto" translate="no">
+      {text}
+    </span>
+  );
+  const rows: InfoRow[] = [
+    ...(["singer", "lyricist", "composer"] as const).map((role) => ({
+      label: tr(`roles.${role}`),
+      values: by(role).map((c) => <PageLinkItem key={c.artist.id} link={c.artist} plain />),
+    })),
+    {
+      label: p.category === "film" ? tf("film") : tf("album"),
+      values: p.album
+        ? [
+            <Link key="album" href={`/albums/${p.album.id}`}>
+              <SongName display={p.album.label} />
+            </Link>,
+          ]
+        : [],
+    },
+    { label: tf("year"), values: p.year != null ? [p.year] : [] },
+    { label: tf("category"), values: p.category ? [explore(`/browse/category/${p.category}`, tr(`songCategories.${p.category as "film"}`))] : [] },
+    { label: tf("religion"), values: p.religion ? [explore(`/browse/religion/${p.religion}`, tr(`religions.${p.religion as "hindu"}`))] : [] },
+    { label: tf("deity"), values: p.deity ? [explore(`/songs?deity=${encodeURIComponent(p.deity)}`, p.deity)] : [] },
+    { label: tf("devotional_form"), values: p.devotional_form ? [explore(`/browse/form/${p.devotional_form}`, tr(`devotionalForms.${p.devotional_form as "bhajan"}`))] : [] },
+    { label: tf("source_work"), values: p.source_work ? [verbatim(p.source_work)] : [] },
+    { label: tf("occasions"), values: p.occasions.map(verbatim) },
+    { label: tf("raga"), values: p.raga ? [explore(`/songs?raga=${encodeURIComponent(p.raga)}`, p.raga)] : [] },
+    { label: tf("tags"), values: p.tags.map((tag) => explore(`/songs?tag=${encodeURIComponent(tag)}`, tag)) },
+  ];
+  const lead = by("lyricist")[0] ?? by("singer")[0] ?? by("composer")[0];
+  const sources: PictureSource[] = [
+    ...(p.album ? [{ type: "album" as const, id: p.album.id, name: p.album.label.text }] : []),
+    ...by("singer").map((c) => ({ type: "artist" as const, id: c.artist.id, name: c.artist.label.text })),
+  ];
+  const others = p.alternates.filter((a) => a.locale !== p.locale);
+  const sections: Section[] = [
+    {
+      key: "info",
+      tab: "info",
+      node: (
+        <SongInfo
+          heading={tv("infoTitle")}
+          picture={<SongPicture sources={sources} />}
+          title={<SongName display={p.title} />}
+          names={
+            p.original_title && p.original_title !== p.title.text ? (
+              <p className="original-title" lang={p.language ?? undefined} dir="auto" translate="no">
+                {p.original_title}
+              </p>
+            ) : undefined
+          }
+          language={{ label: tv("originalLanguage"), name: p.language ? languageName(p.language, locale) : undefined }}
+          rows={rows}
+          hint={tv("hint")}
+        >
+          <PageStats kind="song" id={p.id} lyricIds={p.lyrics.map((l) => l.id)} />
+          <p className="page-actions">
+            <ContributeButton target={{ kind: "song", id: p.id, title: p.title.text }} />
+          </p>
+        </SongInfo>
+      ),
+    },
+    p.lyrics.length > 0
+      ? {
+          key: "lyrics",
+          tab: "lyrics",
+          node: (
+            <section aria-labelledby="lyrics-title">
+              <h2 id="lyrics-title">{t("lyrics")}</h2>
+              <LyricPanes lyrics={p.lyrics} songPath={songPath} pageLocale={p.locale} songId={p.id} title={p.title.text} />
+            </section>
+          ),
+        }
+      : {
+          key: "lyrics",
+          tab: "lyrics",
+          phoneOnly: true,
+          node: (
+            <SongEmpty
+              heading={t("lyrics")}
+              text={tv("noLyrics")}
+              action={
+                <Link className="button" href={`/songs/${p.id}/lyrics/new`}>
+                  {tv("addLyrics")}
+                </Link>
+              }
+            />
+          ),
+        },
+    p.youtube_id
+      ? { key: "video", tab: "video", node: <VideoEmbed id={p.youtube_id} title={p.title.text} /> }
+      : {
+          key: "video",
+          tab: "video",
+          phoneOnly: true,
+          node: (
+            <SongEmpty
+              heading={t("video.title")}
+              text={tv("noVideo")}
+              action={
+                <Link className="button" href={`/songs/${p.id}/edit`}>
+                  {tv("addVideo")}
+                </Link>
+              }
+            />
+          ),
+        },
+    // On a wide screen each column of lyrics carries its own ratings and comments.
+    { key: "comments", tab: "comments", phoneOnly: true, lazy: true, node: <SongComments lyrics={p.lyrics.map(({ id, type, language }) => ({ id, type, language }))} /> },
+    {
+      key: "more",
+      tab: "info",
+      node: (
+        <>
+          {p.related.length > 0 && (
+            <section aria-labelledby="related-title">
+              <h2 id="related-title">{t("related.title")}</h2>
+              <ul className="related-songs">
+                {p.related.map((r) => (
+                  <li key={r.song.id}>
+                    <PageLinkItem link={r.song} />
+                    <span className="muted small">
+                      {" "}
+                      {r.reasons.map((x) => t(`related.reasons.${x as "album"}`)).join(" · ")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {others.length > 0 && <OtherLanguages scope="song" alternates={others} />}
+        </>
+      ),
+    },
+  ];
+  return (
+    <>
+      <SongHero
+        title={<Name display={p.title} />}
+        subtitle={[lead && <SongName key="by" display={lead.artist.label} />, p.category && tr(`songCategories.${p.category as "film"}`)]}
+      />
+      <SongSections sections={sections} />
+      <RecordTools kind="song" id={p.id} />
+    </>
+  );
+}
+
+async function OtherLanguages({ scope, alternates }: { scope: Scope; alternates: PublicPage["alternates"] }) {
+  const t = await getTranslations("public");
+  return (
+    <nav aria-label={t("otherLanguages")}>
+      <h2>{t("otherLanguages")}</h2>
+      <ul className="entity-list">
+        {alternates.map((a) => (
+          <li key={a.locale}>
+            <Link href={`/${scope}/${a.slug}`} locale={a.locale as never} lang={a.locale} hrefLang={a.locale}>
+              {t(`localeNames.${a.locale as "en"}`)}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+async function ArtistBody({ page: p }: { page: PublicPage }) {
+  const t = await getTranslations("public");
+  const tr = await getTranslations("catalogue");
+  const others = p.alternates.filter((a) => a.locale !== p.locale);
+  return (
+    <>
+      <SongHero title={<SongName display={p.title} />} subtitle={[p.year, p.detail]} />
+      <PageStats kind="artist" id={p.id} lyricIds={[]} />
+      <p className="page-actions">
+        <ContributeButton target={{ kind: "artist", id: p.id }} />
+      </p>
+      {p.credits.length > 0 && (
+        <>
+          <h2>{t("credits")}</h2>
+          <ul className="entity-list">
+            {p.credits.map((c) => (
+              <li key={`${c.artist.id}-${c.role}`}>
+                <PageLinkItem link={c.artist} /> <span className="muted small">{tr(`roles.${c.role as "singer"}`)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {p.songs.length > 0 && (
+        <>
+          <h2>{t("songs")}</h2>
+          <ul className="entity-list">
+            {p.songs.map((s) => (
+              <li key={s.id}>
+                <PageLinkItem link={s} />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {others.length > 0 && <OtherLanguages scope="artist" alternates={others} />}
+      <RecordTools kind="artist" id={p.id} />
+    </>
   );
 }
 
@@ -70,140 +298,10 @@ export function publicPage(scope: Scope) {
   return async function Page({ params }: { params: Params }) {
     const { locale, page: p } = await load(scope, params);
     setRequestLocale(locale);
-    const t = await getTranslations("public");
-    const tr = await getTranslations("catalogue");
-    const tf = await getTranslations("fields");
-    const others = p.alternates.filter((a) => a.locale !== p.locale);
-    const songPath = `/${scope}/${encodeURIComponent(p.canonical.slug)}`;
     return (
       <article className="song-page">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJson(jsonLd(p)) }} />
-        <h1>
-          <Name display={p.title} />
-        </h1>
-        <p className="muted">
-          {[p.parent ? t("recordingOf") : undefined, p.year, p.detail].filter((x) => x != null && x !== "").join(" · ")}
-          {p.parent && (
-            <>
-              {" "}
-              <PageLinkItem link={p.parent} />
-            </>
-          )}
-        </p>
-        {(p.scope === "song" || p.scope === "artist") && <PageStats kind={p.scope} id={p.id} lyricIds={p.lyrics.map((l) => l.id)} />}
-        {p.scope !== "recording" && (
-          <p className="page-actions">
-            <ContributeButton target={p.scope === "artist" ? { kind: "artist", id: p.id } : { kind: "song", id: p.id, title: p.title.text }} />
-          </p>
-        )}
-        {p.scope === "song" && (
-          <dl className="facts">
-            <div><dt>{tf("category")}</dt><dd>{tr(`songCategories.${(p.category ?? "mainstream") as "mainstream"}`)}</dd></div>
-            {p.raga && (
-              <div>
-<dt>{tf("raga")}</dt>
-<dd dir="auto">{p.raga}</dd>
-</div>
-            )}
-            {p.religion && (
-              <div>
-<dt>{tf("religion")}</dt>
-<dd>{tr(`religions.${p.religion as "hindu"}`)}</dd>
-</div>
-            )}
-            {p.deity && (
-              <div>
-<dt>{tf("deity")}</dt>
-<dd dir="auto">{p.deity}</dd>
-</div>
-            )}
-            {p.devotional_form && (
-              <div>
-<dt>{tf("devotional_form")}</dt>
-<dd>{tr(`devotionalForms.${p.devotional_form as "bhajan"}`)}</dd>
-</div>
-            )}
-            {p.source_work && (
-              <div>
-<dt>{tf("source_work")}</dt>
-<dd dir="auto">{p.source_work}</dd>
-</div>
-            )}
-            {p.occasions.length > 0 && (
-              <div>
-<dt>{tf("occasions")}</dt>
-<dd dir="auto">{p.occasions.join(", ")}</dd>
-</div>
-            )}
-            {p.tags.length > 0 && (
-              <div>
-<dt>{tf("tags")}</dt>
-<dd dir="auto">{p.tags.join(", ")}</dd>
-</div>
-            )}
-          </dl>
-        )}
-        {p.credits.length > 0 && (
-          <>
-            <h2>{t("credits")}</h2>
-            <ul className="entity-list">
-              {p.credits.map((c) => (
-                <li key={`${c.artist.id}-${c.role}`}>
-                  <PageLinkItem link={c.artist} /> <span className="muted small">{tr(`roles.${c.role as "composer"}`)}</span>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        {p.songs.length > 0 && (
-          <>
-            <h2>{t("songs")}</h2>
-            <ul className="entity-list">
-              {p.songs.map((s) => (
-                <li key={s.id}>
-                  <PageLinkItem link={s} />
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        {p.lyrics.length > 0 && p.scope === "song" && (
-          <section aria-labelledby="lyrics-title">
-            <h2 id="lyrics-title">{t("lyrics")}</h2>
-            <LyricPanes lyrics={p.lyrics} songPath={songPath} pageLocale={p.locale} songId={p.id} title={p.title.text} />
-          </section>
-        )}
-        {p.youtube_id && <VideoEmbed id={p.youtube_id} title={p.title.text} />}
-        {p.related.length > 0 && (
-          <section aria-labelledby="related-title">
-            <h2 id="related-title">{t("related.title")}</h2>
-            <ul className="related-songs">
-              {p.related.map((r) => (
-                <li key={r.song.id}>
-                  <PageLinkItem link={r.song} />
-                  <span className="muted small">
-                    {" "}
-                    {r.reasons.map((x) => t(`related.reasons.${x as "album"}`)).join(" · ")}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        {others.length > 0 && (
-          <nav aria-label={t("otherLanguages")}>
-            <h2>{t("otherLanguages")}</h2>
-            <ul className="entity-list">
-              {others.map((a) => (
-                <li key={a.locale}>
-                  <Link href={`/${scope}/${a.slug}`} locale={a.locale as never} lang={a.locale} hrefLang={a.locale}>
-                    {t(`localeNames.${a.locale as "en"}`)}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        )}
+        {scope === "song" ? <SongBody page={p} locale={locale} /> : <ArtistBody page={p} />}
       </article>
     );
   };
@@ -213,14 +311,14 @@ export function publicPage(scope: Scope) {
  * A song's lyrics on a page of their own: wide, with the same columns, reading mode and "+" as the song
  * page. `?l=id,id` names the columns that are open, so a full-screen view can be shared as it stands.
  */
-export function publicLyricsPage(scope: "song" | "recording") {
+export function publicLyricsPage(scope: "song") {
   return async function Page({ params, searchParams }: { params: Params; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
     const sp = await searchParams;
     const l = parseIds(sp.l).join(",");
     const { locale, page: p } = await load(scope, params, `/lyrics${l ? `?l=${encodeURIComponent(l)}` : ""}`);
     setRequestLocale(locale);
     const t = await getTranslations("public");
-    if (p.lyrics.length === 0 || scope !== "song") notFound();
+    if (p.lyrics.length === 0) notFound();
     const songPath = `/${scope}/${encodeURIComponent(p.canonical.slug)}`;
     return (
       <article className="full-lyrics">
@@ -246,7 +344,7 @@ export function publicLyricsPage(scope: "song" | "recording") {
   };
 }
 
-export function publicLyricsMetadata(scope: "song" | "recording") {
+export function publicLyricsMetadata(scope: "song") {
   return async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
     const { locale, slug: raw } = await params;
     const r = await fetchPage(scope, locale, decodeSlug(raw));

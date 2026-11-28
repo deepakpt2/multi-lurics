@@ -5,6 +5,8 @@ import { Link } from "@/i18n/navigation";
 import { toProblem } from "@/api/client";
 import {
   browseHref,
+  isNarrowed,
+  withFilter,
   type BrowseState,
   type FacetKey,
   type FacetResponse,
@@ -15,7 +17,9 @@ import { EmptyState, ErrorState } from "../states";
 import { FacetNav } from "./browse";
 import { EntityImage } from "../media/entity-image";
 import { FACET_ICON, IMAGE_OF } from "./facets";
-import { useValueLabel } from "./filter-search";
+import { FilterSearch, useValueLabel } from "./filter-search";
+import { BrowseHero } from "./hero";
+import { useNavigate } from "./navigate";
 import { Pager } from "./pager";
 
 /**
@@ -38,13 +42,19 @@ export function FacetList({
   const Icon = FACET_ICON[facet];
   const path = `/browse/${facet}`;
   const data = result.ok ? result.data : null;
+  const { pending, push } = useNavigate();
   return (
-    <>
-      <h1>
-        <Icon size={24} aria-hidden="true" />{" "}
-        {t("facetPage.title", { facets: t(`facets.${facet}`) })}
-      </h1>
-      <FacetNav current={facet} />
+    <div className="browse-shell">
+      <BrowseHero
+        title={
+          <>
+            <Icon size={28} aria-hidden="true" /> {t("facetPage.title", { facets: t(`facets.${facet}`) })}
+          </>
+        }
+      >
+        <FilterSearch state={state} filters={data?.filters ?? []} onChange={(next) => push(browseHref(next, path, { q }))} busy={pending} />
+      </BrowseHero>
+      <FacetNav current={facet} state={state} />
       <form className="search-form" role="search" action={path} method="get">
         {state.filters.map((f) => (
           <input
@@ -54,6 +64,7 @@ export function FacetList({
             value={f.slug}
           />
         ))}
+        {state.texts?.map((x) => <input key={x} type="hidden" name="text" value={x} />)}
         <label htmlFor="facet-q">
           {t("facetPage.filter", { facets: t(`facets.${facet}`) })}
         </label>
@@ -69,7 +80,7 @@ export function FacetList({
           {t("facetPage.submit")}
         </button>
       </form>
-      {state.filters.length > 0 && (
+      {isNarrowed(state) && (
         <p className="muted">
           {t("facetPage.inContext", { facets: t(`facets.${facet}`) })}{" "}
           <Link href={browseHref(state)}>{t("facetPage.allSongs")}</Link>
@@ -95,11 +106,8 @@ export function FacetList({
                 />
               )}
               <Link
-                href={browseHref({
-                  ...state,
-                  filters: [...state.filters, { facet, slug: v.slug }],
-                  page: 1,
-                })}
+                prefetch={false}
+                href={browseHref({ ...withFilter(state, { facet, slug: v.slug }), page: 1 })}
               >
                 <Name display={{ ...v.label, text: label(facet, v.label) }} />
               </Link>
@@ -118,6 +126,6 @@ export function FacetList({
           extra={{ q }}
         />
       )}
-    </>
+    </div>
   );
 }

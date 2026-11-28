@@ -18,21 +18,20 @@ describe("contribute button", () => {
     expect(await screen.findByRole("link", { name: "Sign in to contribute" })).toHaveAttribute("href", "/login");
   });
 
-  it("a song's menu adds lyrics in a window on the same page, with no mention of recordings", async () => {
-    const { calls } = mockFetch({ "GET /api/v1/me": () => json(200, me), ...refs, "POST /api/v1/compositions/c1/lyrics": () => json(201, { status: "pending" }) });
+  it("a song's menu adds lyrics in a window on the same page, through the songs API", async () => {
+    const { calls } = mockFetch({ "GET /api/v1/me": () => json(200, me), ...refs, "POST /api/v1/songs/c1/lyrics": () => json(201, { id: "c1", statuses: ["pending"], kept_titles: [] }) });
     renderIntl(<ContributeButton target={{ kind: "song", id: "c1", title: "Kannum" }} />);
     await userEvent.click(await screen.findByRole("button", { name: "Contribute" }));
-    expect(screen.getByRole("menuitem", { name: "Add missing details" })).toHaveAttribute("href", "/compositions/c1/complete");
-    expect(screen.queryByText(/recording/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Add missing details" })).toHaveAttribute("href", "/songs/c1/complete");
     await userEvent.click(screen.getByRole("menuitem", { name: "Add a transliteration" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Add lyrics: Kannum" });
     expect(within(dialog).getByRole("radio", { name: "Transliteration" })).toBeChecked();
-    await pickLanguage(within(dialog), "eng", /English/);
+    await pickLanguage(within(dialog), "eng", /English/, "Language of this text");
     await userEvent.type(within(dialog).getByLabelText("Lyrics"), "kannum kannum");
     await userEvent.click(within(dialog).getByRole("button", { name: "Save lyrics" }));
     expect(await screen.findByText(/once a moderator has checked them/)).toBeInTheDocument();
-    expect(await calls.find((c) => c.method === "POST")!.json()).toMatchObject({ type: "transliteration", language: "eng", script: "Latn", body: "kannum kannum" });
+    expect(await calls.find((c) => c.method === "POST")!.json()).toMatchObject({ type: "transliteration", language: "eng", script: "", body: "kannum kannum" });
     await userEvent.click(screen.getByRole("button", { name: "OK" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

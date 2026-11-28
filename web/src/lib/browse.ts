@@ -20,9 +20,15 @@ export const isFacet = (s: string): s is FacetKey => (FACET_KEYS as readonly str
 export const PAGE_SIZES = [10, 20, 50] as const;
 export const DEFAULT_PAGE_SIZE = 20;
 
+/** Kinds a song has only one of: two values mean either one (people and tags mean both). */
+export const SINGLE: ReadonlySet<FacetKey> = new Set<FacetKey>(["album", "raga", "deity", "religion", "category", "form", "language"]);
+/** The most word filters the API accepts. */
+export const MAX_TEXTS = 5;
+
 export type Selected = { facet: FacetKey; slug: string };
 export type Sort = "newest" | "title" | "album";
-export type BrowseState = { filters: Selected[]; page: number; pageSize: number; sort: Sort };
+/** `texts` are searched words (the `text` parameter), combined with the filters. */
+export type BrowseState = { filters: Selected[]; texts?: string[]; page: number; pageSize: number; sort: Sort };
 
 type Params = URLSearchParams | Record<string, string | string[] | undefined>;
 
@@ -44,9 +50,11 @@ export function parseState(p: Params): BrowseState {
   for (const [k, v] of all) {
     if (isFacet(k) && v && !filters.some((f) => f.facet === k && f.slug === v)) filters.push({ facet: k, slug: v });
   }
+  const texts = [...new Set(all.filter(([k, v]) => k === "text" && v.trim()).map(([, v]) => v.trim()))].slice(0, MAX_TEXTS);
   const size = positive(first("page_size"), DEFAULT_PAGE_SIZE);
   return {
     filters,
+    texts,
     page: positive(first("page"), 1),
     pageSize: (PAGE_SIZES as readonly number[]).includes(size) ? size : DEFAULT_PAGE_SIZE,
     sort: first("sort") === "title" ? "title" : first("sort") === "album" ? "album" : "newest",
@@ -57,6 +65,7 @@ export function parseState(p: Params): BrowseState {
 export function toQuery(s: Partial<BrowseState> & Pick<BrowseState, "filters">, extra: Record<string, string> = {}): string {
   const q = new URLSearchParams();
   for (const f of s.filters) q.append(f.facet, f.slug);
+  for (const t of s.texts ?? []) q.append("text", t);
   if (s.sort && s.sort !== "newest") q.set("sort", s.sort);
   if (s.pageSize && s.pageSize !== DEFAULT_PAGE_SIZE) q.set("page_size", String(s.pageSize));
   if (s.page && s.page > 1) q.set("page", String(s.page));
@@ -80,6 +89,20 @@ export function withFilter(s: BrowseState, f: Selected): BrowseState {
 export function withoutFilter(s: BrowseState, index: number): BrowseState {
   return { ...s, filters: s.filters.filter((_, i) => i !== index), page: 1 };
 }
+
+/** Adds searched words; the oldest make room when there are too many. */
+export function withText(s: BrowseState, text: string): BrowseState {
+  const t = text.trim();
+  const texts = s.texts ?? [];
+  return !t || texts.includes(t) ? s : { ...s, texts: [...texts, t].slice(-MAX_TEXTS), page: 1 };
+}
+
+export function withoutText(s: BrowseState, text: string): BrowseState {
+  return { ...s, texts: (s.texts ?? []).filter((x) => x !== text), page: 1 };
+}
+
+/** Whether anything narrows the list. */
+export const isNarrowed = (s: BrowseState) => s.filters.length > 0 || (s.texts?.length ?? 0) > 0;
 
 /** Page numbers to show: first, last, and a window around the current page, with `null` for a gap. */
 export function pageWindow(page: number, pages: number): (number | null)[] {

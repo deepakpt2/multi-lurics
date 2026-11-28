@@ -17,9 +17,9 @@ type Home = components["schemas"]["HomeResponse"];
 type Item = components["schemas"]["HomeItem"];
 
 const ADD_HREF: Record<SectionKey, string> = {
-  editors_picks: "/compositions/new",
-  popular_songs: "/compositions/new",
-  new_songs: "/compositions/new",
+  editors_picks: "/contribute",
+  popular_songs: "/contribute",
+  new_songs: "/contribute",
   popular_albums: "/albums/new",
   new_albums: "/albums/new",
   popular_artists: "/artists/new",

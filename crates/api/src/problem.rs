@@ -49,7 +49,7 @@ pub struct Problem {
     /// Present on `409 duplicate_identifier` when known: the record already holding the identifier.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub existing_id: Option<Uuid>,
-    /// Present on `409 likely_duplicates`: entities that probably are the one being proposed.
+    /// Present on `409 likely_duplicates`, `possible_duplicate` and `ambiguous_name`: entities that probably are the one being proposed.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub candidate_ids: Vec<Uuid>,
     /// Present on `429 rate_limited`: seconds until the action is allowed again (also `Retry-After`).
@@ -140,6 +140,22 @@ impl From<AppError> for ApiError {
             }
             AppError::Ambiguous { code, candidates } => {
                 let mut p = Self::new(S::CONFLICT, code, "Conflict");
+                p.0.candidate_ids = candidates;
+                p
+            }
+            AppError::AmbiguousName {
+                field,
+                name,
+                candidates,
+            } => {
+                let mut p =
+                    Self::new(S::CONFLICT, "ambiguous_name", "More than one record has this name").with_errors(vec![
+                        FieldViolation {
+                            field,
+                            code: "ambiguous",
+                        },
+                    ]);
+                p.0.detail = Some(name);
                 p.0.candidate_ids = candidates;
                 p
             }

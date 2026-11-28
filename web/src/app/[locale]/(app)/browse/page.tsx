@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { permanentRedirect } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { BrowseView } from "@/components/browse/browse";
-import { browseHref, fetchBrowse, parseState, toQuery, type SongsResponse } from "@/lib/browse";
+import type { DirectoryGroup } from "@/components/browse/directory";
+import { browseHref, fetchBrowse, parseState, toQuery, type BrowseState, type FacetKey, type FacetResponse, type SongsResponse } from "@/lib/browse";
 import { siteUrl } from "@/lib/seo";
 
 // The address is the state (filters, page, size): render per request, never from a build-time copy.
@@ -22,6 +23,21 @@ function canonicalState(state: ReturnType<typeof parseState>, data: SongsRespons
   return { ...state, filters };
 }
 
+/** The cards offered, in order. */
+const DIRECTORY: FacetKey[] = ["singer", "lyricist", "composer", "album", "raga", "deity", "language", "category", "form", "religion", "tag", "artist"];
+const NAMES_PER_CARD = "18";
+
+/** The first names of each kind that fit the filters, a few requests at a time. */
+async function loadDirectory(state: BrowseState, locale: string): Promise<DirectoryGroup[]> {
+  const query = toQuery({ filters: state.filters, texts: state.texts }, { page_size: NAMES_PER_CARD });
+  const groups: DirectoryGroup[] = [];
+  for (let i = 0; i < DIRECTORY.length; i += 4) {
+    const batch = DIRECTORY.slice(i, i + 4).map(async (facet) => ({ facet, result: await fetchBrowse<FacetResponse>(`facets/${facet}`, query, locale) }));
+    groups.push(...(await Promise.all(batch)));
+  }
+  return groups;
+}
+
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { locale } = await params;
   const state = parseState(await searchParams);
@@ -34,7 +50,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     description: t("metaDescription"),
     alternates: canonical ? { canonical } : undefined,
     // A list with nothing in it, or a filter that does not exist, is not worth indexing.
-    robots: { index: Boolean(data && data.total > 0 && data.filters.every((f) => f.resolved)), follow: true },
+    robots: { index: Boolean(data && data.total > 0 && !state.texts?.length && data.filters.every((f) => f.resolved)), follow: true },
   };
 }
 
@@ -42,7 +58,6 @@ export default async function Page({ params, searchParams }: Props) {
   const { locale } = await params;
   setRequestLocale(locale);
   const state = parseState(await searchParams);
-  const t = await getTranslations("browse");
   const result = await fetchBrowse<SongsResponse>("songs", toQuery(state), locale);
   if (result.ok) {
     // A renamed person or album keeps working: send the old address to the current one for good.
@@ -51,10 +66,5 @@ export default async function Page({ params, searchParams }: Props) {
       permanentRedirect(`/${locale}${browseHref(canonical)}`);
     }
   }
-  return (
-    <>
-      <h1>{t("title")}</h1>
-      <BrowseView state={state} result={result} />
-    </>
-  );
+  return <BrowseView state={state} result={result} directory={await loadDirectory(state, locale)} />;
 }

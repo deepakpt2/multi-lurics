@@ -8,7 +8,7 @@ const user = (roles: string[]) => ({ id: "u1", email: "u@example.com", display_n
 const file = (text: string, name = "songs.csv") => new File([text], name, { type: "text/csv" });
 const rows = (n: number) => "title,language,lyrics\n" + Array.from({ length: n }, (_, i) => `Song ${i + 1},ml,വരി ${i + 1}`).join("\n");
 
-const result = (row: number, title: string, status: string, extra = {}) => ({ row, title, status, reason: null, problems: [], composition_id: null, ...extra });
+const result = (row: number, title: string, status: string, extra = {}) => ({ row, title, status, reason: null, problems: [], song_id: null, ...extra });
 
 describe("bulk import", () => {
   it("is for moderators only", async () => {
@@ -55,7 +55,7 @@ describe("bulk import", () => {
     // The row number is the sheet's own (header is row 1), and the problem is in words.
     const bad = within(summary).getByText("Song 2").closest("tr")!;
     expect(within(bad).getByText("3")).toBeInTheDocument();
-    expect(within(bad).getByText(/Language of the lyrics.*We do not know that language|Language/)).toBeInTheDocument();
+    expect(within(bad).getByText(/The song's language.*This language is not recognised/)).toBeInTheDocument();
     expect(within(summary).getByText("Song 3").closest("tr")).toHaveTextContent("Already in the catalogue.");
 
     await userEvent.click(screen.getByRole("button", { name: "Import 28 songs" }));

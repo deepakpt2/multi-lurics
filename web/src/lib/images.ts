@@ -4,7 +4,7 @@ import type { components } from "@/api/schema";
 export type Image = components["schemas"]["Image"];
 export type ImageLimits = components["schemas"]["ImageLimits"];
 /** Entity types that can have a picture. */
-export const IMAGE_TYPES = ["artist", "album", "label", "publisher", "genre", "raga", "deity"] as const;
+export const IMAGE_TYPES = ["artist", "album", "raga", "deity"] as const;
 export type ImageEntity = (typeof IMAGE_TYPES)[number];
 
 export const mediaUrl = (imageId: string, width: number) => `/api/v1/media/${imageId}/${width}`;

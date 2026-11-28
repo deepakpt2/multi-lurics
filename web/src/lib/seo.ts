@@ -2,7 +2,7 @@ import type { components } from "@/api/schema";
 
 export type PublicPage = components["schemas"]["PublicPage"];
 export type PageRef = components["schemas"]["PageRef"];
-export type Scope = "song" | "artist" | "recording";
+export type Scope = "song" | "artist";
 export type Fetched = { kind: "page"; page: PublicPage } | { kind: "moved"; to: PageRef } | { kind: "missing" };
 
 /** Server-side only: where the API lives (the browser goes through the same-origin proxy instead). */
@@ -13,7 +13,7 @@ export function siteUrl(): string {
   return (process.env.SITE_URL ?? process.env.LYRICS_APP_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 }
 
-export const SCOPES: readonly Scope[] = ["song", "artist", "recording"];
+export const SCOPES: readonly Scope[] = ["song", "artist"];
 
 /** The cache tag the worker invalidates when this address's page changes (see `page_tags`). */
 export const slugTag = (scope: string, locale: string, slug: string) => `slug:${scope}:${locale}:${slug}`;
@@ -57,12 +57,7 @@ export async function fetchSitemap(page: number): Promise<Sitemap> {
 export const safeJson = (value: unknown) =>
   JSON.stringify(value).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
-const iso8601 = (ms: number) => {
-  const s = Math.round(ms / 1000);
-  return `PT${Math.floor(s / 3600) ? `${Math.floor(s / 3600)}H` : ""}${Math.floor((s % 3600) / 60)}M${s % 60}S`;
-};
-
-/** schema.org description of the page: MusicComposition, MusicRecording or the artist. */
+/** schema.org description of the page: a MusicComposition (with its performance) or the artist. */
 export function jsonLd(p: PublicPage): Record<string, unknown> {
   const url = pageUrl(p.canonical, p.scope);
   const person = (c: PublicPage["credits"][number]["artist"]) => ({
@@ -70,34 +65,32 @@ export function jsonLd(p: PublicPage): Record<string, unknown> {
     name: c.label.text,
     ...(c.page ? { url: pageUrl(c.page, "artist") } : {}),
   });
-  const credited = (roles: string[]) => p.credits.filter((c) => roles.includes(c.role)).map((c) => person(c.artist));
-  const inLanguage = p.lyrics[0]?.language;
-  if (p.scope === "recording") {
-    return {
-      "@context": "https://schema.org",
-      "@type": "MusicRecording",
-      name: p.title.text,
-      url,
-      inLanguage,
-      ...(p.duration_ms ? { duration: iso8601(p.duration_ms) } : {}),
-      ...(p.code ? { isrcCode: p.code } : {}),
-      byArtist: credited(["performer", "featured_performer", "primary_artist"]),
-      ...(p.parent?.page ? { recordingOf: { "@type": "MusicComposition", name: p.parent.label.text, url: pageUrl(p.parent.page, "song") } } : {}),
-    };
-  }
+  const credited = (role: string) => p.credits.filter((c) => c.role === role).map((c) => person(c.artist));
   if (p.scope === "song") {
+    const inLanguage = p.language ?? p.lyrics[0]?.language;
+    const singers = credited("singer");
+    const lyrics = p.lyrics.find((l) => l.is_primary) ?? p.lyrics[0];
     return {
       "@context": "https://schema.org",
       "@type": "MusicComposition",
       name: p.title.text,
+      ...(p.original_title ? { alternateName: p.original_title } : {}),
       url,
       inLanguage,
-      ...(p.code ? { iswcCode: p.code } : {}),
       ...(p.raga || p.deity || p.tags.length ? { keywords: [p.raga, p.deity, ...p.tags].filter(Boolean).join(", ") } : {}),
-      composer: credited(["composer"]),
-      lyricist: credited(["lyricist"]),
-      ...(p.lyrics[0] ? { lyrics: { "@type": "CreativeWork", text: p.lyrics[0].body, inLanguage: p.lyrics[0].language } } : {}),
-      recordedAs: p.recordings.filter((r) => r.page).map((r) => ({ "@type": "MusicRecording", name: r.label.text, url: pageUrl(r.page!, "recording") })),
+      composer: credited("composer"),
+      lyricist: credited("lyricist"),
+      ...(lyrics ? { lyrics: { "@type": "CreativeWork", text: lyrics.body, inLanguage: lyrics.language } } : {}),
+      ...(singers.length || p.album
+        ? {
+            recordedAs: {
+              "@type": "MusicRecording",
+              name: p.title.text,
+              ...(singers.length ? { byArtist: singers } : {}),
+              ...(p.album ? { inAlbum: { "@type": "MusicAlbum", name: p.album.label.text } } : {}),
+            },
+          }
+        : {}),
     };
   }
   return { "@context": "https://schema.org", "@type": p.kind === "group" ? "MusicGroup" : "Person", name: p.title.text, url };

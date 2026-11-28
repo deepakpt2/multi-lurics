@@ -8,6 +8,7 @@
 
 use crate::catalogue::{record, settle, snapshot};
 use crate::pagination::{self, Cursor, Page};
+use crate::removals::{self, Takedown};
 use crate::{authz, App, AppError, RequestMeta};
 use domain::community::{self as dc, CommunitySettings, ReactionKind};
 use domain::{Principal, Role};
@@ -19,9 +20,12 @@ use infrastructure::{lyrics as lyr_repo, repo as user_repo, AppTx};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
+use std::collections::HashMap;
 use uuid::Uuid;
 
 const SETTINGS_KEY: &str = "community";
+/// The reason recorded when a moderator hides a comment without giving one.
+const HIDDEN: &str = "Hidden by a moderator";
 
 fn after(cursor: Option<&str>) -> Result<repo::After, AppError> {
     Ok(cursor.map(Cursor::decode).transpose()?.map(|c| (c.ts, c.id)))
@@ -522,33 +526,6 @@ pub async fn remove_own_comment(app: &App, p: &Principal, meta: &RequestMeta, id
     Ok(())
 }
 
-/// Hides a visible comment. The moderator is recorded so an appeal is decided by someone else.
-async fn hide(
-    conn: &mut PgConnection,
-    p: &Principal,
-    meta: &RequestMeta,
-    c: &CommentRow,
-    penalty: Option<(&str, i64)>,
-    note: Option<&str>,
-) -> Result<(), AppError> {
-    repo::set_comment_status(conn, c.id, "hidden", Some(p.user_id)).await?;
-    record(
-        conn,
-        p,
-        meta,
-        "comment.hidden",
-        "comment",
-        c.id,
-        Some(json!({ "status": c.status })),
-        Some(json!({ "status": "hidden", "note": note })),
-    )
-    .await?;
-    if let Some((kind, points)) = penalty {
-        repo::add_reputation(conn, c.author_id, kind, points, "comment", c.id).await?;
-    }
-    Ok(())
-}
-
 pub async fn hide_comment(
     app: &App,
     p: &Principal,
@@ -569,13 +546,18 @@ pub async fn hide_comment(
             current_revision_id: None,
         });
     }
-    hide(
+    removals::remove_in_tx(
         &mut tx,
         p,
         meta,
-        &c,
-        Some(("comment_removed", s.points_for("comment_removed"))),
-        note.as_deref(),
+        Takedown {
+            kind: "comment",
+            target: c.id,
+            reason: note.as_deref().unwrap_or(HIDDEN),
+            batch: None,
+            parent: None,
+            penalise: true,
+        },
     )
     .await?;
     let row = repo::get_comment(&mut tx, id, false)
@@ -583,6 +565,46 @@ pub async fn hide_comment(
         .ok_or(AppError::NotFound { entity: "comment" })?;
     tx.commit().await?;
     Ok(row)
+}
+
+// ---------- what a report or appeal is about ----------
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Target {
+    pub id: Uuid,
+    /// The comment, or the start of the reported lyric.
+    pub text: String,
+    pub author_id: Uuid,
+    pub author_name: String,
+    pub song_id: Uuid,
+    pub song_title: String,
+    pub contribution_id: Uuid,
+    /// `visible`, `hidden` or `removed` for a comment; the review status for a lyric.
+    pub state: String,
+}
+
+/// A page of queue rows with the content each one is about, so it can be judged where it is listed.
+pub struct WithTargets<T> {
+    pub page: Page<T>,
+    pub targets: HashMap<Uuid, Target>,
+}
+
+async fn targets(conn: &mut PgConnection, ids: &[Uuid]) -> Result<HashMap<Uuid, Target>, AppError> {
+    let rows: Vec<Target> = sqlx::query_as(
+        "SELECT m.id, left(m.body, 600) AS text, m.author_id, u.display_name AS author_name, c.song_id,
+                s.title AS song_title, c.id AS contribution_id, m.status AS state
+         FROM comments m JOIN contributions c ON c.id = m.contribution_id JOIN songs s ON s.id = c.song_id
+         JOIN users u ON u.id = m.author_id WHERE m.id = ANY($1)
+         UNION ALL
+         SELECT c.id, left(r.body, 600), c.created_by, u.display_name, c.song_id, s.title, c.id, c.status
+         FROM contributions c JOIN songs s ON s.id = c.song_id JOIN users u ON u.id = c.created_by
+         JOIN lyric_revisions r ON r.id = coalesce(c.published_revision_id, c.current_revision_id)
+         WHERE c.id = ANY($1)",
+    )
+    .bind(ids)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(|t| (t.id, t)).collect())
 }
 
 // ---------- reports ----------
@@ -664,7 +686,7 @@ pub async fn report_queue(
     status: Option<&str>,
     cursor: Option<&str>,
     limit: Option<i64>,
-) -> Result<Page<ReportRow>, AppError> {
+) -> Result<WithTargets<ReportRow>, AppError> {
     moderator(app, p, meta, "report.queue", "report", None).await?;
     let status = match status.unwrap_or("open") {
         s @ ("open" | "upheld" | "dismissed") => s,
@@ -673,16 +695,21 @@ pub async fn report_queue(
     let limit = pagination::limit(limit)?;
     let mut conn = app.pool.acquire().await?;
     let rows = repo::report_queue(&mut conn, status, after(cursor)?, limit + 1).await?;
-    Ok(Page::from_overfetch(rows, limit, |r| Cursor {
+    let page = Page::from_overfetch(rows, limit, |r: &ReportRow| Cursor {
         ts: r.created_at,
         id: r.id,
-    }))
+    });
+    let ids: Vec<Uuid> = page.items.iter().map(|r| r.target_id).collect();
+    let targets = targets(&mut conn, &ids).await?;
+    Ok(WithTargets { page, targets })
 }
 
 #[derive(Debug, Clone)]
 pub struct Resolution {
     pub upheld: bool,
     pub hide_comment: bool,
+    /// Take down the reported lyric.
+    pub remove_lyric: bool,
     pub note: Option<String>,
 }
 
@@ -712,7 +739,9 @@ pub async fn resolve_report(
             current_revision_id: None,
         });
     }
-    if r.hide_comment && (!r.upheld || rep.target_type != "comment") {
+    if (r.hide_comment && (!r.upheld || rep.target_type != "comment"))
+        || (r.remove_lyric && (!r.upheld || rep.target_type != "contribution"))
+    {
         return Err(violation("action", "invalid_choice"));
     }
     let status = if r.upheld { "upheld" } else { "dismissed" };
@@ -738,19 +767,40 @@ pub async fn resolve_report(
             )
             .await?;
         }
-        if r.hide_comment {
-            if let Some(c) = repo::get_comment(&mut tx, rep.target_id, true)
+        // Content someone already took down stays as it is.
+        let kind = match () {
+            () if r.hide_comment => repo::get_comment(&mut tx, rep.target_id, true)
                 .await?
                 .filter(|c| c.status == "visible")
-            {
-                hide(&mut tx, p, meta, &c, None, note.as_deref()).await?;
-            }
+                .map(|_| "comment"),
+            () if r.remove_lyric => infrastructure::lyrics::get_contribution(&mut tx, rep.target_id, true)
+                .await?
+                .filter(|c| c.status != "removed")
+                .map(|_| "lyric"),
+            () => None,
+        };
+        if let Some(kind) = kind {
+            removals::remove_in_tx(
+                &mut tx,
+                p,
+                meta,
+                Takedown {
+                    kind,
+                    target: rep.target_id,
+                    reason: note.as_deref().unwrap_or("Reported and upheld"),
+                    batch: None,
+                    parent: None,
+                    // The upheld report has already cost the author reputation.
+                    penalise: false,
+                },
+            )
+            .await?;
         }
     }
     record(
         &mut tx, p, meta, "report.resolved", "report", id,
         Some(json!({ "status": "open" })),
-        Some(json!({ "status": status, "target_type": rep.target_type, "target_id": rep.target_id, "hide_comment": r.hide_comment })),
+        Some(json!({ "status": status, "target_type": rep.target_type, "target_id": rep.target_id, "hide_comment": r.hide_comment, "remove_lyric": r.remove_lyric })),
     )
     .await?;
     let row = repo::get_report(&mut tx, id, false)
@@ -880,15 +930,18 @@ pub async fn appeal_queue(
     meta: &RequestMeta,
     cursor: Option<&str>,
     limit: Option<i64>,
-) -> Result<Page<AppealRow>, AppError> {
+) -> Result<WithTargets<AppealRow>, AppError> {
     moderator(app, p, meta, "appeal.queue", "appeal", None).await?;
     let limit = pagination::limit(limit)?;
     let mut conn = app.pool.acquire().await?;
     let rows = repo::appeal_queue(&mut conn, after(cursor)?, limit + 1).await?;
-    Ok(Page::from_overfetch(rows, limit, |r| Cursor {
+    let page = Page::from_overfetch(rows, limit, |r: &AppealRow| Cursor {
         ts: r.created_at,
         id: r.id,
-    }))
+    });
+    let ids: Vec<Uuid> = page.items.iter().map(|a| a.target_id).collect();
+    let targets = targets(&mut conn, &ids).await?;
+    Ok(WithTargets { page, targets })
 }
 
 pub async fn decide_appeal(
@@ -925,8 +978,19 @@ pub async fn decide_appeal(
     let status = if uphold { "upheld" } else { "denied" };
     repo::decide_appeal(&mut tx, id, p.user_id, status, note.as_deref()).await?;
     if uphold && c.status == "hidden" {
-        repo::set_comment_status(&mut tx, c.id, "visible", None).await?;
-        repo::reverse_penalties(&mut tx, c.author_id, "comment", c.id).await?;
+        let removal: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM content_removals WHERE kind = 'comment' AND target_id = $1 AND restored_at IS NULL",
+        )
+        .bind(c.id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        match removal {
+            Some(removal) => removals::restore_in_tx(&mut tx, p, meta, removal).await?,
+            None => {
+                repo::set_comment_status(&mut tx, c.id, "visible", None).await?;
+                repo::reverse_penalties(&mut tx, c.author_id, "comment", c.id).await?;
+            }
+        }
     }
     record(
         &mut tx,

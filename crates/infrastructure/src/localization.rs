@@ -171,6 +171,16 @@ pub async fn verified_candidates(conn: &mut PgConnection, entity_type: &str, ids
     .await
 }
 
+/// A song's name in its own language is part of the song record: `(song, language, name)`.
+pub async fn song_native_names(conn: &mut PgConnection, ids: &[Uuid]) -> Res<Vec<(Uuid, Uuid, String)>> {
+    sqlx::query_as(
+        "SELECT id, language_id, original_title FROM songs WHERE id = ANY($1) AND original_title IS NOT NULL",
+    )
+    .bind(ids)
+    .fetch_all(conn)
+    .await
+}
+
 /// `table` comes from `EntityType::table()`, a fixed set.
 pub async fn default_languages(
     conn: &mut PgConnection,
@@ -523,11 +533,14 @@ pub struct AliasRow {
     pub verified_by: Option<Uuid>,
     pub verified_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
+    /// The name of the record this is another name for.
+    pub entity_label: Option<String>,
 }
 
 const ALIAS: &str = "SELECT a.id, a.entity_type, a.entity_id, coalesce(l.iso639_1, l.iso639_3) AS language_code,
         s.iso15924 AS script_code, coalesce(s.is_rtl, l.is_rtl) AS is_rtl, a.alias, a.source,
-        a.verification_state, a.created_by, a.verified_by, a.verified_at, a.created_at
+        a.verification_state, a.created_by, a.verified_by, a.verified_at, a.created_at,
+        entity_label(a.entity_type, a.entity_id) AS entity_label
     FROM entity_aliases a LEFT JOIN languages l ON l.id = a.language_id LEFT JOIN scripts s ON s.id = a.script_id";
 
 /// A new alias row; `verified_by` set means it is published immediately (moderator submission).
@@ -602,56 +615,6 @@ pub async fn list_aliases(
     .bind(et)
     .bind(eid)
     .bind(state)
-    .bind(ts)
-    .bind(id)
-    .bind(limit)
-    .fetch_all(conn)
-    .await
-}
-
-// ---------- taxonomy (labels, publishers, genres) ----------
-
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
-pub struct TaxonomyRow {
-    pub id: Uuid,
-    pub name: String,
-    pub default_language_id: Option<Uuid>,
-    pub version: i32,
-    pub created_by: Uuid,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-const TAX: &str = "id, name, default_language_id, version, created_by, created_at, updated_at";
-
-pub async fn insert_taxonomy(conn: &mut PgConnection, table: &'static str, name: &str, by: Uuid) -> Res<TaxonomyRow> {
-    sqlx::query_as(&format!(
-        "INSERT INTO {table} (name, created_by) VALUES ($1, $2) RETURNING {TAX}"
-    ))
-    .bind(name)
-    .bind(by)
-    .fetch_one(conn)
-    .await
-}
-
-pub async fn get_taxonomy(conn: &mut PgConnection, table: &'static str, id: Uuid) -> Res<Option<TaxonomyRow>> {
-    sqlx::query_as(&format!("SELECT {TAX} FROM {table} WHERE id = $1"))
-        .bind(id)
-        .fetch_optional(conn)
-        .await
-}
-
-pub async fn list_taxonomy(
-    conn: &mut PgConnection,
-    table: &'static str,
-    after: After,
-    limit: i64,
-) -> Res<Vec<TaxonomyRow>> {
-    let (ts, id) = after.unzip();
-    sqlx::query_as(&format!(
-        "SELECT {TAX} FROM {table} WHERE ($1::timestamptz IS NULL OR (created_at, id) < ($1, $2))
-         ORDER BY created_at DESC, id DESC LIMIT $3"
-    ))
     .bind(ts)
     .bind(id)
     .bind(limit)

@@ -1,12 +1,13 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useEffect, useState, useTransition } from "react";
-import { Link, useRouter } from "@/i18n/navigation";
+import { useEffect, useState } from "react";
+import { Link } from "@/i18n/navigation";
 import { toProblem } from "@/api/client";
 import {
   FACET_KEYS,
   browseHref,
+  isNarrowed,
   itemHref,
   type BrowseSong,
   type BrowseState,
@@ -17,11 +18,14 @@ import { Name } from "../localization/localized";
 import { EmptyState, ErrorState } from "../states";
 import { EntityImage } from "../media/entity-image";
 import { FACET_ICON } from "./facets";
+import { BrowseDirectory, type DirectoryGroup } from "./directory";
 import { FilterSearch } from "./filter-search";
+import { BrowseHero } from "./hero";
+import { useNavigate } from "./navigate";
 import { Pager } from "./pager";
 
-/** Links to the pages that list one kind of metadata. */
-export function FacetNav({ current }: { current?: string }) {
+/** Links to the pages that list one kind of metadata, keeping the chosen filters. */
+export function FacetNav({ current, state }: { current?: string; state?: BrowseState }) {
   const t = useTranslations("browse");
   return (
     <nav aria-label={t("browseBy")} className="facet-nav">
@@ -31,7 +35,7 @@ export function FacetNav({ current }: { current?: string }) {
           return (
             <li key={k}>
               <Link
-                href={`/browse/${k}`}
+                href={browseHref({ filters: state?.filters ?? [], texts: state?.texts }, `/browse/${k}`)}
                 aria-current={current === k ? "page" : undefined}
               >
                 <Icon size={16} aria-hidden="true" />
@@ -151,13 +155,15 @@ function SongCard({ song }: { song: BrowseSong }) {
 export function BrowseView({
   state,
   result,
+  directory = [],
 }: {
   state: BrowseState;
   result: Loaded<SongsResponse>;
+  /** The values of each kind of metadata that fit the filters. */
+  directory?: DirectoryGroup[];
 }) {
   const t = useTranslations("browse");
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const { pending, push, refresh } = useNavigate();
   // The chips follow a click at once; the list follows when the server answers.
   const [next, setNext] = useState<BrowseState | null>(null);
   const key = browseHref(state);
@@ -165,35 +171,34 @@ export function BrowseView({
   const shown = next ?? state;
   const go = (s: BrowseState) => {
     setNext(s);
-    startTransition(() => router.push(browseHref(s)));
+    push(browseHref(s));
   };
   const data = result.ok ? result.data : null;
   const unresolved = data?.filters.filter((f) => !f.resolved) ?? [];
   const pages = data?.total_pages ?? 0;
-  const hasFilters = state.filters.length > 0;
+  const hasFilters = isNarrowed(state);
+  const browseBy = <BrowseDirectory state={shown} groups={directory} />;
 
   return (
-    <>
-      <FilterSearch
-        state={shown}
-        filters={data?.filters ?? []}
-        onChange={go}
-        busy={pending}
-      />
-      <FacetNav />
+    <div className="browse-shell">
+      <BrowseHero title={t("title")}>
+        <FilterSearch state={shown} filters={data?.filters ?? []} onChange={go} busy={pending} />
+      </BrowseHero>
+      {/* Choosing filters is asking for songs, so they come first; otherwise the ways in do. */}
+      {!hasFilters && browseBy}
       <section
         aria-labelledby="results-title"
         aria-busy={pending || undefined}
         data-pending={pending || undefined}
       >
         <h2 id="results-title" className="results-title">
-          {data ? t("results.count", { count: data.total }) : t("results.list")}
+          {!data ? t("results.list") : t("results.count", { count: data.total })}
           {pending && <small className="muted"> {t("results.updating")}</small>}
         </h2>
         {!result.ok && (
           <ErrorState
             error={toProblem(null, result.status)}
-            onRetry={() => router.refresh()}
+            onRetry={refresh}
           />
         )}
         {unresolved.map((f) => (
@@ -225,6 +230,7 @@ export function BrowseView({
         )}
         {data && <Pager path="/browse" state={state} pages={pages} withSort />}
       </section>
-    </>
+      {hasFilters && browseBy}
+    </div>
   );
 }

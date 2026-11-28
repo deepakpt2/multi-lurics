@@ -7,6 +7,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { call, createApi } from "@/api/client";
+import { newSong } from "./song";
 
 const BASE = process.env.E2E_BASE_URL!;
 const MAILBOX = process.env.E2E_MAILBOX!;
@@ -63,15 +64,16 @@ describe.runIf(BASE && MAILBOX && DB)("public pages (live stack)", () => {
     const moderator = await signUp(`e2e-seo-mod-${stamp}@example.com`, "moderator");
     const title = `Seo Song ${stamp}`;
     const slug = `seo-song-${stamp}`;
-    const work = await call(member.POST("/api/v1/compositions", { body: { title } }));
-    const recording = await call(member.POST("/api/v1/recordings", { body: { composition_id: work.id, title: "Take 1" } }));
+    // A member's lyrics wait for review.
+    const work = await call(member.POST("/api/v1/songs", { body: newSong({ title }) }));
+    expect(work.statuses).toEqual(["pending"]);
 
     // Nothing is published: no page, and asking must not leave a cached 404 behind.
     expect((await get(`/en/song/${slug}`)).status).toBe(404);
 
     const lyric = await call(
-      moderator.POST("/api/v1/recordings/{id}/contributions", {
-        params: { path: { id: recording.id } },
+      moderator.POST("/api/v1/songs/{id}/contributions", {
+        params: { path: { id: work.id } },
         body: { type: "original", language: "ml", script: "Mlym", body: "ആദ്യ വരി\nരണ്ടാം വരി" },
       }),
     );
@@ -94,17 +96,17 @@ describe.runIf(BASE && MAILBOX && DB)("public pages (live stack)", () => {
     expect([301, 308]).toContain(arabic.status);
     expect(arabic.headers.get("location")).toContain(`/en/song/${slug}`);
 
-    // Verified Arabic title: a second locale with content, in a non-Latin script.
+    // Verified Arabic title: a second locale with content. The address stays in Latin letters (see SETTINGS.md).
     const arTitle = `أغنية ${stamp}`;
     sql(`INSERT INTO entity_localizations (entity_type, entity_id, language_id, script_id, name, is_preferred, provenance, source, verification_state, created_by, verified_by, verified_at)
-         SELECT 'composition', '${work.id}', (SELECT id FROM languages WHERE iso639_3 = 'ara'), (SELECT id FROM scripts WHERE iso15924 = 'Arab'), '${arTitle}', true, 'original', 'e2e', 'verified', u.id, u.id, now()
+         SELECT 'song', '${work.id}', (SELECT id FROM languages WHERE iso639_3 = 'ara'), (SELECT id FROM scripts WHERE iso15924 = 'Arab'), '${arTitle}', true, 'original', 'e2e', 'verified', u.id, u.id, now()
          FROM users u LIMIT 1`);
-    const arSlug = `أغنية-${stamp}`;
-    const ar = await until(() => get(`/ar/song/${encodeURIComponent(arSlug)}`), (r) => r.status === 200, "arabic page");
+    const ar = await until(() => get(`/ar/song/${slug}`), (r) => r.status === 200, "arabic page");
     const arHtml = await ar.text();
     expect(arHtml).toMatch(/<html lang="ar" dir="rtl"/);
     expect(arHtml.toLowerCase()).toContain(`hreflang="en" href="${BASE}/en/song/${slug}"`);
-    expect(arHtml.toLowerCase()).toContain(`hreflang="ar" href="${BASE}/ar/song/${encodeURIComponent(arSlug)}"`.toLowerCase());
+    expect(arHtml.toLowerCase()).toContain(`hreflang="ar" href="${BASE}/ar/song/${slug}"`);
+    expect(arHtml).toContain(arTitle);
     // The English page now lists both, after the worker invalidated its cached copy.
     const en = await until(async () => (await get(`/en/song/${slug}`)).text(), (t) => t.toLowerCase().includes('hreflang="ar"'), "english alternates");
     expect(en).toContain(`rel="canonical" href="${BASE}/en/song/${slug}"`);
@@ -119,13 +121,13 @@ describe.runIf(BASE && MAILBOX && DB)("public pages (live stack)", () => {
 
     // Rename: the old address redirects to the new one for good.
     const renamed = `${title} Reprise`;
-    await call(member.PATCH("/api/v1/compositions/{id}", { params: { path: { id: work.id } }, body: { title: renamed, expected_version: 1 } }));
+    await call(member.PATCH("/api/v1/songs/{id}", { params: { path: { id: work.id } }, body: { title: renamed, expected_version: 1 } as never }));
     const moved = await until(() => get(`/en/song/${slug}`), (r) => [301, 308].includes(r.status), "redirect from the old slug");
     expect(moved.headers.get("location")).toContain(`/en/song/${slug}-reprise`);
     expect((await get(`/en/song/${slug}-reprise`)).status).toBe(200);
 
     // Withdrawn: gone for everyone, at once after invalidation.
-    sql(`UPDATE contributions SET status = 'rejected', is_primary = false, published_revision_id = NULL WHERE recording_id = '${recording.id}'`);
+    sql(`UPDATE contributions SET status = 'rejected', is_primary = false, published_revision_id = NULL WHERE song_id = '${work.id}'`);
     await until(() => get(`/en/song/${slug}-reprise`), (r) => r.status === 404, "unpublished page to disappear");
     expect((await get(`/en/song/${slug}`)).status).toBe(404);
   });

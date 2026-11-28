@@ -10,12 +10,16 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-/// One song. Everything but `title` is optional; a missing column is the same as an empty one.
+/// One song. `title`, `language`, `category`, `original_title` (unless English) and, for devotional songs,
+/// `religion` are required; a missing column is the same as an empty one.
 #[derive(Deserialize, ToSchema, Default)]
 #[serde(default)]
 pub struct ImportRow {
+    /// The name in English.
     pub title: String,
-    /// Language of the lyrics: `ml`, `mal` or `Malayalam`. Needed when there are lyrics.
+    /// The name in the song's own language. Required unless that language is English.
+    pub original_title: String,
+    /// The song's language: `ml`, `mal` or `Malayalam`. Required.
     pub language: String,
     /// Script of the lyrics (`Mlym`, `Deva`…); the language's usual script when blank.
     pub script: String,
@@ -30,7 +34,7 @@ pub struct ImportRow {
     pub singers: Vec<String>,
     pub composers: Vec<String>,
     pub lyricists: Vec<String>,
-    /// `mainstream` (default) or `devotional`.
+    /// `film`, `non_film` or `devotional`. Required.
     pub category: String,
     pub religion: String,
     pub deity: String,
@@ -47,6 +51,7 @@ impl From<ImportRow> for uc::Row {
     fn from(r: ImportRow) -> Self {
         Self {
             title: r.title,
+            original_title: r.original_title,
             language: r.language,
             script: r.script,
             lyrics: r.lyrics,
@@ -106,7 +111,7 @@ pub struct ImportRowResult {
     /// For a skipped row: `already_exists`.
     pub reason: Option<String>,
     pub problems: Vec<ImportProblem>,
-    pub composition_id: Option<Uuid>,
+    pub song_id: Option<Uuid>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -149,7 +154,7 @@ pub async fn import_songs(
                 .into_iter()
                 .map(|(field, code)| ImportProblem { field, code })
                 .collect(),
-            composition_id: r.composition_id,
+            song_id: r.song_id,
         })
         .collect();
     let count = |s: ImportStatus| results.iter().filter(|r| r.status == s).count();

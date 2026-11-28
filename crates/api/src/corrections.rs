@@ -34,6 +34,10 @@ pub struct CorrectionItem {
     pub id: Uuid,
     pub contribution_id: Uuid,
     pub language: String,
+    pub song_id: Uuid,
+    pub song_title: String,
+    /// Who suggested it.
+    pub author_name: String,
     /// The suggested text.
     pub body: String,
     /// The text that is public now.
@@ -69,7 +73,10 @@ pub async fn suggest(
     (status = 200, body = CorrectionList),
     (status = 401, body = Problem, content_type = "application/problem+json"),
     (status = 403, body = Problem, content_type = "application/problem+json")))]
-pub async fn queue(State(app): State<App>, RequireRole(p, ..): RequireRole<Moderator>) -> ApiResult<Json<CorrectionList>> {
+pub async fn queue(
+    State(app): State<App>,
+    RequireRole(p, ..): RequireRole<Moderator>,
+) -> ApiResult<Json<CorrectionList>> {
     let items = application::corrections::queue(&app, &p)
         .await?
         .into_iter()
@@ -77,6 +84,9 @@ pub async fn queue(State(app): State<App>, RequireRole(p, ..): RequireRole<Moder
             id: k.id,
             contribution_id: k.contribution_id,
             language: k.language,
+            song_id: k.song_id,
+            song_title: k.song_title,
+            author_name: k.author_name,
             body: k.body,
             current_body: k.current_body,
             note: k.note,

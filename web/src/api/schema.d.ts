@@ -132,6 +132,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/{id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["user_activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users/{id}/disable": {
         parameters: {
             query?: never;
@@ -141,7 +157,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Disables the account and ends all its sessions. Idempotent; audited. */
+        /** @description Disables the account, ends its sessions and removes the chosen contributions. Calling it again removes more. Audited. */
         post: operations["disable_user"];
         delete?: never;
         options?: never;
@@ -158,8 +174,24 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Re-enables a disabled account. Idempotent; audited. */
+        /** @description Re-enables a disabled account and undoes the chosen removals. Audited. */
         post: operations["enable_user"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}/password-reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["send_user_password_reset"];
         delete?: never;
         options?: never;
         head?: never;
@@ -179,6 +211,23 @@ export interface paths {
         post?: never;
         /** @description Revokes a role. Idempotent; audited. */
         delete: operations["revoke_user_role"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}/verify-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Confirms the email address on the person's behalf. */
+        post: operations["verify_user_email"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -633,70 +682,6 @@ export interface paths {
         get: operations["resolve"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/compositions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["list_compositions"];
-        put?: never;
-        post: operations["create_composition"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/compositions/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["get_composition"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch: operations["update_composition"];
-        trace?: never;
-    };
-    "/api/v1/compositions/{id}/lyrics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["add_song_lyrics"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/contribute/song": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["contribute_song"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1375,6 +1360,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/legal-notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["my_takedowns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/profile": {
         parameters: {
             query?: never;
@@ -1415,6 +1416,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["media"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moderation/aliases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["alias_queue"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1631,6 +1648,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/moderation/removals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["removals_list"];
+        put?: never;
+        post: operations["removals_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moderation/removals/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["removals_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/moderation/reports": {
         parameters: {
             query?: never;
@@ -1663,6 +1712,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/moderation/song-merges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["song_merge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moderation/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["moderation_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moderation/terms/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["terms_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moderation/terms/{kind}/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["terms_rename"];
+        trace?: never;
+    };
     "/api/v1/pages/{scope}/{slug}": {
         parameters: {
             query?: never;
@@ -1673,54 +1786,6 @@ export interface paths {
         get: operations["get_public_page"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/recordings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["list_recordings"];
-        put?: never;
-        post: operations["create_recording"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/recordings/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["get_recording"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch: operations["update_recording"];
-        trace?: never;
-    };
-    "/api/v1/recordings/{id}/contributions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["list_contributions"];
-        put?: never;
-        post: operations["create_contribution"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1855,32 +1920,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/taxonomy/{kind}": {
+    "/api/v1/songs": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["list_taxonomy"];
+        get: operations["list_songs"];
         put?: never;
-        post: operations["create_taxonomy"];
+        post: operations["create_song"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/taxonomy/{kind}/{id}": {
+    "/api/v1/songs/{id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["get_taxonomy"];
+        get: operations["get_song"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["update_song"];
+        trace?: never;
+    };
+    "/api/v1/songs/{id}/contributions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_contributions"];
+        put?: never;
+        post: operations["create_contribution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/songs/{id}/lyrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["song_lyrics"];
+        put?: never;
+        post: operations["add_song_lyrics"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1957,6 +2054,21 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AccountChange: {
+            /** @description Removals that could not be undone now, for example lyrics of a song that is still removed. */
+            not_restored: string[];
+            /**
+             * Format: int64
+             * @description Contributions taken down.
+             */
+            removed: number;
+            /**
+             * Format: int64
+             * @description Removals undone.
+             */
+            restored: number;
+            user: components["schemas"]["AdminUser"];
+        };
         AdminUser: {
             /** Format: date-time */
             created_at: string;
@@ -1975,7 +2087,6 @@ export interface components {
             next_cursor?: string | null;
         };
         Album: {
-            barcode?: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: uuid */
@@ -1993,29 +2104,15 @@ export interface components {
             /** Format: int32 */
             version: number;
         };
-        AlbumAppearance: {
-            /** Format: uuid */
-            album_id: string;
-            display: components["schemas"]["Display"];
-            /** Format: int32 */
-            position: number;
-            title: string;
-        };
         AlbumCreate: {
-            /** @description UPC/EAN (GTIN-8/12/13/14); check digit verified. */
-            barcode?: string | null;
-            /** @description Album credits (primary_artist, producer). */
-            credits?: components["schemas"]["CreditInput"][] | null;
             kind?: components["schemas"]["AlbumKind"];
             /** Format: int32 */
             release_year?: number | null;
             title?: string;
-            /** @description Recording ids in track order (positions 1..n). */
-            tracks?: string[] | null;
         };
         AlbumDetail: components["schemas"]["Album"] & {
-            credits: components["schemas"]["Credit"][];
-            tracks: components["schemas"]["Track"][];
+            /** @description The songs on the album, in the order they were added. */
+            songs: components["schemas"]["AlbumSong"][];
         };
         /** @enum {string} */
         AlbumKind: "album" | "single" | "ep" | "compilation" | "soundtrack" | "other";
@@ -2023,17 +2120,20 @@ export interface components {
             items: components["schemas"]["Album"][];
             next_cursor?: string | null;
         };
-        /** @description Absent fields are left unchanged; `null` clears; `credits`/`tracks`, when present, replace the list. */
+        /** @description Absent fields are left unchanged; `null` clears an optional field. */
         AlbumPatch: {
-            barcode?: string | null;
-            credits?: components["schemas"]["CreditInput"][] | null;
             /** Format: int32 */
             expected_version?: number | null;
             kind?: null | components["schemas"]["AlbumKind"];
             /** Format: int32 */
             release_year?: number | null;
             title?: string | null;
-            tracks?: string[] | null;
+        };
+        AlbumSong: {
+            display: components["schemas"]["Display"];
+            /** Format: uuid */
+            id: string;
+            title: string;
         };
         /** @description A verified alternate spelling or name. Always carries its source. */
         Alias: {
@@ -2045,6 +2145,8 @@ export interface components {
             dir: components["schemas"]["Dir"];
             /** Format: uuid */
             entity_id: string;
+            /** @description The name of the record this is another name for. */
+            entity_label?: string | null;
             entity_type: string;
             /** Format: uuid */
             id: string;
@@ -2081,6 +2183,7 @@ export interface components {
             message: string;
             /** @description `open`, `upheld` or `denied`. */
             status: string;
+            target?: null | components["schemas"]["TargetPreview"];
             /** Format: uuid */
             target_id: string;
             target_type: string;
@@ -2186,7 +2289,6 @@ export interface components {
             display: components["schemas"]["Display"];
             /** Format: uuid */
             id: string;
-            isni?: string | null;
             kind: components["schemas"]["ArtistKind"];
             /** @description As written, in any script. Never translated. */
             name: string;
@@ -2197,11 +2299,10 @@ export interface components {
         };
         ArtistCreate: {
             disambiguation?: string | null;
-            /** @description ISNI; spaces and hyphens allowed, check digit verified. */
-            isni?: string | null;
             kind?: components["schemas"]["ArtistKind"];
             name?: string;
         };
+        /** @description One song the artist is credited on, in one role. */
         ArtistCredit: {
             role: components["schemas"]["CreditRole"];
             role_category: components["schemas"]["RoleCategory"];
@@ -2209,9 +2310,7 @@ export interface components {
             /** Format: uuid */
             role_id: string;
             /** Format: uuid */
-            target_id: string;
-            /** @description `composition`, `recording` or `album`. */
-            target_type: string;
+            song_id: string;
             title: string;
             title_display: components["schemas"]["Display"];
         };
@@ -2233,7 +2332,6 @@ export interface components {
              * @description The `version` the client last read. Stale → `409 version_conflict`.
              */
             expected_version?: number | null;
-            isni?: string | null;
             kind?: null | components["schemas"]["ArtistKind"];
             name?: string | null;
         };
@@ -2241,6 +2339,7 @@ export interface components {
             action: string;
             /** Format: uuid */
             actor_id?: string | null;
+            actor_name?: string | null;
             /** Format: uuid */
             id: string;
             /** Format: date-time */
@@ -2448,101 +2547,33 @@ export interface components {
             };
             spam: components["schemas"]["SpamDoc"];
         };
-        Composition: {
-            category: string;
+        /** @description One thing a person added. */
+        ContentItem: {
+            context?: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: uuid */
-            created_by: string;
-            deity?: string | null;
-            devotional_form?: string | null;
-            /** @description Name resolved for the requested `lang` (see `fallback`). */
-            display: components["schemas"]["Display"];
-            /** Format: uuid */
             id: string;
-            iswc?: string | null;
-            occasions: string[];
-            raga?: string | null;
-            religion?: string | null;
-            source_work?: string | null;
-            tags: string[];
-            title: string;
-            /** Format: date-time */
-            updated_at: string;
-            /** Format: int32 */
-            version: number;
-            /** Format: int32 */
-            year?: number | null;
-            /** @description The song's YouTube video id (embed it; never store links). */
-            youtube_id?: string | null;
-        };
-        CompositionCreate: {
-            /** @description `mainstream` (film, album, independent; the default) or `devotional`. */
-            category?: string | null;
-            /** @description Work-level credits only: composer (the music director) and lyricist. */
-            credits?: components["schemas"]["CreditInput"][] | null;
-            /** @description Deity or revered figure, as written. Devotional songs only. */
-            deity?: string | null;
+            /** @description `song`, `artist`, `album`, `lyric`, `comment`, `image`, `translation` or `alias`. */
+            kind: string;
+            label?: string | null;
+            /** @description It is up now, so it can be taken down. */
+            removable: boolean;
             /**
-             * @description Devotional songs only: `bhajan`, `kirtan`, `stotra`, `aarti`, `mantra`, `chalisa`, `shabad`, `qawwali`,
-             *     `hymn` and others (see the `devotional_forms` list in the web app).
+             * Format: uuid
+             * @description The removal holding it down, if one does.
              */
-            devotional_form?: string | null;
-            /** @description ISWC, e.g. `T-034.524.680-1`; check digit verified. */
-            iswc?: string | null;
-            /** @description Devotional songs only: festivals and times it is sung at (at most 10). */
-            occasions?: string[];
-            /** @description Raga, as written (any script). */
-            raga?: string | null;
-            /** @description `hindu`, `sikh`, `buddhist`, `jain`, `christian`, `muslim` or `other`. Devotional songs only. */
-            religion?: string | null;
-            /** @description Devotional songs only: the scripture or text it comes from, e.g. `Bhagavad Gita 2.47`. */
-            source_work?: string | null;
-            /** @description Free tags (at most 20, 40 characters each). */
-            tags?: string[];
-            title?: string;
-            /** Format: int32 */
-            year?: number | null;
-            /** @description A YouTube link in any common form (watch, youtu.be, shorts, embed) or a video id. Stored as the id. */
-            youtube?: string | null;
+            removal_id?: string | null;
+            /** @description Other people's work depends on it. "Remove everything" leaves these in place. */
+            shared: boolean;
+            /** Format: uuid */
+            song_id?: string | null;
+            state: string;
         };
-        CompositionDetail: components["schemas"]["Composition"] & {
-            credits: components["schemas"]["Credit"][];
-            /** Format: int64 */
-            recording_count: number;
-            /** @description Newest 100 recordings; page through `GET /recordings?composition_id=` for all. */
-            recordings: components["schemas"]["RecordingSummary"][];
-        };
-        CompositionPage: {
-            items: components["schemas"]["Composition"][];
-            next_cursor?: string | null;
-        };
-        /** @description Absent fields are left unchanged; `null` clears; `credits`, when present, replaces the list. */
-        CompositionPatch: {
-            category?: string | null;
-            credits?: components["schemas"]["CreditInput"][] | null;
-            deity?: string | null;
-            devotional_form?: string | null;
-            /** Format: int32 */
-            expected_version?: number | null;
-            iswc?: string | null;
-            /** @description When present, replaces all occasions. */
-            occasions?: string[] | null;
-            raga?: string | null;
-            religion?: string | null;
-            source_work?: string | null;
-            /** @description When present, replaces all tags. */
-            tags?: string[] | null;
-            title?: string | null;
-            /** Format: int32 */
-            year?: number | null;
-            youtube?: string | null;
-        };
-        CompositionRef: {
-            display: components["schemas"]["Display"];
+        ContentRef: {
             /** Format: uuid */
             id: string;
-            title: string;
+            kind: string;
         };
         ContributionCreate: {
             body?: string;
@@ -2581,9 +2612,9 @@ export interface components {
             next_cursor?: string | null;
         };
         /** @enum {string} */
-        ContributionStatus: "pending" | "approved" | "published" | "rejected";
+        ContributionStatus: "pending" | "approved" | "published" | "rejected" | "removed";
         /**
-         * @description One lyric version in a slot (recording + type + language + script). Several contributions
+         * @description One lyric version in a slot (song + type + language + script). Several contributions
          *     may share a slot as alternatives; at most one is the primary.
          */
         ContributionSummary: {
@@ -2598,10 +2629,12 @@ export interface components {
             is_primary: boolean;
             /** @description Language tag of the lyrics (`ml`, `ar`). */
             language: string;
-            /** Format: uuid */
-            recording_id: string;
             /** @description ISO 15924 script code (`Mlym`, `Arab`). Language and script are separate on purpose. */
             script: string;
+            /** Format: uuid */
+            song_id: string;
+            /** @description The song's English name. */
+            song_title: string;
             /**
              * Format: uuid
              * @description The translated or transliterated original, when it is public.
@@ -2629,6 +2662,8 @@ export interface components {
             note?: string | null;
         };
         CorrectionItem: {
+            /** @description Who suggested it. */
+            author_name: string;
             /** @description The suggested text. */
             body: string;
             /** Format: uuid */
@@ -2641,6 +2676,9 @@ export interface components {
             id: string;
             language: string;
             note?: string | null;
+            /** Format: uuid */
+            song_id: string;
+            song_title: string;
         };
         CorrectionList: {
             items: components["schemas"]["CorrectionItem"][];
@@ -2662,17 +2700,8 @@ export interface components {
              */
             role_id: string;
         };
-        CreditInput: {
-            /** Format: uuid */
-            artist_id: string;
-            role: components["schemas"]["CreditRole"];
-        };
-        /**
-         * @description Composition: composer, lyricist. Recording: performer, featured_performer, arranger, producer,
-         *     conductor. Album: primary_artist, producer.
-         * @enum {string}
-         */
-        CreditRole: "composer" | "lyricist" | "performer" | "featured_performer" | "arranger" | "producer" | "conductor" | "primary_artist";
+        /** @enum {string} */
+        CreditRole: "singer" | "composer" | "lyricist";
         Decision: {
             /** Format: uuid */
             expected_parent_revision_id?: string | null;
@@ -2876,7 +2905,7 @@ export interface components {
             next_cursor?: string | null;
         };
         /** @enum {string} */
-        ImageStatus: "draft" | "pending" | "approved" | "rejected" | "superseded";
+        ImageStatus: "draft" | "pending" | "approved" | "rejected" | "removed" | "superseded";
         /** @description Multipart form: `file` (required), `rights` (`true`, required), `credit`, and `entity_type` with `entity_id`. */
         ImageUpload: {
             credit?: string | null;
@@ -2906,7 +2935,10 @@ export interface components {
             results: components["schemas"]["ImportRowResult"][];
             skipped: number;
         };
-        /** @description One song. Everything but `title` is optional; a missing column is the same as an empty one. */
+        /**
+         * @description One song. `title`, `language`, `category`, `original_title` (unless English) and, for devotional songs,
+         *     `religion` are required; a missing column is the same as an empty one.
+         */
         ImportRow: {
             /**
              * @description The album, or the film. Found by title, otherwise created.
@@ -2919,7 +2951,7 @@ export interface components {
              */
             album_kind: string;
             /**
-             * @description `mainstream` (default) or `devotional`.
+             * @description `film`, `non_film` or `devotional`. Required.
              * @default
              */
             category: string;
@@ -2930,7 +2962,7 @@ export interface components {
             /** @default  */
             devotional_form: string;
             /**
-             * @description Language of the lyrics: `ml`, `mal` or `Malayalam`. Needed when there are lyrics.
+             * @description The song's language: `ml`, `mal` or `Malayalam`. Required.
              * @default
              */
             language: string;
@@ -2943,6 +2975,11 @@ export interface components {
             lyrics: string;
             /** @default [] */
             occasions: string[];
+            /**
+             * @description The name in the song's own language. Required unless that language is English.
+             * @default
+             */
+            original_title: string;
             /** @default  */
             raga: string;
             /** @default  */
@@ -2961,7 +2998,10 @@ export interface components {
             source_work: string;
             /** @default [] */
             tags: string[];
-            /** @default  */
+            /**
+             * @description The name in English.
+             * @default
+             */
             title: string;
             /**
              * Format: int32
@@ -2975,13 +3015,13 @@ export interface components {
             youtube: string;
         };
         ImportRowResult: {
-            /** Format: uuid */
-            composition_id?: string | null;
             problems: components["schemas"]["ImportProblem"][];
             /** @description For a skipped row: `already_exists`. */
             reason?: string | null;
             /** @description Position in the request, from 1. */
             row: number;
+            /** Format: uuid */
+            song_id?: string | null;
             status: components["schemas"]["ImportStatus"];
             title: string;
         };
@@ -3034,7 +3074,7 @@ export interface components {
             dir: components["schemas"]["Dir"];
             /** Format: uuid */
             entity_id: string;
-            /** @description `composition`, `recording`, `artist`, `album`, `label`, `publisher`, `genre` or `credit_role`. */
+            /** @description `song`, `artist`, `album`, `raga`, `deity`, `tag` or `credit_role`. */
             entity_type: string;
             /** Format: uuid */
             id: string;
@@ -3097,22 +3137,46 @@ export interface components {
             email?: string;
             password?: string;
         };
-        LyricAdded: {
-            /** @description `published` or `pending` (waiting for review). */
-            status: string;
-        };
+        /**
+         * @description One set of lyrics. Without a `contribution_id` it is a new lyric; with one, a new revision of that
+         *     lyric (only its `body`, `note` and `expected_parent_revision_id` count).
+         */
         LyricBlock: {
+            /** @default  */
             body: string;
-            /** @description `ml`, `hi`, `mal`… or the English name. */
-            language: string;
-            /** @description The language's usual script when blank. */
-            script?: string;
             /**
-             * @description The song's title in this language. Asked for when the language is not English; stored as a title
-             *     of the song in that language.
+             * Format: uuid
+             * @default null
              */
-            title?: string;
-            /** @description `original`, `translation` or `transliteration`. A translation or transliteration needs no original. */
+            contribution_id: string | null;
+            /**
+             * Format: uuid
+             * @description The revision that was edited. Stale → `409 version_conflict`.
+             * @default null
+             */
+            expected_parent_revision_id: string | null;
+            /**
+             * @description `ml`, `mal` or the English name. The song's language when blank.
+             * @default
+             */
+            language: string;
+            /** @default null */
+            note: string | null;
+            /**
+             * @description ISO 15924 code; the language's usual script when blank.
+             * @default
+             */
+            script: string;
+            /**
+             * @description The song's name in this lyric's language, when that is neither English nor the song's own. Stored
+             *     as a name of the song in that language.
+             * @default
+             */
+            title: string;
+            /**
+             * @description `original`, `translation` or `transliteration`. A translation or transliteration needs no original.
+             * @default
+             */
             type: string;
         };
         /** @enum {string} */
@@ -3128,7 +3192,7 @@ export interface components {
         /** @enum {string} */
         MatchedVia: "name" | "localization" | "alias";
         MergeCreate: {
-            /** @description `artist`, `album`, `label`, `publisher` or `genre`. Languages and scripts are never merged. */
+            /** @description `artist`, `album`, `raga`, `deity` or `tag`. Languages and scripts are never merged. */
             entity_type?: string;
             /**
              * Format: int32
@@ -3164,8 +3228,11 @@ export interface components {
             localizations_retired: number;
             /** Format: int64 */
             names_kept_as_aliases: number;
-            /** Format: int64 */
-            tracks: number;
+            /**
+             * Format: int64
+             * @description Songs moved to the surviving album.
+             */
+            songs: number;
         };
         MergeOutcome: {
             entity_type: string;
@@ -3227,14 +3294,46 @@ export interface components {
         ModNote: {
             note?: string | null;
         };
+        /** @description Open items per queue. */
+        ModerationSummary: {
+            /** Format: int64 */
+            aliases: number;
+            /** Format: int64 */
+            appeals: number;
+            /** Format: int64 */
+            corrections: number;
+            /** Format: int64 */
+            images: number;
+            /**
+             * Format: int64
+             * @description Zero unless the caller is an administrator.
+             */
+            legal_appeals: number;
+            /** Format: int64 */
+            legal_notices: number;
+            /** Format: int64 */
+            lyrics: number;
+            /** Format: int64 */
+            proposals: number;
+            /** Format: int64 */
+            reports: number;
+            /** Format: int64 */
+            translations: number;
+        };
         MyEngagement: {
             bookmarked: boolean;
             /** Format: int32 */
             rating?: number | null;
             reactions: string[];
         };
-        /** @description A person or album that may already exist: the `id` of one chosen from suggestions, or just a `name`. */
+        /**
+         * @description A person or album that may already exist: the `id` of one chosen from suggestions, or just a `name`.
+         *     A name that matches exactly one record means that record. A name that matches several is refused with
+         *     `409 ambiguous_name` (`candidates` lists them): send the chosen `id`, or `create_new`.
+         */
         NameRef: {
+            /** @description The typed name is a different person or album from any that has it already. */
+            create_new?: boolean;
             /** Format: uuid */
             id?: string | null;
             name?: string;
@@ -3242,6 +3341,7 @@ export interface components {
         Note: {
             /** Format: uuid */
             author_id: string;
+            author_name: string;
             body: string;
             /** Format: date-time */
             created_at: string;
@@ -3279,6 +3379,12 @@ export interface components {
             id: string;
             kind: string;
             reference: string;
+            /**
+             * Format: uuid
+             * @description The song concerned. Given in the queue.
+             */
+            song_id?: string | null;
+            song_title?: string | null;
             statement: string;
             /** @description `open`, `taken_down`, `rejected`, `closed` or `reinstated`. */
             status: string;
@@ -3313,6 +3419,12 @@ export interface components {
             reference: string;
             status: string;
         };
+        /** @description The album (for a film song, the film) a song is on. */
+        PageAlbum: {
+            /** Format: uuid */
+            id: string;
+            label: components["schemas"]["Display"];
+        };
         PageCredit: {
             artist: components["schemas"]["PageLink"];
             role: string;
@@ -3322,7 +3434,7 @@ export interface components {
             id: string;
             label: components["schemas"]["Display"];
             page?: null | components["schemas"]["PageRef"];
-            /** @description `song`, `recording` or `artist`. */
+            /** @description `song` or `artist`. */
             scope: string;
         };
         PageLyric: {
@@ -3333,8 +3445,6 @@ export interface components {
             is_primary: boolean;
             /** @description Language tag (`ml`, `ar`) and script (`Mlym`, `Arab`): separate on purpose. */
             language: string;
-            /** Format: uuid */
-            recording_id: string;
             /** Format: date-time */
             revised_at: string;
             script: string;
@@ -3354,16 +3464,10 @@ export interface components {
         /** @description The published text of one contribution, with enough context to label a panel. */
         PanelContent: {
             body: string;
-            /** Format: uuid */
-            composition_id: string;
-            composition_title: string;
             dir: components["schemas"]["Dir"];
             /** @description The slot's primary; any other contribution in the slot is an alternative. */
             is_primary: boolean;
             language: string;
-            /** Format: uuid */
-            recording_id: string;
-            recording_title: string;
             /** Format: date-time */
             revised_at: string;
             /** Format: uuid */
@@ -3376,12 +3480,10 @@ export interface components {
              * @description How many published contributions share this slot (more than one means alternatives exist).
              */
             slot_size: number;
-            type: string;
-        };
-        ParentRef: {
             /** Format: uuid */
-            id: string;
-            title: string;
+            song_id: string;
+            song_title: string;
+            type: string;
         };
         PasswordResetConfirm: {
             new_password?: string;
@@ -3397,7 +3499,7 @@ export interface components {
             picked: boolean;
         };
         Problem: {
-            /** @description Present on `409 likely_duplicates`: entities that probably are the one being proposed. */
+            /** @description Present on `409 likely_duplicates`, `possible_duplicate` and `ambiguous_name`: entities that probably are the one being proposed. */
             candidate_ids?: string[];
             /**
              * @description Stable machine-readable error code.
@@ -3499,7 +3601,7 @@ export interface components {
             /** @description Set after looking at the `409 likely_duplicates` candidates and deciding this is a different entity. */
             confirm_distinct?: boolean;
             disambiguation?: string | null;
-            /** @description `artist`, `album`, `label`, `publisher` or `genre`. */
+            /** @description `artist`, `album`, `raga`, `deity` or `tag`. */
             entity_type?: string;
             /**
              * Format: uuid
@@ -3531,14 +3633,13 @@ export interface components {
         /** @enum {string} */
         Provenance: "original" | "human_translation" | "transliteration" | "community" | "imported" | "machine";
         PublicPage: {
+            album?: null | components["schemas"]["PageAlbum"];
             /** @description Locales that really have content for this page, each with its own slug (includes `canonical`). */
             alternates: components["schemas"]["PageRef"][];
             /** @description The one URL search engines should index. */
             canonical: components["schemas"]["PageRef"];
-            /** @description Song only: `mainstream` or `devotional`. */
+            /** @description Song only: `film`, `non_film` or `devotional`. */
             category?: string | null;
-            /** @description ISWC (song), ISRC (recording) or ISNI (artist). */
-            code?: string | null;
             credits: components["schemas"]["PageCredit"][];
             /** @description Song only, devotional songs. */
             deity?: string | null;
@@ -3546,27 +3647,26 @@ export interface components {
             detail?: string | null;
             /** @description Song only, devotional songs: `bhajan`, `stotra`, `aarti`… */
             devotional_form?: string | null;
-            /** Format: int32 */
-            duration_ms?: number | null;
             /** Format: uuid */
             id: string;
             /** @description Artist kind. */
             kind?: string | null;
+            /** @description Song only: the language it is sung in, as a tag. */
+            language?: string | null;
             locale: string;
             /** @description Published lyrics only. */
             lyrics: components["schemas"]["PageLyric"][];
             /** @description Song only, devotional songs: festivals and times it is sung at. */
             occasions: string[];
-            parent?: null | components["schemas"]["PageLink"];
+            /** @description Song only: its name in its own language. */
+            original_title?: string | null;
             /** @description Song only. */
             raga?: string | null;
-            /** @description A song's or an artist's recordings. */
-            recordings: components["schemas"]["PageLink"][];
             /** @description Song only: songs that share an album, singer, deity, raga, composer, tag or form with this one. */
             related: components["schemas"]["PageRelated"][];
             /** @description Song only, devotional songs. */
             religion?: string | null;
-            /** @description `song`, `recording` or `artist`. */
+            /** @description `song` or `artist`. */
             scope: string;
             /** @description An artist's songs. */
             songs: components["schemas"]["PageLink"][];
@@ -3601,85 +3701,6 @@ export interface components {
             count: number;
             kind: string;
         };
-        Recording: {
-            /** Format: uuid */
-            composition_id: string;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: uuid */
-            created_by: string;
-            /** @description Name resolved for the requested `lang` (see `fallback`). */
-            display: components["schemas"]["Display"];
-            /** Format: int32 */
-            duration_ms?: number | null;
-            /** Format: uuid */
-            id: string;
-            isrc?: string | null;
-            title: string;
-            /** Format: date-time */
-            updated_at: string;
-            /** Format: int32 */
-            version: number;
-            /** Format: int32 */
-            year?: number | null;
-        };
-        RecordingCreate: {
-            /**
-             * Format: uuid
-             * @description The existing composition this is a recording of (covers reuse the original's composition).
-             */
-            composition_id?: string | null;
-            /** @description Performance-level credits (performer, featured_performer, arranger, producer, conductor). */
-            credits?: components["schemas"]["CreditInput"][] | null;
-            /** Format: int64 */
-            duration_ms?: number | null;
-            /** @description ISRC, e.g. `US-RC1-76-07839`. */
-            isrc?: string | null;
-            /** @description Links from this recording to others (e.g. this is a `cover` of `related_recording_id`). */
-            relationships?: components["schemas"]["RelationshipInput"][] | null;
-            title?: string;
-            /** Format: int32 */
-            year?: number | null;
-        };
-        RecordingDetail: components["schemas"]["Recording"] & {
-            albums: components["schemas"]["AlbumAppearance"][];
-            composition: components["schemas"]["CompositionRef"];
-            credits: components["schemas"]["Credit"][];
-            /** @description Others → this recording (e.g. … is a `cover` of it). */
-            related_from: components["schemas"]["RelatedRecording"][];
-            /** @description This recording → others (e.g. it is a `cover` of …). */
-            relationships: components["schemas"]["RelatedRecording"][];
-        };
-        RecordingPage: {
-            items: components["schemas"]["Recording"][];
-            next_cursor?: string | null;
-        };
-        /** @description Absent fields are left unchanged; `null` clears; `credits`/`relationships`, when present, replace the list. */
-        RecordingPatch: {
-            /** Format: uuid */
-            composition_id?: string | null;
-            credits?: components["schemas"]["CreditInput"][] | null;
-            /** Format: int64 */
-            duration_ms?: number | null;
-            /** Format: int32 */
-            expected_version?: number | null;
-            isrc?: string | null;
-            relationships?: components["schemas"]["RelationshipInput"][] | null;
-            title?: string | null;
-            /** Format: int32 */
-            year?: number | null;
-        };
-        RecordingSummary: {
-            /** Format: uuid */
-            composition_id: string;
-            display: components["schemas"]["Display"];
-            /** Format: int32 */
-            duration_ms?: number | null;
-            /** Format: uuid */
-            id: string;
-            isrc?: string | null;
-            title: string;
-        };
         RegisterRequest: {
             /** @description Bot-check answer; required when `GET /api/v1/captcha` says it is enabled. */
             captcha_token?: string | null;
@@ -3689,32 +3710,59 @@ export interface components {
             locale?: string | null;
             password?: string;
         };
-        RelatedRecording: {
-            /** Format: uuid */
-            composition_id: string;
-            display: components["schemas"]["Display"];
-            kind: components["schemas"]["RelationshipKind"];
-            /** Format: uuid */
-            recording_id: string;
-            title: string;
-        };
         RelatedWork: {
             /** Format: uuid */
             id: string;
-            /** @description `composition`, `recording`, `album` or `artist`. */
+            /** @description `song`, `album` or `artist`. */
             kind: string;
             title: string;
         };
-        RelationshipInput: {
-            kind: components["schemas"]["RelationshipKind"];
+        /** @description Content that was taken down. Nothing is deleted: a removal can be restored. */
+        Removal: {
+            /**
+             * Format: uuid
+             * @description Set when it was removed while disabling an account.
+             */
+            batch_id?: string | null;
+            /** @description What it belongs to: a song's name, a record's name. */
+            context?: string | null;
             /** Format: uuid */
-            related_recording_id: string;
+            id: string;
+            /** @description `song`, `artist`, `album`, `lyric`, `comment`, `image`, `translation` or `alias`. */
+            kind: string;
+            /** @description The words that identify the content. */
+            label?: string | null;
+            reason: string;
+            /** Format: date-time */
+            removed_at: string;
+            /** Format: uuid */
+            removed_by: string;
+            removed_by_name: string;
+            /** Format: date-time */
+            restored_at?: string | null;
+            restored_by_name?: string | null;
+            /** Format: uuid */
+            song_id?: string | null;
+            subject_name?: string | null;
+            /**
+             * Format: uuid
+             * @description Who made the content.
+             */
+            subject_user?: string | null;
+            /** Format: uuid */
+            target_id: string;
         };
-        /**
-         * @description All kinds except `related_performance` require both recordings to share a composition.
-         * @enum {string}
-         */
-        RelationshipKind: "cover" | "remake" | "live" | "alternate_arrangement" | "related_performance";
+        RemovalCreate: {
+            /** @description `song`, `artist`, `album`, `lyric`, `comment`, `image`, `translation` or `alias`. */
+            kind: string;
+            reason: string;
+            /** Format: uuid */
+            target_id: string;
+        };
+        RemovalPage: {
+            items: components["schemas"]["Removal"][];
+            next_cursor?: string | null;
+        };
         Report: {
             /** Format: date-time */
             created_at: string;
@@ -3729,6 +3777,21 @@ export interface components {
             resolved_at?: string | null;
             /** Format: uuid */
             resolved_by?: string | null;
+            /** @description `open`, `upheld` or `dismissed`. */
+            status: string;
+            target?: null | components["schemas"]["TargetPreview"];
+            /** Format: uuid */
+            target_id: string;
+            /** @description `contribution` or `comment`. */
+            target_type: string;
+        };
+        ReportAgainst: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            label?: string | null;
+            reason: string;
             /** @description `open`, `upheld` or `dismissed`. */
             status: string;
             /** Format: uuid */
@@ -3769,7 +3832,7 @@ export interface components {
             score: number;
         };
         ResolveReport: {
-            /** @description `none` (default) or `hide_comment` (only with `upheld`, on a comment report). */
+            /** @description `none` (default), or with `upheld`: `hide_comment` on a comment report, `remove_lyric` on a lyric report. */
             action?: string | null;
             note?: string | null;
             /** @description `upheld` or `dismissed`. */
@@ -3901,20 +3964,19 @@ export interface components {
             items: components["schemas"]["SearchItem"][];
             /** @description Pass with `type` to get the next page of this group. */
             next_cursor?: string | null;
-            /** @description `compositions`, `recordings`, `artists`, `albums` or `contributors`. */
+            /** @description `songs`, `artists`, `albums` or `contributors`. */
             type: string;
         };
         SearchItem: {
-            /** @description Artist disambiguation or composition ISWC. */
+            /** @description Artist disambiguation, or the album a song is on. */
             detail?: string | null;
             display: components["schemas"]["Display"];
             /** Format: uuid */
             id: string;
             match: components["schemas"]["Matched"];
-            parent?: null | components["schemas"]["ParentRef"];
-            /** @description Artist kind or album kind. */
+            /** @description Song type, artist kind or album kind. */
             sub_kind?: string | null;
-            /** @description `composition`, `recording`, `artist` or `album`. */
+            /** @description `song`, `artist` or `album`. */
             type: string;
             /** Format: int32 */
             year?: number | null;
@@ -3931,7 +3993,7 @@ export interface components {
             id: string;
             /** Format: date-time */
             lastmod: string;
-            /** @description `song`, `recording` or `artist`. */
+            /** @description `song` or `artist`. */
             scope: string;
         };
         SitemapResponse: {
@@ -3943,41 +4005,180 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
-        SongMade: {
+        Song: {
             /** Format: uuid */
-            composition_id: string;
+            album_id?: string | null;
+            album_title?: string | null;
+            category: components["schemas"]["SongCategory"];
+            /** Format: date-time */
+            created_at: string;
             /** Format: uuid */
-            recording_id: string;
-            /** @description `published` or `pending` (waiting for review), one per lyric block with text, in order. */
-            statuses: string[];
-        };
-        SongSubmission: {
-            album?: null | components["schemas"]["NameRef"];
-            /** @description Make the song even if one with this title is already on the album (otherwise 409 `possible_duplicate`). */
-            allow_duplicate?: boolean;
-            /** @description `mainstream` (default) or `devotional`. */
-            category?: string;
-            composers?: components["schemas"]["NameRef"][];
-            deity?: string;
-            devotional_form?: string;
-            lyricists?: components["schemas"]["NameRef"][];
-            /** @description At least one block with text. */
-            lyrics: components["schemas"]["LyricBlock"][];
-            occasions?: string[];
-            raga?: string;
-            religion?: string;
-            singers?: components["schemas"]["NameRef"][];
-            source_work?: string;
-            tags?: string[];
-            /**
-             * @description The song's title in English (required: it makes the page address, which is always in Latin letters).
-             *     Titles in other languages go with each lyric block.
-             */
+            created_by: string;
+            deity?: string | null;
+            devotional_form?: string | null;
+            /** @description Name resolved for the requested `lang` (see `fallback`). */
+            display: components["schemas"]["Display"];
+            /** Format: uuid */
+            id: string;
+            /** @description The language the song is sung in, as a tag (`ml`). */
+            language: string;
+            occasions: string[];
+            /** @description The name in the song's own language. */
+            original_title?: string | null;
+            raga?: string | null;
+            religion?: string | null;
+            source_work?: string | null;
+            tags: string[];
+            /** @description The name in English. */
             title: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: int32 */
+            version: number;
             /** Format: int32 */
             year?: number | null;
-            /** @description A YouTube link in any form. */
-            youtube?: string;
+            /** @description The YouTube video id. */
+            youtube_id?: string | null;
+        };
+        SongAlbum: {
+            display: components["schemas"]["Display"];
+            /** Format: uuid */
+            id: string;
+            title: string;
+        };
+        /** @enum {string} */
+        SongCategory: "film" | "non_film" | "devotional";
+        /** @description A new song, saved whole or not at all. */
+        SongCreate: {
+            album?: null | components["schemas"]["NameRef"];
+            album_kind?: null | components["schemas"]["AlbumKind"];
+            /** @description Save even if a song of this name is already on the album (otherwise `409 possible_duplicate`). */
+            allow_duplicate?: boolean;
+            /** @description Required: `film`, `non_film` or `devotional`. */
+            category?: components["schemas"]["SongCategory"];
+            /** @description Music directors. */
+            composers?: components["schemas"]["NameRef"][];
+            deity?: string | null;
+            devotional_form?: string | null;
+            /** @description Required: the language the song is sung in (`ml`, `mal` or the English name). */
+            language?: string;
+            lyricists?: components["schemas"]["NameRef"][];
+            /** @description At least one block with text. */
+            lyrics?: components["schemas"]["LyricBlock"][];
+            occasions?: string[];
+            /** @description The song's name in its own language. Required unless that language is English. */
+            original_title?: string | null;
+            raga?: string | null;
+            /** @description Required for a devotional song, and refused for the other types (as are the next four). */
+            religion?: string | null;
+            singers?: components["schemas"]["NameRef"][];
+            source_work?: string | null;
+            tags?: string[];
+            /** @description Required: the song's name in English. It makes the page address. */
+            title?: string;
+            /** Format: int32 */
+            year?: number | null;
+            /** @description A YouTube link in any form, or a video id. */
+            youtube?: string | null;
+        };
+        SongDetail: components["schemas"]["Song"] & {
+            album?: null | components["schemas"]["SongAlbum"];
+            /**
+             * @description Whether the caller may change what is already filled in (creator or moderator). Anyone signed in
+             *     may fill what is blank.
+             */
+            can_edit: boolean;
+            /** @description Singers, music directors (`composer`) and lyricists. */
+            credits: components["schemas"]["Credit"][];
+        };
+        /** @description One lyric of a song as the caller may see it. */
+        SongLyric: {
+            /** @description The newest text for its author and moderators, otherwise the public one. */
+            body: string;
+            contribution: components["schemas"]["ContributionSummary"];
+            /** @description Why the newest revision was rejected, for those who may revise it. */
+            review_note?: string | null;
+            /**
+             * Format: uuid
+             * @description Present when the caller may revise this lyric: send it as `expected_parent_revision_id`.
+             */
+            revision_id?: string | null;
+        };
+        SongLyrics: {
+            items: components["schemas"]["SongLyric"][];
+        };
+        SongMergeCreate: {
+            /** Format: int32 */
+            expected_from_version?: number | null;
+            /** Format: int32 */
+            expected_into_version?: number | null;
+            /**
+             * Format: uuid
+             * @description The duplicate that goes away.
+             */
+            from_id: string;
+            /**
+             * Format: uuid
+             * @description The song that stays.
+             */
+            into_id: string;
+            note?: string | null;
+        };
+        SongMergeResult: {
+            /** Format: uuid */
+            from_id: string;
+            /** Format: uuid */
+            into_id: string;
+            /**
+             * Format: int64
+             * @description Lyrics that moved to the surviving song.
+             */
+            lyrics: number;
+        };
+        SongPage: {
+            items: components["schemas"]["Song"][];
+            next_cursor?: string | null;
+        };
+        /**
+         * @description Changes to a song. Absent fields are left unchanged; `null` clears an optional field; a list, when
+         *     present, replaces the old one. The creator and moderators may change anything; other members may only
+         *     fill what is blank (`403` otherwise). Lyrics follow the review rules.
+         */
+        SongPatch: {
+            album?: null | components["schemas"]["NameRef"];
+            album_kind?: null | components["schemas"]["AlbumKind"];
+            category?: null | components["schemas"]["SongCategory"];
+            composers?: components["schemas"]["NameRef"][] | null;
+            deity?: string | null;
+            devotional_form?: string | null;
+            /**
+             * Format: int32
+             * @description The `version` the client last read. Stale → `409 version_conflict`.
+             */
+            expected_version?: number | null;
+            language?: string | null;
+            lyricists?: components["schemas"]["NameRef"][] | null;
+            /** @description New lyrics and new revisions, saved together with the details. */
+            lyrics?: components["schemas"]["LyricBlock"][];
+            occasions?: string[] | null;
+            original_title?: string | null;
+            raga?: string | null;
+            religion?: string | null;
+            singers?: components["schemas"]["NameRef"][] | null;
+            source_work?: string | null;
+            tags?: string[] | null;
+            title?: string | null;
+            /** Format: int32 */
+            year?: number | null;
+            youtube?: string | null;
+        };
+        SongSaved: {
+            /** Format: uuid */
+            id: string;
+            /** @description Languages whose song name was already recorded differently, so the earlier one was kept. */
+            kept_titles: string[];
+            /** @description `published` or `pending` (waiting for review), one per lyric that was written, in order. */
+            statuses: string[];
         };
         SpamDoc: {
             blocked_terms: string[];
@@ -4003,6 +4204,7 @@ export interface components {
             decision_note?: string | null;
             /** Format: uuid */
             id: string;
+            notice?: null | components["schemas"]["TakedownSummary"];
             /** Format: uuid */
             notice_id: string;
             statement: string;
@@ -4021,39 +4223,69 @@ export interface components {
             items: components["schemas"]["TakedownAppeal"][];
             next_cursor?: string | null;
         };
-        TaxonomyCreate: {
-            name?: string;
+        TakedownList: {
+            items: components["schemas"]["TakedownSummary"][];
         };
-        TaxonomyItem: {
-            /** Format: date-time */
-            created_at: string;
+        /** @description A takedown and the song it concerns. */
+        TakedownSummary: {
+            /** @description The latest appeal: `open`, `upheld` or `denied`. */
+            appeal_status?: string | null;
             /** Format: uuid */
-            created_by: string;
-            display: components["schemas"]["Display"];
+            contribution_id?: string | null;
+            /** Format: date-time */
+            decided_at?: string | null;
+            decision_note?: string | null;
+            kind: string;
+            /** Format: uuid */
+            notice_id: string;
+            reference: string;
+            /** Format: uuid */
+            song_id?: string | null;
+            song_title?: string | null;
+            /** @description What the complainant wrote; empty in a contributor's own list. */
+            statement: string;
+            /** @description `open`, `taken_down`, `rejected`, `closed` or `reinstated`. */
+            status: string;
+        };
+        TargetPreview: {
+            /** Format: uuid */
+            author_id: string;
+            author_name: string;
+            /** Format: uuid */
+            contribution_id: string;
+            /** Format: uuid */
+            song_id: string;
+            song_title: string;
+            /** @description `visible`, `hidden` or `removed` for a comment; the review status for a lyric. */
+            state: string;
+            /** @description The comment, or the start of the reported lyric. */
+            text: string;
+        };
+        Term: {
             /** Format: uuid */
             id: string;
             name: string;
-            /** Format: int32 */
+            /**
+             * Format: int64
+             * @description Songs using it.
+             */
+            songs: number;
+            /**
+             * Format: int32
+             * @description Needed to rename or merge it.
+             */
             version: number;
         };
-        TaxonomyPage: {
-            items: components["schemas"]["TaxonomyItem"][];
-            next_cursor?: string | null;
+        TermList: {
+            items: components["schemas"]["Term"][];
+        };
+        TermRename: {
+            /** Format: int32 */
+            expected_version?: number | null;
+            name: string;
         };
         TokenRequest: {
             token?: string;
-        };
-        Track: {
-            /** Format: uuid */
-            composition_id: string;
-            display: components["schemas"]["Display"];
-            /** Format: int32 */
-            duration_ms?: number | null;
-            /** Format: int32 */
-            position: number;
-            /** Format: uuid */
-            recording_id: string;
-            title: string;
         };
         TrustPolicyBody: {
             /**
@@ -4074,6 +4306,28 @@ export interface components {
             id: string;
             roles: components["schemas"]["RoleDto"][];
         };
+        UserActivity: {
+            /** @description Removable items first, then newest first. */
+            items: components["schemas"]["ContentItem"][];
+            reports_against: components["schemas"]["ReportAgainst"][];
+            /** @description More exist than are listed. */
+            truncated: boolean;
+            user: components["schemas"]["AdminUser"];
+        };
+        UserDisable: {
+            /**
+             * @description What happens to their contributions: `keep` them, remove `all` that nobody else's work depends on,
+             *     or remove the `selected` ones.
+             */
+            content: string;
+            /** @description With `selected`, what to remove. */
+            items?: components["schemas"]["ContentRef"][];
+            reason?: string | null;
+        };
+        UserEnable: {
+            /** @description Removals of their contributions to undo. */
+            restore?: string[];
+        };
         /** @enum {string} */
         VerificationState: "pending" | "verified" | "rejected";
         VersionBody: {
@@ -4090,7 +4344,7 @@ export interface components {
         ViewCreate: {
             /**
              * Format: uuid
-             * @description Composition, artist or album id.
+             * @description Song, artist or album id.
              */
             id: string;
             kind: components["schemas"]["ViewKind"];
@@ -4113,6 +4367,13 @@ export interface operations {
                 cursor?: string;
                 /** @description Page size, 1–100 (default 25). */
                 limit?: number;
+                /** @description Who acted. */
+                actor_id?: string;
+                /** @description The start of an action name, such as `comment.` or `admin.user_disabled`. */
+                action?: string;
+                /** @description What was acted on, such as `contribution` or `user`. */
+                target_type?: string;
+                target_id?: string;
             };
             header?: never;
             path?: never;
@@ -4516,6 +4777,10 @@ export interface operations {
             query?: {
                 /** @description Case-insensitive substring of email or display name. */
                 q?: string;
+                /** @description `moderator` or `admin`. */
+                role?: string;
+                /** @description `unverified`, `active` or `disabled`. */
+                status?: string;
                 cursor?: string;
                 /** @description Page size, 1–100 (default 25). */
                 limit?: number;
@@ -4568,7 +4833,7 @@ export interface operations {
             };
         };
     };
-    disable_user: {
+    user_activity: {
         parameters: {
             query?: never;
             header?: never;
@@ -4584,7 +4849,56 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminUser"];
+                    "application/json": components["schemas"]["UserActivity"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    disable_user: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserDisable"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountChange"];
                 };
             };
             401: {
@@ -4639,14 +4953,18 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserEnable"];
+            };
+        };
         responses: {
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminUser"];
+                    "application/json": components["schemas"]["AccountChange"];
                 };
             };
             401: {
@@ -4673,7 +4991,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `own_account`: admins cannot change their own account */
+            /** @description `own_account` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4683,6 +5001,59 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    send_user_password_reset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A password reset message was queued */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `account_disabled` */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4818,6 +5189,60 @@ export interface operations {
             };
         };
     };
+    verify_user_email: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUser"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `own_account` or `account_disabled` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     list_albums: {
         parameters: {
             query?: {
@@ -4825,10 +5250,9 @@ export interface operations {
                 cursor?: string;
                 /** @description Page size, 1–100 (default 25). */
                 limit?: number;
-                /** @description Albums crediting this artist. */
+                /** @description Albums with a song this artist is credited on. */
                 artist_id?: string;
                 kind?: components["schemas"]["AlbumKind"];
-                barcode?: string;
                 /** @description Case-insensitive title prefix. */
                 prefix?: string;
                 /** @description Display language tag: `ml`, `ar-EG`, `sr-Latn`. Unknown languages are rejected (422). */
@@ -5507,7 +5931,6 @@ export interface operations {
                 /** @description Page size, 1–100 (default 25). */
                 limit?: number;
                 kind?: components["schemas"]["ArtistKind"];
-                isni?: string;
                 /** @description Case-insensitive name prefix. */
                 prefix?: string;
                 /** @description Display language tag: `ml`, `ar-EG`, `sr-Latn`. Unknown languages are rejected (422). */
@@ -5979,8 +6402,15 @@ export interface operations {
                 /** @description Preferred display language, e.g. `ml`. Names in this language are shown when they exist. */
                 lang?: string;
                 /**
+                 * @description Words to search for in song, singer, writer, composer and album names, raga, deity, tags and published
+                 *     lyrics. May repeat (up to 5); all must be found.
+                 */
+                text?: string;
+                /**
                  * @description Filters: each is the slug of an artist, singer, lyricist, composer or album, or the value of a raga,
-                 *     deity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match (AND).
+                 *     deity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match, except that
+                 *     several values of a kind a song has only one of (album, raga, deity, religion, category, form, language)
+                 *     match any of them.
                  */
                 artist?: string;
                 singer?: string;
@@ -6050,8 +6480,15 @@ export interface operations {
                 /** @description Preferred display language, e.g. `ml`. Names in this language are shown when they exist. */
                 lang?: string;
                 /**
+                 * @description Words to search for in song, singer, writer, composer and album names, raga, deity, tags and published
+                 *     lyrics. May repeat (up to 5); all must be found.
+                 */
+                text?: string;
+                /**
                  * @description Filters: each is the slug of an artist, singer, lyricist, composer or album, or the value of a raga,
-                 *     deity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match (AND).
+                 *     deity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match, except that
+                 *     several values of a kind a song has only one of (album, raga, deity, religion, category, form, language)
+                 *     match any of them.
                  */
                 artist?: string;
                 singer?: string;
@@ -6074,7 +6511,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Songs with a published lyric that match every filter. */
+            /** @description Songs with a published lyric that match the filters. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6110,8 +6547,15 @@ export interface operations {
                 /** @description Preferred display language, e.g. `ml`. Names in this language are shown when they exist. */
                 lang?: string;
                 /**
+                 * @description Words to search for in song, singer, writer, composer and album names, raga, deity, tags and published
+                 *     lyrics. May repeat (up to 5); all must be found.
+                 */
+                text?: string;
+                /**
                  * @description Filters: each is the slug of an artist, singer, lyricist, composer or album, or the value of a raga,
-                 *     deity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match (AND).
+                 *     deity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match, except that
+                 *     several values of a kind a song has only one of (album, raga, deity, religion, category, form, language)
+                 *     match any of them.
                  */
                 artist?: string;
                 singer?: string;
@@ -6314,300 +6758,6 @@ export interface operations {
                 };
             };
             400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    list_compositions: {
-        parameters: {
-            query?: {
-                /** @description Opaque cursor from a previous page's `next_cursor`. */
-                cursor?: string;
-                /** @description Page size, 1–100 (default 25). */
-                limit?: number;
-                /** @description Compositions crediting this artist. */
-                artist_id?: string;
-                iswc?: string;
-                /** @description Case-insensitive title prefix. */
-                prefix?: string;
-                /** @description `mainstream` or `devotional`. */
-                category?: string;
-                raga?: string;
-                deity?: string;
-                /** @description Songs carrying this tag. */
-                tag?: string;
-                /** @description Display language tag: `ml`, `ar-EG`, `sr-Latn`. Unknown languages are rejected (422). */
-                lang?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CompositionPage"];
-                };
-            };
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    create_composition: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CompositionCreate"];
-            };
-        };
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CompositionDetail"];
-                };
-            };
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    get_composition: {
-        parameters: {
-            query?: {
-                /** @description Display language tag: `ml`, `ar-EG`, `sr-Latn`. Unknown languages are rejected (422). */
-                lang?: string;
-            };
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CompositionDetail"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    update_composition: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CompositionPatch"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CompositionDetail"];
-                };
-            };
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    add_song_lyrics: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LyricBlock"];
-            };
-        };
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LyricAdded"];
-                };
-            };
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    contribute_song: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SongSubmission"];
-            };
-        };
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SongMade"];
-                };
-            };
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `possible_duplicate`: a song with this title is already on the album; `candidates` lists them. */
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7502,7 +7652,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `version_conflict`, `already_merged`, or an ambiguity that is never merged: `identifier_mismatch`, `kind_mismatch`, `track_conflict` */
+            /** @description `version_conflict`, `already_merged`, or an ambiguity that is never merged: `kind_mismatch` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7689,7 +7839,7 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `artist`, `album`, `label`, `publisher`, `genre`, `language` or `script`. Songwriters and
+                 * @description `artist`, `album`, `raga`, `deity`, `tag`, `language` or `script`. Songwriters and
                  *     translators are artists.
                  */
                 type?: string;
@@ -9026,6 +9176,34 @@ export interface operations {
             };
         };
     };
+    my_takedowns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Takedowns of the caller's own work */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakedownList"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     put_profile: {
         parameters: {
             query?: never;
@@ -9120,6 +9298,48 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    alias_queue: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: string;
+                /** @description Page size, 1–100 (default 25). */
+                limit?: number;
+                /** @description `pending`, `verified` or `rejected`. Only moderators may ask for anything but `verified`. */
+                state?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AliasPage"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9779,6 +9999,181 @@ export interface operations {
             };
         };
     };
+    removals_list: {
+        parameters: {
+            query?: {
+                /** @description `removed` (default), `restored` or `all`. */
+                state?: string;
+                kind?: string;
+                /** @description Content made by this account. */
+                user_id?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemovalPage"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Refusals are audited */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    removals_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemovalCreate"];
+            };
+        };
+        responses: {
+            /** @description Taken down */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Removal"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Refusals are audited */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `already_removed`, `comment_not_visible` or `invalid_state_transition` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    removals_restore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Removal"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Refusals are audited */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `already_restored`, `song_hidden`, `replaced`, `merged` or `changed_since` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     report_queue: {
         parameters: {
             query?: {
@@ -9887,6 +10282,223 @@ export interface operations {
             };
         };
     };
+    song_merge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SongMergeCreate"];
+            };
+        };
+        responses: {
+            /** @description Merged; it cannot be undone */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SongMergeResult"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `version_conflict` or `removed` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    moderation_summary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModerationSummary"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    terms_list: {
+        parameters: {
+            query?: {
+                /** @description Names containing this. */
+                q?: string;
+            };
+            header?: never;
+            path: {
+                /** @description `raga`, `deity` or `tag` */
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to 100, by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TermList"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    terms_rename: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TermRename"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Term"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `version_conflict`, or `name_taken` with the record that has the name */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     get_public_page: {
         parameters: {
             query?: {
@@ -9895,7 +10507,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description `song`, `recording` or `artist` */
+                /** @description `song` or `artist` */
                 scope: string;
                 /** @description Unicode slug, percent-encoded */
                 slug: string;
@@ -9924,299 +10536,6 @@ export interface operations {
             };
             /** @description Unknown, or not published. Never cached. */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    list_recordings: {
-        parameters: {
-            query?: {
-                /** @description Opaque cursor from a previous page's `next_cursor`. */
-                cursor?: string;
-                /** @description Page size, 1–100 (default 25). */
-                limit?: number;
-                composition_id?: string;
-                /** @description Recordings crediting this artist. */
-                artist_id?: string;
-                /** @description Recordings on this album. */
-                album_id?: string;
-                isrc?: string;
-                /** @description Case-insensitive title prefix. */
-                prefix?: string;
-                /** @description Display language tag: `ml`, `ar-EG`, `sr-Latn`. Unknown languages are rejected (422). */
-                lang?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecordingPage"];
-                };
-            };
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    create_recording: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RecordingCreate"];
-            };
-        };
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecordingDetail"];
-                };
-            };
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    get_recording: {
-        parameters: {
-            query?: {
-                /** @description Display language tag: `ml`, `ar-EG`, `sr-Latn`. Unknown languages are rejected (422). */
-                lang?: string;
-            };
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecordingDetail"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    update_recording: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RecordingPatch"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecordingDetail"];
-                };
-            };
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    list_contributions: {
-        parameters: {
-            query?: {
-                /** @description Opaque cursor from a previous page's `next_cursor`. */
-                cursor?: string;
-                /** @description Page size, 1–100 (default 25). */
-                limit?: number;
-                /** @description `original`, `translation` or `transliteration`. */
-                type?: string;
-                language?: string;
-            };
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Published contributions only */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ContributionPage"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    create_contribution: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description 8–128 chars; a retry returns the first result */
-                "Idempotency-Key"?: string | null;
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ContributionCreate"];
-            };
-        };
-        responses: {
-            /** @description Published at once when the trust policy allows, otherwise queued for review */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ContributionDetail"];
-                };
-            };
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10403,7 +10722,7 @@ export interface operations {
             query?: {
                 /** @description What to look for. Case, spacing, punctuation and diacritics are ignored, and small typos are tolerated. */
                 q?: string;
-                /** @description `compositions`, `recordings`, `artists`, `albums` or `contributors`. Required to use `cursor`. */
+                /** @description `songs`, `artists`, `albums` or `contributors`. Required to use `cursor`. */
                 type?: string;
                 /** @description Preferred display language, e.g. `ml`, `ar-EG`. Names in this language rank slightly higher. */
                 lang?: string;
@@ -10543,20 +10862,124 @@ export interface operations {
             };
         };
     };
-    list_taxonomy: {
+    list_songs: {
         parameters: {
             query?: {
                 /** @description Opaque cursor from a previous page's `next_cursor`. */
                 cursor?: string;
                 /** @description Page size, 1–100 (default 25). */
                 limit?: number;
+                /** @description Songs crediting this artist. */
+                artist_id?: string;
+                album_id?: string;
+                /** @description The song's language: `ml` or `mal`. */
+                language?: string;
+                /** @description Case-insensitive title prefix. */
+                prefix?: string;
+                category?: components["schemas"]["SongCategory"];
+                raga?: string;
+                deity?: string;
+                tag?: string;
+                /** @description Display language tag: `ml`, `ar-EG`, `sr-Latn`. Unknown languages are rejected (422). */
+                lang?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SongPage"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_song: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SongCreate"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SongSaved"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `possible_duplicate`: a song of this name is already on the album. `ambiguous_name`: a typed name means more than one record. `candidates` lists them. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_song: {
+        parameters: {
+            query?: {
                 /** @description Display language tag: `ml`, `ar-EG`, `sr-Latn`. Unknown languages are rejected (422). */
                 lang?: string;
             };
             header?: never;
             path: {
-                /** @description labels, publishers or genres */
-                kind: string;
+                id: string;
             };
             cookie?: never;
         };
@@ -10567,7 +10990,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TaxonomyPage"];
+                    "application/json": components["schemas"]["SongDetail"];
                 };
             };
             404: {
@@ -10580,27 +11003,150 @@ export interface operations {
             };
         };
     };
-    create_taxonomy: {
+    update_song: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                kind: string;
+                id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TaxonomyCreate"];
+                "application/json": components["schemas"]["SongPatch"];
             };
         };
         responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SongSaved"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_contributions: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: string;
+                /** @description Page size, 1–100 (default 25). */
+                limit?: number;
+                /** @description `original`, `translation` or `transliteration`. */
+                type?: string;
+                language?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Published contributions only */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContributionPage"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_contribution: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 8–128 chars; a retry returns the first result */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContributionCreate"];
+            };
+        };
+        responses: {
+            /** @description Published at once when the trust policy allows, otherwise queued for review */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TaxonomyItem"];
+                    "application/json": components["schemas"]["ContributionDetail"];
                 };
             };
             401: {
@@ -10629,37 +11175,92 @@ export interface operations {
             };
         };
     };
-    get_taxonomy: {
+    song_lyrics: {
         parameters: {
-            query?: {
-                /** @description Display language tag: `ml`, `ar-EG`, `sr-Latn`. Unknown languages are rejected (422). */
-                lang?: string;
-            };
+            query?: never;
             header?: never;
             path: {
-                kind: string;
                 id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
+            /** @description The lyrics the caller may read, for the edit page */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TaxonomyItem"];
+                    "application/json": components["schemas"]["SongLyrics"];
                 };
             };
-            /** @description Merged into another record; follow `Location` */
-            301: {
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    add_song_lyrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LyricBlock"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SongSaved"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1,4 +1,4 @@
-//! Browsing songs by metadata: filters that combine with AND, typed suggestions that respect the
+//! Browsing songs by metadata: filters and searched words that combine, typed suggestions that respect the
 //! filters already chosen, localized names and aliases, slugs that never show an id, and paging.
 
 mod common;
@@ -38,6 +38,7 @@ async fn index(pool: &PgPool) {
 }
 
 struct World {
+    pool: PgPool,
     r: Router,
     member: String,
     moderator: String,
@@ -50,6 +51,7 @@ async fn world(pool: &PgPool) -> World {
     let (_, moderator) = signed_in(pool, &r, "mod@example.com", Some(Role::Moderator)).await;
     let (admin_id, _) = signed_in(pool, &r, "admin@example.com", Some(Role::Admin)).await;
     World {
+        pool: pool.clone(),
         r,
         member,
         moderator,
@@ -67,58 +69,41 @@ async fn artist(w: &World, name: &str) -> String {
     id(&create(w, "/api/v1/artists", json!({ "name": name, "kind": "person" })).await)
 }
 
-/// A song with one recording and a published lyric. `singers` perform it; `album` holds it.
-async fn song(
-    w: &World,
-    title: &str,
-    singers: &[&str],
-    writers: Value,
-    extra: Value,
-    album: Option<&str>,
-) -> (String, String) {
-    let mut body = json!({ "title": title, "credits": writers });
-    body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-    let c = create(w, "/api/v1/compositions", body).await;
-    let credits: Vec<Value> = singers
-        .iter()
-        .map(|a| json!({ "artist_id": a, "role": "performer" }))
-        .collect();
-    let rec = create(
-        w,
-        "/api/v1/recordings",
-        json!({ "composition_id": c["id"], "title": title, "credits": credits }),
-    )
-    .await;
+/// A Malayalam song with a published lyric. `writers` adds fields of the new-song request.
+async fn song(w: &World, title: &str, singers: &[&str], writers: Value, extra: Value) -> String {
+    let singers: Vec<Value> = singers.iter().map(|a| json!({ "id": a })).collect();
+    let mut body = json!({ "title": title, "original_title": format!("{title} ഗാനം"), "language": "ml",
+                           "singers": singers });
+    for more in [writers, extra] {
+        body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    }
+    let s = new_song(&w.pool, &w.member, body).await;
     let res = post(
         &w.r,
-        &format!("/api/v1/recordings/{}/contributions", id(&rec)),
+        &format!("/api/v1/songs/{}/contributions", id(&s)),
         json!({ "type": "original", "language": "ml", "script": "Mlym", "body": "വരികൾ" }),
         Some(&w.moderator),
     )
     .await;
     assert_eq!(res.body["status"], "published", "{}", res.body);
-    if let Some(a) = album {
-        let res = send(
+    id(&s)
+}
+
+async fn album(w: &World, title: &str, songs: &[&str]) -> String {
+    let album = id(&create(w, "/api/v1/albums", json!({ "title": title, "kind": "album" })).await);
+    for s in songs {
+        let uri = format!("/api/v1/songs/{s}");
+        let current = get(&w.r, &uri, None).await.body;
+        let res = patch_song(
             &w.r,
-            axum::http::Method::PATCH,
-            &format!("/api/v1/albums/{a}"),
-            Some(json!({ "tracks": [rec["id"]] })),
+            s,
+            json!({ "expected_version": current["version"], "album": { "id": album } }),
             Some(&w.member),
         )
         .await;
-        // Adding to an album that already has tracks must keep them.
-        assert!(res.status.is_success(), "{}", res.body);
+        assert_eq!(res.status, StatusCode::OK, "{}", res.body);
     }
-    (id(&c), id(&rec))
-}
-
-async fn album(w: &World, title: &str, tracks: &[&str]) -> String {
-    id(&create(
-        w,
-        "/api/v1/albums",
-        json!({ "title": title, "kind": "album", "tracks": tracks }),
-    )
-    .await)
+    album
 }
 
 async fn ok(w: &World, uri: &str) -> Value {
@@ -164,32 +149,20 @@ async fn seed(w: &World, pool: &PgPool) -> Data {
     let yesudas = artist(w, "Yesudas").await;
     let chitra = artist(w, "Chitra").await;
     let devarajan = artist(w, "Devarajan").await;
-    let (song1, rec1) = song(
+    let song1 = song(
         w,
         "Yesuvinte Namam",
         &[&yesudas],
-        json!([{ "artist_id": devarajan, "role": "composer" }]),
+        json!({ "composers": [{ "id": devarajan }] }),
         json!({ "category": "devotional", "religion": "christian", "deity": "Jesus", "raga": "Mohanam" }),
-        None,
     )
     .await;
-    let (_, rec2) = song(w, "Karunamayane", &[&yesudas, &chitra], json!([]), json!({}), None).await;
-    let (_, rec3) = song(w, "Chitra Gaanam", &[&chitra], json!([]), json!({}), None).await;
-    album(w, "Yesu Mahathwam", &[&rec1, &rec2]).await;
-    album(w, "Yesu Unrelated", &[&rec3]).await;
+    let song2 = song(w, "Karunamayane", &[&yesudas, &chitra], json!({}), json!({})).await;
+    let song3 = song(w, "Chitra Gaanam", &[&chitra], json!({}), json!({})).await;
+    album(w, "Yesu Mahathwam", &[&song1, &song2]).await;
+    album(w, "Yesu Unrelated", &[&song3]).await;
     // A song nobody has published a lyric for never shows.
-    let hidden = create(
-        w,
-        "/api/v1/compositions",
-        json!({ "title": "Yesu Draft", "credits": [] }),
-    )
-    .await;
-    create(
-        w,
-        "/api/v1/recordings",
-        json!({ "composition_id": hidden["id"], "title": "Yesu Draft" }),
-    )
-    .await;
+    new_song(pool, &w.member, json!({ "title": "Yesu Draft" })).await;
     index(pool).await;
     Data { yesudas, chitra, song1 }
 }
@@ -260,9 +233,14 @@ async fn suggestions_narrow_to_what_exists_with_the_active_filters(pool: PgPool)
         !co.contains(&("song".into(), "Chitra Gaanam".into())),
         "Chitra's solo song is not Yesudas's: {co:?}"
     );
-    // Two filters narrow further; an impossible combination offers nothing.
-    let none = kinds(&ok(&w, "/api/v1/browse/suggest?q=yesu&singer=yesudas&album=yesu-unrelated").await);
-    assert!(none.is_empty(), "{none:?}");
+    // A song has one album, so with an album chosen the singer's other albums are still offered (either one),
+    // while songs outside both filters are not.
+    let other = kinds(&ok(&w, "/api/v1/browse/suggest?q=yesu&singer=yesudas&album=yesu-unrelated").await);
+    assert_eq!(other, vec![("album".to_owned(), "Yesu Mahathwam".to_owned())]);
+    // Searched words narrow the suggestions too.
+    let words = kinds(&ok(&w, "/api/v1/browse/suggest?q=yesu&text=karunamayane").await);
+    assert!(words.contains(&("album".into(), "Yesu Mahathwam".into())), "{words:?}");
+    assert!(!words.contains(&("album".into(), "Yesu Unrelated".into())), "{words:?}");
 }
 
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
@@ -321,6 +299,84 @@ async fn filters_combine_with_and_and_can_be_removed(pool: PgPool) {
         vec!["Yesuvinte Namam"]
     );
     assert_eq!(ok(&w, "/api/v1/browse/songs?artist=chitra").await["total"], 2);
+}
+
+#[sqlx::test(migrator = "infrastructure::MIGRATOR")]
+async fn several_values_of_a_one_per_song_kind_match_any_of_them(pool: PgPool) {
+    let w = world(&pool).await;
+    seed(&w, &pool).await;
+    let both = "album=yesu-mahathwam&album=yesu-unrelated";
+    assert_eq!(ok(&w, &format!("/api/v1/browse/songs?{both}")).await["total"], 3);
+    // Other filters still apply to the whole group.
+    assert_eq!(
+        titles(&ok(&w, &format!("/api/v1/browse/songs?{both}&composer=devarajan")).await),
+        vec!["Yesuvinte Namam"]
+    );
+    // With one album chosen, the list of albums still offers the other.
+    let albums = ok(&w, "/api/v1/browse/facets/album?album=yesu-unrelated").await;
+    assert_eq!(albums["total"], 2, "{albums}");
+}
+
+#[sqlx::test(migrator = "infrastructure::MIGRATOR")]
+async fn searched_words_find_names_credits_and_lyrics_and_combine_with_filters(pool: PgPool) {
+    let w = world(&pool).await;
+    seed(&w, &pool).await;
+    let found = |q: &'static str| {
+        let w = &w;
+        async move {
+            let mut t = titles(&ok(w, &format!("/api/v1/browse/songs?{q}")).await);
+            t.sort();
+            t
+        }
+    };
+    // Part of a title, a small typo, a credited name.
+    assert_eq!(found("text=karuna").await, vec!["Karunamayane"]);
+    assert_eq!(found("text=karunamayne").await, vec!["Karunamayane"]);
+    assert_eq!(found("text=devarajan").await, vec!["Yesuvinte Namam"]);
+    // Words of the published lyrics (the shared test body), which every published song has.
+    let body: String = sqlx::query_scalar("SELECT lines[1] FROM lyric_search LIMIT 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        ok(&w, &format!("/api/v1/browse/songs?text={}", enc(&body))).await["total"],
+        3
+    );
+    // Words and filters, and several words: all must hold.
+    assert_eq!(found("text=yesuvinte&singer=chitra").await, Vec::<String>::new());
+    // A singer's or an album's name finds their songs.
+    assert_eq!(found("text=chitra&singer=yesudas").await, vec!["Karunamayane"]);
+    assert_eq!(found("text=mahathwam").await, vec!["Karunamayane", "Yesuvinte Namam"]);
+    assert_eq!(found("text=karuna&singer=chitra").await, vec!["Karunamayane"]);
+    assert_eq!(found("text=karuna&text=devarajan").await, Vec::<String>::new());
+    // Lists of values follow the words.
+    let singers = ok(&w, "/api/v1/browse/facets/singer?text=chitra+gaanam").await;
+    assert_eq!(singers["items"].as_array().unwrap().len(), 1, "{singers}");
+    // Punctuation alone finds nothing; blank text is ignored; an unpublished song is never found.
+    assert_eq!(ok(&w, "/api/v1/browse/songs?text=%25%5F").await["total"], 0);
+    assert_eq!(ok(&w, "/api/v1/browse/songs?text=+").await["total"], 3);
+    assert_eq!(found("text=draft").await, Vec::<String>::new());
+    let many = "text=a&".repeat(6);
+    get(&w.r, &format!("/api/v1/browse/songs?{many}"), None)
+        .await
+        .assert_problem(StatusCode::UNPROCESSABLE_ENTITY, "validation_failed");
+}
+
+#[sqlx::test(migrator = "infrastructure::MIGRATOR")]
+async fn browsing_needs_only_one_database_connection_at_a_time(pool: PgPool) {
+    let w = world(&pool).await;
+    seed(&w, &pool).await;
+    // The app under test has a single connection (see `common`). This covers the case that once exhausted the
+    // pool: addresses (slugs) being created in the middle of a request, on a first visit.
+    for uri in [
+        "/api/v1/browse/songs?singer=yesudas&text=karuna",
+        "/api/v1/browse/facets/singer?singer=yesudas",
+        "/api/v1/browse/facets/album",
+        "/api/v1/browse/suggest?q=yesu&singer=yesudas",
+    ] {
+        let res = get(&w.r, uri, None).await;
+        assert_eq!(res.status, StatusCode::OK, "{uri}: {}", res.body);
+    }
 }
 
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
@@ -541,8 +597,7 @@ async fn localized_names_and_aliases_find_the_same_entity_and_slugs_hide_ids(poo
     assert_eq!(ok(&w, "/api/v1/browse/songs?singer=k-j-yesudas").await["total"], 2);
     // A second person with the same name gets a distinct readable slug, never an id.
     let twin = artist(&w, "K J Yesudas").await;
-    let (_, rec) = song(&w, "Another", &[&twin], json!([]), json!({}), None).await;
-    let _ = rec;
+    song(&w, "Another", &[&twin], json!({}), json!({})).await;
     index(&pool).await;
     let ids = ok(&w, "/api/v1/browse/facets/singer?q=yesudas").await;
     let slugs: Vec<&str> = ids["items"]
@@ -600,18 +655,16 @@ async fn raga_deity_and_tags_are_one_entity_across_scripts_in_suggestions_and_fi
         &w,
         "Latin Song",
         &[&yesudas],
-        json!([]),
-        json!({ "category": "devotional", "deity": "Krishna", "raga": "Mohanam", "tags": ["Bhajan"] }),
-        None,
+        json!({}),
+        json!({ "category": "devotional", "religion": "hindu", "deity": "Krishna", "raga": "Mohanam", "tags": ["Bhajan"] }),
     )
     .await;
     song(
         &w,
         "Malayalam Song",
         &[&yesudas],
-        json!([]),
-        json!({ "category": "devotional", "deity": "കൃഷ്ണ", "raga": "മോഹനം", "tags": ["ഭജൻ"] }),
-        None,
+        json!({}),
+        json!({ "category": "devotional", "religion": "hindu", "deity": "കൃഷ്ണ", "raga": "മോഹനം", "tags": ["ഭജൻ"] }),
     )
     .await;
     index(&pool).await;

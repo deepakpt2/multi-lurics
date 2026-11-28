@@ -78,6 +78,9 @@ async function drive(name, fn, conc = CONC) {
 const WORDS = ["river", "moon", "garden", "rain", "ocean", "lantern", "mountain", "harvest", "midnight", "desert"];
 const stamp = Date.now().toString(36);
 
+/** The smallest complete new song. */
+const song = (title) => ({ category: "non_film", language: "eng", title, lyrics: [{ type: "original", body: `the words of ${title}` }] });
+
 async function seed() {
   const mod = await signUp(`load-mod-${stamp}@example.com`, "moderator");
   const author = await signUp(`load-author-${stamp}@example.com`);
@@ -87,11 +90,11 @@ async function seed() {
     while (next < SONGS) {
       const i = next++;
       const title = `Load ${stamp} ${i} ${WORDS[i % WORDS.length]}`;
-      const w = await author.json("POST", "/api/v1/compositions", { title });
-      const r = await author.json("POST", "/api/v1/recordings", { composition_id: w.id, title: "Take 1" });
+      // The author adds the song; a moderator's lyrics on it are published at once.
+      const s = await author.json("POST", "/api/v1/songs", song(title));
       const body = Array.from({ length: 24 }, (_, l) => `line ${l} of ${title}`).join("\n");
-      const c = await mod.json("POST", `/api/v1/recordings/${r.id}/contributions`, { type: "original", language: "ml", script: "Mlym", body });
-      songs.push({ title, slug: title.toLowerCase().replace(/[^a-z0-9]+/g, "-"), recording: r.id, contribution: c.id });
+      const c = await mod.json("POST", `/api/v1/songs/${s.id}/contributions`, { type: "original", language: "ml", script: "Mlym", body });
+      songs.push({ title, slug: title.toLowerCase().replace(/[^a-z0-9]+/g, "-"), id: s.id, contribution: c.id });
     }
   }));
   return songs;
@@ -132,10 +135,10 @@ async function main() {
     coldRender = { pages: lat.length, p50: +percentile(lat, 50).toFixed(1), p95: +percentile(lat, 95).toFixed(1) };
     console.log(`cold ISR render (4 at a time): p50 ${coldRender.p50}ms p95 ${coldRender.p95}ms over ${coldRender.pages} pages`);
   }
-  if (want("public_read")) results.push(await drive("public_read", (i) => i % 2 ? get(`/api/v1/contributions/${rnd(songs).contribution}`) : get(`/api/v1/recordings/${rnd(songs).recording}/contributions`)));
+  if (want("public_read")) results.push(await drive("public_read", (i) => i % 2 ? get(`/api/v1/contributions/${rnd(songs).contribution}`) : get(`/api/v1/songs/${rnd(songs).id}/contributions`)));
   if (want("search")) results.push(await drive("search", () => get(`/api/v1/search?q=${rnd(WORDS)}&limit=20`, API)));
   if (want("typeahead")) results.push(await drive("typeahead", (i) => get(`/api/v1/search/suggest?q=${encodeURIComponent(rnd(WORDS).slice(0, 3))}`, API, ip(i % 600))));
-  if (want("write")) results.push(await drive("write", async (i) => (await writers[i % writers.length].req("POST", "/api/v1/compositions", { title: `Written ${stamp} ${i} ${Math.random()}` })).status, 6));
+  if (want("write")) results.push(await drive("write", async (i) => (await writers[i % writers.length].req("POST", "/api/v1/songs", song(`Written ${stamp} ${i} ${Math.random()}`))).status, 6));
   if (want("web_page")) results.push(await drive("web_page", () => get(`/en/song/${rnd(songs).slug}`, WEB)));
 
   console.table(results.map(({ name, ok, errors, limited, rps, p50, p95, p99, max }) => ({ name, ok, errors, limited, rps, p50, p95, p99, max })));

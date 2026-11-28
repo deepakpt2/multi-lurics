@@ -63,11 +63,13 @@ export function LanguagePicker({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
+  // Cleared from outside. (Text being typed over a choice has already dropped it, and is kept.)
   useEffect(() => {
-    if (!value) {
+    if (!value && chosen) {
       setChosen("");
       setText("");
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
 
   // Suggestions follow the typing, a moment after the last key.
@@ -129,7 +131,12 @@ export function LanguagePicker({
         spellCheck={false}
         placeholder={t("placeholder")}
         value={text}
-        onFocus={() => setOpen(true)}
+        // Typing over a chosen language replaces its name.
+        onFocus={(e) => {
+          setOpen(true);
+          if (chosen) e.currentTarget.select();
+        }}
+        onClick={(e) => chosen && e.currentTarget.select()}
         onChange={(e) => {
           setText(e.target.value);
           setOpen(true);

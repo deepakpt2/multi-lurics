@@ -12,8 +12,7 @@ import { useSubmit } from "../form";
 type Loc = components["schemas"]["Localization"];
 
 const PATHS: Record<string, string> = {
-  composition: "compositions",
-  recording: "recordings",
+  song: "songs",
   artist: "artists",
   album: "albums",
 };
@@ -74,6 +73,69 @@ export function ModerationQueue() {
       <ul className="queue">
         {items.map((i) => (
           <QueueItem key={i.id} item={i} onDone={(id) => setDone((d) => new Set(d).add(id))} />
+        ))}
+      </ul>
+      {list.hasMore && (
+        <button className="button" type="button" onClick={list.loadMore}>
+          {t("loadMore")}
+        </button>
+      )}
+    </>
+  );
+}
+
+type Alias = components["schemas"]["Alias"];
+
+function AliasItem({ item, onDone }: { item: Alias; onDone: (id: string) => void }) {
+  const t = useTranslations("localization");
+  const decide = useSubmit(async (verb: "verify" | "reject") => {
+    const params = { params: { path: { id: item.id } } };
+    await call(verb === "verify" ? api.POST("/api/v1/aliases/{id}/verify", params) : api.POST("/api/v1/aliases/{id}/reject", params));
+    onDone(item.id);
+  });
+  const section = PATHS[item.entity_type];
+  return (
+    <li className="queue-item" data-testid="alias">
+      <p>
+        <span lang={item.language ?? undefined} dir={item.dir} translate="no">
+          {item.alias}
+        </span>
+      </p>
+      <p className="muted small">
+        {[t(`entityTypes.${item.entity_type as "song"}`), item.entity_label, t("sourceLabel", { source: item.source })].filter(Boolean).join(t("separator"))}
+      </p>
+      {section && (
+        <p>
+          <Link href={`/${section}/${item.entity_id}`}>{t("openEntity")}</Link>
+        </p>
+      )}
+      {decide.error !== undefined && <ProblemAlert error={decide.error} onReload={() => onDone(item.id)} />}
+      <p className="actions">
+        <button className="button primary" type="button" disabled={decide.submitting} onClick={() => decide.submit("verify")}>
+          {t("approve")}
+        </button>
+        <button className="button" type="button" disabled={decide.submitting} onClick={() => decide.submit("reject")}>
+          {t("reject")}
+        </button>
+      </p>
+    </li>
+  );
+}
+
+/** Alternative names awaiting a moderator. */
+export function AliasQueue() {
+  const t = useTranslations("localization");
+  const list = usePaged<Alias>("pending-aliases", (cursor) => call(api.GET("/api/v1/moderation/aliases", { params: { query: { cursor } } })));
+  const [done, setDone] = useState<Set<string>>(new Set());
+  if (list.status === "loading") return <LoadingState />;
+  if (list.status === "error" && list.items.length === 0) return <ErrorState error={list.error} onRetry={list.retry} />;
+  const items = list.items.filter((i) => !done.has(i.id));
+  if (items.length === 0 && !list.hasMore) return <EmptyState title={t("aliasQueueEmpty")} />;
+  return (
+    <>
+      <ul className="queue">
+        {items.map((i) => (
+          <AliasItem key={i.id} item={i} onDone={(id) => setDone((d) => new Set(d).add(id))} />
         ))}
       </ul>
       {list.hasMore && (

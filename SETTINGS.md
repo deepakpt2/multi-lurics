@@ -26,7 +26,12 @@ Copy `.env.example` to `.env`. A bad or incomplete value stops start-up with a m
 | `LYRICS_BIND_ADDR` | `127.0.0.1:8787` | Where the API listens. |
 | `LYRICS_SESSION_TTL_HOURS` | `336` (14 days) | How long a sign-in lasts. |
 | `LYRICS_COOKIE_SECURE` | `true` | Set `false` only for plain-http local development. |
-| `LYRICS_DB_MAX_CONNECTIONS` | `10` | Database pool size. |
+| `LYRICS_DB_MAX_CONNECTIONS` | `10` | Most database connections the API opens (its pool). 1 or more. |
+| `LYRICS_WORKER_DB_MAX_CONNECTIONS` | `2` | The same for the worker, which handles one event at a time. 1-100. |
+| `LYRICS_DB_MIN_CONNECTIONS` | `1` | Connections kept open while idle. Not more than the maximum (the worker uses its own maximum if smaller). |
+| `LYRICS_DB_ACQUIRE_TIMEOUT_SECS` | `5` | How long a request waits for a free connection before answering 503. 1-60. |
+| `LYRICS_DB_IDLE_TIMEOUT_SECS` | `600` | Idle connections above the minimum are closed after this. 10-86400. |
+| `LYRICS_DB_MAX_LIFETIME_SECS` | `1800` | Every connection is replaced after this. 30-86400. |
 | `LYRICS_LOG_JSON` | off | `1` for JSON logs. |
 | `RUST_LOG` | `info,sqlx=warn` | Log level. |
 | `LYRICS_ADMIN_EMAIL`, `LYRICS_ADMIN_PASSWORD`, `LYRICS_ADMIN_NAME` | none / `Administrator` | First administrator, created or promoted at start-up. Email and password must be set together. |
@@ -93,15 +98,20 @@ These rely on `CF-Connecting-IP` or `X-Forwarded-For` set by your proxy. Per-per
 
 | What | Where | Who |
 |---|---|---|
-| **Community limits and rules**: reputation points, thresholds, reputation levels, text-length limits, spam rules (links, repeats, blocked terms), and the per-person rate limits for `comment`, `rating`, `reaction`, `bookmark`, `report`, `appeal`, `comparison`, `contribute` (30 per hour) and `upload` (20 per hour). Moderators and admins are exempt from `contribute` and `upload`. | Admin screen `/admin/community-settings` · `GET/PUT /api/v1/admin/community-settings` | Admin |
-| **Lyrics trust policy**: which roles publish lyrics without review, and how many published lyrics make a member trusted (null disables it). Default: moderators and admins only. | `GET/PUT /api/v1/admin/trust-policy` | Admin |
-| **Users and roles** | `/admin/users` | Admin |
+| **Community limits and rules**: reputation points, thresholds, reputation levels, text-length limits, spam rules (links, repeats, blocked terms), and the per-person rate limits for `comment`, `rating`, `reaction`, `bookmark`, `report`, `appeal`, `comparison`, `contribute` (30 per hour) and `upload` (20 per hour). Moderators and admins are exempt from `contribute` and `upload`. | Admin screen `/admin/settings` · `GET/PUT /api/v1/admin/community-settings` | Admin |
+| **Lyrics trust policy**: which roles publish lyrics without review, and how many published lyrics make a member trusted (null disables it). Default: moderators and admins only. | `/admin/settings` · `GET/PUT /api/v1/admin/trust-policy` | Admin |
+| **Users**: search and filter by role or status, grant and remove roles, see what a person added, confirm an email address, send a password reset, disable and enable accounts. Accounts cannot be deleted. | `/admin/users`, `/admin/users/{id}` | Admin |
+| **Removed content**: everything taken down, with the reason, and the button to restore it | `/moderation/removed` · `GET/POST /api/v1/moderation/removals` | Moderator |
+| **Raga, deity and tag names**: rename; merge duplicates (admins) | `/moderation/terms` | Moderator |
+| **Duplicate songs, artists and albums**: merge from the record's own page | “Moderator tools” on a song, artist or album page | Admin |
 | **Metadata values** (singers, albums, ragas, deities, tags in advance) | `/admin/metadata` · `POST /api/v1/admin/metadata` | Admin |
 | **Bulk import of songs** | `/import` · `POST /api/v1/import/songs` | Moderator |
 | **Articles**: write, publish, put on the home page for a period | `/articles`, `/articles/new`, each article's own page | Moderator |
 | **Editor's picks** (songs featured on the home page) | The pick button on a song page · `PUT/DELETE /api/v1/editors-picks/{id}` | Moderator |
-| **Moderation queues**: lyrics, suggested corrections to lyrics, images, reports, appeals, legal notices | `/moderation` | Moderator |
-| **Audit log** | `GET /api/v1/admin/audit-events` | Admin |
+| **Moderation queues**: lyrics, suggested corrections to lyrics, images, reports, appeals, new entries, translated and alternative names, legal notices (each with a count of what is waiting) | `/moderation` | Moderator |
+| **Appeals against legal takedowns** | `/admin/legal` | Admin (not the one who took it down) |
+| **Audit log**, filtered by person, action or record | `/admin/audit` · `GET /api/v1/admin/audit-events` | Admin |
+| **Search statistics** | `/admin/search` | Admin |
 
 ---
 
@@ -146,7 +156,7 @@ UPDATE settings
 {
   "class_weights": {"exact": 100, "normalized": 90, "prefix": 70, "fuzzy": 40},
   "origin_multipliers": {"name": 1.0, "localization": 1.0, "transliteration": 0.95, "alias": 0.9},
-  "type_bonus": {"composition": 4, "recording": 3, "album": 2, "artist": 1},
+  "type_bonus": {"song": 4, "album": 2, "artist": 1},
   "popularity_weight": 2.0,
   "popularity_cap": 10.0,
   "language_boost": 5.0,

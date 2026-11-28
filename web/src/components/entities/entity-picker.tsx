@@ -10,11 +10,11 @@ import { ImageUpload } from "../media/image-upload";
 import { ProblemAlert } from "../states";
 
 export type Suggestion = components["schemas"]["EntitySuggestion"];
-export type EntityType = Suggestion["type"] extends string ? "artist" | "album" | "label" | "publisher" | "genre" | "raga" | "deity" | "tag" | "language" | "script" : never;
+export type EntityType = "artist" | "album" | "raga" | "deity" | "tag" | "language" | "script";
 export type Picked = { id: string; label: string; note?: string };
 
 /** Types a person may propose; languages and scripts are governed reference data. */
-const PROPOSABLE: readonly EntityType[] = ["artist", "album", "label", "publisher", "genre", "raga", "deity", "tag"];
+const PROPOSABLE: readonly EntityType[] = ["artist", "album", "raga", "deity", "tag"];
 export const DEBOUNCE_MS = 250;
 
 export const suggest = (type: EntityType, q: string, signal?: AbortSignal) =>
@@ -23,7 +23,7 @@ export const suggest = (type: EntityType, q: string, signal?: AbortSignal) =>
 type State = { status: "idle" } | { status: "loading" } | { status: "done"; items: Suggestion[] } | { status: "error"; error: unknown };
 
 /**
- * The one way to choose an existing artist, album, label, publisher, genre, language or script.
+ * The one way to choose an existing artist, album, raga, deity, tag, language or script.
  * A selection is an id, never typed text. Results come from the shared server-side search
  * (case, spacing, punctuation and diacritics do not matter) after a short pause; each new
  * keystroke cancels the previous request.

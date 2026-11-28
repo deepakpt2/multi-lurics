@@ -1,18 +1,20 @@
 "use client";
 
-import { ListFilter, PenLine } from "lucide-react";
+import { PenLine } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { toProblem } from "@/api/client";
 import { prefillFor } from "@/lib/contribute";
-import { browseHref, itemHref, type BrowseSong, type BrowseState, type FacetKey, type Loaded, type SongsResponse } from "@/lib/browse";
+import { SINGLE, browseHref, isNarrowed, itemHref, type BrowseSong, type BrowseState, type FacetKey, type Loaded, type SongsResponse } from "@/lib/browse";
 import { EntityImage } from "../media/entity-image";
 import { ContributeButton } from "../public/contribute";
 import { Name } from "../localization/localized";
 import { EmptyState, ErrorState } from "../states";
 import { FACET_ICON, IMAGE_OF } from "./facets";
 import { FacetNav } from "./browse";
-import { useValueLabel } from "./filter-search";
+import { FilterSearch, useValueLabel } from "./filter-search";
+import { BrowseHero } from "./hero";
+import { useNavigate } from "./navigate";
 import { Pager } from "./pager";
 
 type Group = { key: string; album: BrowseSong["albums"][number] | null; songs: BrowseSong[] };
@@ -64,7 +66,8 @@ function SongRow({ song }: { song: BrowseSong }) {
 
 /**
  * The page of one value: a singer, a film (an album), a raga, a deity… With its picture and basic facts,
- * and every song that has it, grouped by album the way other lyric catalogues list them.
+ * and every song that has it, grouped by album the way other lyric catalogues list them. The search adds
+ * further filters and words to those songs.
  */
 export function MetadataPage({
   facet,
@@ -84,6 +87,15 @@ export function MetadataPage({
   const data = result.ok ? result.data : null;
   const filter = data?.filters[0];
   const path = itemHref(facet, slug);
+  const { pending, push, refresh } = useNavigate();
+  const narrowed = isNarrowed(state);
+  const unresolved = data?.filters.slice(1).filter((f) => !f.resolved) ?? [];
+  const change = (next: BrowseState) => {
+    // Choosing another album (or language…) on an album's page moves to that one's page.
+    const other = next.filters.find((f) => f.facet === facet && SINGLE.has(facet));
+    if (other) push(browseHref({ ...next, filters: next.filters.filter((f) => f !== other) }, itemHref(facet, other.slug)));
+    else push(browseHref(next, path));
+  };
   const name = filter ? label(facet, filter.label) : slug;
   const imageType = IMAGE_OF[facet];
   const people = facet === "artist" || facet === "singer" || facet === "lyricist" || facet === "composer";
@@ -99,11 +111,9 @@ export function MetadataPage({
   const target = filter?.id && (people || facet === "album") ? ({ kind: facet === "album" ? "album" : "artist", id: filter.id } as const) : null;
 
   return (
-    <article className="meta-page">
-      <FacetNav current={facet} />
-      {!result.ok && <ErrorState error={toProblem(null, result.status)} />}
-      {filter && (
-        <header className="meta-hero">
+    <article className="meta-page browse-shell">
+      <BrowseHero lead={filter ? (
+        <div className="meta-hero">
           {imageType ? (
             <EntityImage type={imageType} id={filter.id ?? undefined} imageId={filter.image_id} name={name} size={120} />
           ) : (
@@ -117,20 +127,31 @@ export function MetadataPage({
               <Name display={{ ...filter.label, text: name }} />
             </h1>
             {facts.length > 0 && <p className="muted">{facts.join(" · ")}</p>}
-            <p className="muted">{t("item.songs", { count: data?.total ?? 0 })}</p>
+            {!narrowed && <p className="muted">{t("item.songs", { count: data?.total ?? 0 })}</p>}
             <p className="page-actions">
               {target && <ContributeButton target={target} />}
               <Link className="button primary" href={prefillFor(facet, slug, name, filter.id)}>
                 <PenLine size={16} aria-hidden="true" /> {t("item.addSong")}
               </Link>
-              <Link className="button" href={browseHref({ filters: [{ facet, slug }] })}>
-                <ListFilter size={16} aria-hidden="true" /> {t("item.filter")}
-              </Link>
             </p>
           </div>
-        </header>
+        </div>
+      ) : <h1>{t(`facets.${facet}`)}</h1>}>
+        <FilterSearch state={state} filters={data?.filters ?? []} context={[{ facet, slug }]} onChange={change} busy={pending} />
+      </BrowseHero>
+      <FacetNav current={facet} state={state} />
+      {!result.ok && <ErrorState error={toProblem(null, result.status)} onRetry={refresh} />}
+      {unresolved.map((f) => (
+        <p key={`${f.facet}:${f.slug}`} className="alert alert-warning" role="status">
+          {t("results.unresolved", { name: f.slug })}
+        </p>
+      ))}
+      {data && narrowed && data.items.length > 0 && <h2 className="results-title">{t("results.count", { count: data.total })}</h2>}
+      {data && data.items.length === 0 && (
+        <EmptyState title={narrowed ? t("results.noMatch") : t("item.empty")}>
+          {narrowed && <p className="muted">{t("results.noMatchHint")}</p>}
+        </EmptyState>
       )}
-      {data && data.items.length === 0 && <EmptyState title={t("item.empty")} />}
       {data && groups && groups.map((g) => (
         <section key={g.key || "none"} className="album-group" aria-labelledby={`g-${g.key || "none"}`}>
           <h2 id={`g-${g.key || "none"}`} className="album-group-title">
@@ -149,7 +170,7 @@ export function MetadataPage({
         </section>
       ))}
       {data && !groups && data.items.length > 0 && <ol className="meta-songs">{data.items.map((s, i) => <SongRow key={`${s.page?.slug ?? s.title.text}-${i}`} song={s} />)}</ol>}
-      {data && <Pager path={path} state={{ ...state, filters: [] }} pages={data.total_pages} />}
+      {data && <Pager path={path} state={state} pages={data.total_pages} withSize={false} />}
     </article>
   );
 }

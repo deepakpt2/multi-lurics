@@ -202,15 +202,13 @@ async fn selection_stores_the_id_and_same_names_are_never_merged(pool: PgPool) {
     let guitarist = hits.iter().find(|h| h["detail"] == "guitarist").unwrap();
     assert_eq!(guitarist["id"], two["id"]);
 
-    let comp = post(
-        &w.r,
-        "/api/v1/compositions",
-        json!({ "title": "Theme", "credits": [{ "artist_id": guitarist["id"], "role": "composer" }] }),
-        Some(&w.member),
+    let song = new_song(
+        &pool,
+        &w.member,
+        json!({ "title": "Theme", "composers": [{ "id": guitarist["id"] }] }),
     )
     .await;
-    assert_eq!(comp.status, StatusCode::CREATED, "{}", comp.body);
-    assert_eq!(comp.body["credits"][0]["artist_id"], two["id"]);
+    assert_eq!(song["credits"][0]["artist_id"], two["id"]);
     // Related works disambiguate: the guitarist is now credited on "Theme", the other is not.
     let after = suggest(&w, "artist", "john williams").await;
     let with_work = after.iter().find(|h| h["id"] == two["id"]).unwrap();
@@ -238,18 +236,18 @@ async fn suggest_validates_and_covers_every_type(pool: PgPool) {
     }
     // Punctuation alone has nothing to search for: an empty list, not an error.
     assert!(suggest(&w, "artist", "?!.").await.is_empty());
-    // Labels, genres, publishers, albums, languages and scripts go through the same endpoint.
-    for kind in ["label", "publisher", "genre"] {
+    // Ragas, deities, tags, albums, languages and scripts go through the same endpoint.
+    for kind in ["raga", "deity", "tag"] {
         let res = post(
             &w.r,
-            &format!("/api/v1/taxonomy/{kind}"),
-            json!({ "name": "Sony Music" }),
-            Some(&w.member),
+            "/api/v1/admin/metadata",
+            json!({ "kind": kind, "names": ["Sony Music"] }),
+            Some(&w.admin),
         )
         .await;
-        assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
+        assert_eq!(res.status, StatusCode::OK, "{}", res.body);
         let hits = suggest(&w, kind, "SONY-music").await;
-        assert_eq!(hits[0]["id"], res.body["id"], "{kind}");
+        assert_eq!(hits[0]["id"], res.body["results"][0]["id"], "{kind}");
     }
     let album = post(
         &w.r,
@@ -263,8 +261,8 @@ async fn suggest_validates_and_covers_every_type(pool: PgPool) {
     assert_eq!(lang[0]["code"], "mal");
     assert_eq!(suggest(&w, "language", "മലയാളം").await[0]["code"], "mal");
     assert_eq!(suggest(&w, "script", "mlym").await[0]["code"], "Mlym");
-    // An artist is not a label.
-    assert!(suggest(&w, "label", "thriller").await.is_empty());
+    // An album is not a tag.
+    assert!(suggest(&w, "tag", "thriller").await.is_empty());
 }
 
 // ---------- proposals ----------
@@ -355,7 +353,7 @@ async fn proposals_show_matches_first_then_create_entity_and_aliases_on_approval
     }
 
     // A genuinely new name needs no confirmation; rejection can point at the existing entity.
-    let fresh = propose(&w, &w.member, "genre", "Qawwali", json!({})).await;
+    let fresh = propose(&w, &w.member, "tag", "Qawwali", json!({})).await;
     assert_eq!(fresh.status, StatusCode::CREATED, "{}", fresh.body);
     let rej = post(
         &w.r,
@@ -373,15 +371,15 @@ async fn proposals_show_matches_first_then_create_entity_and_aliases_on_approval
     let rej = post(
         &w.r,
         &format!("/api/v1/entities/proposals/{}/reject", id(&fresh.body)),
-        json!({ "note": "not a genre" }),
+        json!({ "note": "not a tag" }),
         Some(&w.moderator),
     )
     .await;
     assert_eq!(rej.body["status"], "rejected");
-    assert_eq!(count(&pool, "SELECT count(*) FROM genres").await, 0);
+    assert_eq!(count(&pool, "SELECT count(*) FROM tags").await, 0);
     // A rejected name can be proposed again.
     assert_eq!(
-        propose(&w, &w.member, "genre", "Qawwali", json!({})).await.status,
+        propose(&w, &w.member, "tag", "Qawwali", json!({})).await.status,
         StatusCode::CREATED
     );
 }
@@ -392,12 +390,12 @@ async fn proposal_authorization_and_validation(pool: PgPool) {
     let anon = post(
         &w.r,
         "/api/v1/entities/proposals",
-        json!({ "entity_type": "genre", "name": "Ghazal" }),
+        json!({ "entity_type": "tag", "name": "Ghazal" }),
         None,
     )
     .await;
     anon.assert_problem(StatusCode::UNAUTHORIZED, "unauthenticated");
-    let p = propose(&w, &w.member, "genre", "Ghazal", json!({})).await;
+    let p = propose(&w, &w.member, "tag", "Ghazal", json!({})).await;
     let pid = id(&p.body);
     for verb in ["approve", "reject"] {
         let uri = format!("/api/v1/entities/proposals/{pid}/{verb}");
@@ -417,7 +415,7 @@ async fn proposal_authorization_and_validation(pool: PgPool) {
     let queue = get(&w.r, "/api/v1/moderation/entity-proposals", Some(&w.moderator)).await;
     assert_eq!(queue.body["items"][0]["id"], p.body["id"]);
     assert_eq!(
-        count(&pool, "SELECT count(*) FROM genres").await,
+        count(&pool, "SELECT count(*) FROM tags").await,
         0,
         "denied calls created nothing"
     );
@@ -447,17 +445,17 @@ async fn proposal_authorization_and_validation(pool: PgPool) {
             "invalid_choice",
         ),
         (
-            json!({ "entity_type": "genre", "name": "X", "kind": "person" }),
+            json!({ "entity_type": "tag", "name": "X", "kind": "person" }),
             "kind",
             "not_applicable",
         ),
         (
-            json!({ "entity_type": "genre", "name": "Y", "disambiguation": "d" }),
+            json!({ "entity_type": "tag", "name": "Y", "disambiguation": "d" }),
             "disambiguation",
             "not_applicable",
         ),
-        (json!({ "entity_type": "genre", "name": "   " }), "name", "required"),
-        (json!({ "entity_type": "genre", "name": "?!…" }), "name", "no_letters"),
+        (json!({ "entity_type": "tag", "name": "   " }), "name", "required"),
+        (json!({ "entity_type": "tag", "name": "?!…" }), "name", "no_letters"),
     ] {
         let res = post(&w.r, "/api/v1/entities/proposals", b.clone(), Some(&w.member)).await;
         assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY, "{b}: {}", res.body);
@@ -476,8 +474,8 @@ async fn concurrent_identical_proposals_queue_once_and_concurrent_approvals_crea
         let name = format!("Fusion {round}");
         let lower = name.to_lowercase();
         let (a, b) = tokio::join!(
-            propose(&w, &w.member, "genre", &name, json!({})),
-            propose(&w, &w.member2, "genre", &lower, json!({}))
+            propose(&w, &w.member, "tag", &name, json!({})),
+            propose(&w, &w.member2, "tag", &lower, json!({}))
         );
         let mut s = [a.status, b.status];
         s.sort();
@@ -491,7 +489,7 @@ async fn concurrent_identical_proposals_queue_once_and_concurrent_approvals_crea
         let loser = if a.status == StatusCode::CONFLICT { &a } else { &b };
         assert_eq!(loser.code(), "proposal_pending");
     }
-    let p = propose(&w, &w.member, "genre", "Folk", json!({})).await;
+    let p = propose(&w, &w.member, "tag", "Folk", json!({})).await;
     let uri = format!("/api/v1/entities/proposals/{}/approve", id(&p.body));
     let (x, y) = tokio::join!(
         post(&w.r, &uri, json!({}), Some(&w.moderator)),
@@ -500,22 +498,10 @@ async fn concurrent_identical_proposals_queue_once_and_concurrent_approvals_crea
     let mut s = [x.status, y.status];
     s.sort();
     assert_eq!(s, [StatusCode::OK, StatusCode::CONFLICT], "{} / {}", x.body, y.body);
-    assert_eq!(count(&pool, "SELECT count(*) FROM genres WHERE name = 'Folk'").await, 1);
+    assert_eq!(count(&pool, "SELECT count(*) FROM tags WHERE name = 'Folk'").await, 1);
 }
 
 // ---------- merge ----------
-
-async fn composition(w: &World, title: &str, credits: Value) -> Value {
-    let res = post(
-        &w.r,
-        "/api/v1/compositions",
-        json!({ "title": title, "credits": credits }),
-        Some(&w.member),
-    )
-    .await;
-    assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
-    res.body
-}
 
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
 async fn merge_repoints_references_keeps_names_redirects_and_audits(pool: PgPool) {
@@ -524,16 +510,26 @@ async fn merge_repoints_references_keeps_names_redirects_and_audits(pool: PgPool
     let dup = artist(&w, "AR Rahmaan").await;
     let (k, d) = (id(&keep), id(&dup));
     // dup shares a credit with keep (collapses), has one of its own (moves), and has names.
-    let shared = composition(&w, "Shared", json!([{ "artist_id": k, "role": "composer" }])).await;
+    let shared = new_song(
+        &pool,
+        &w.member,
+        json!({ "title": "Shared", "composers": [{ "id": k }] }),
+    )
+    .await;
     sqlx::query(
-        "INSERT INTO credits (artist_id, role, composition_id, position) VALUES ($1::uuid, 'composer', $2::uuid, 5)",
+        "INSERT INTO song_credits (artist_id, role, song_id, position) VALUES ($1::uuid, 'composer', $2::uuid, 5)",
     )
     .bind(&d)
     .bind(id(&shared))
     .execute(&pool)
     .await
     .unwrap();
-    let own = composition(&w, "Only dup", json!([{ "artist_id": d, "role": "lyricist" }])).await;
+    let own = new_song(
+        &pool,
+        &w.member,
+        json!({ "title": "Only dup", "lyricists": [{ "id": d }] }),
+    )
+    .await;
     verified_alias(&pool, "artist", &d, "Dilip", w.admin_id, "verified").await;
     verified_alias(&pool, "artist", &d, "Pending Alias", w.member_id, "pending").await;
     sqlx::query(
@@ -587,17 +583,21 @@ async fn merge_repoints_references_keeps_names_redirects_and_audits(pool: PgPool
     );
 
     // References: one credit on Shared, the other moved; nothing points at the old id.
-    let shared_now = get(&w.r, &format!("/api/v1/compositions/{}", id(&shared)), None)
+    let shared_now = get(&w.r, &format!("/api/v1/songs/{}", id(&shared)), Some(&w.admin))
         .await
         .body;
     assert_eq!(shared_now["credits"].as_array().unwrap().len(), 1);
     assert_eq!(shared_now["credits"][0]["artist_id"], keep["id"]);
-    let own_now = get(&w.r, &format!("/api/v1/compositions/{}", id(&own)), None)
+    let own_now = get(&w.r, &format!("/api/v1/songs/{}", id(&own)), Some(&w.admin))
         .await
         .body;
     assert_eq!(own_now["credits"][0]["artist_id"], keep["id"]);
     assert_eq!(
-        count(&pool, &format!("SELECT count(*) FROM credits WHERE artist_id = '{d}'")).await,
+        count(
+            &pool,
+            &format!("SELECT count(*) FROM song_credits WHERE artist_id = '{d}'")
+        )
+        .await,
         0
     );
     assert_eq!(
@@ -671,59 +671,16 @@ async fn ambiguous_records_are_never_merged(pool: PgPool) {
         }
         post(&w.r, "/api/v1/artists", b, Some(&w.member))
     };
-    let a = mk("Same Name", json!({ "isni": "0000000121032683" })).await.body;
-    let b = mk("Same Name", json!({ "isni": "0000000121032675" })).await.body;
+    let a = mk("Same Name", json!({})).await.body;
+    mk("Same Name", json!({})).await;
     let c = mk("Same Name", json!({ "kind": "group" })).await.body;
     let admin = Some(w.admin.as_str());
-    post(&w.r, "/api/v1/entities/merges", merge_body("artist", &a, &b), admin)
-        .await
-        .assert_problem(StatusCode::CONFLICT, "identifier_mismatch");
     post(&w.r, "/api/v1/entities/merges", merge_body("artist", &c, &a), admin)
         .await
         .assert_problem(StatusCode::CONFLICT, "kind_mismatch");
 
-    // Albums that both list tracks at the same position are ambiguous too.
-    let rec = {
-        let comp = composition(&w, "Song", json!([])).await;
-        let r = post(
-            &w.r,
-            "/api/v1/recordings",
-            json!({ "composition_id": id(&comp), "title": "T" }),
-            Some(&w.member),
-        )
-        .await;
-        let r2 = post(
-            &w.r,
-            "/api/v1/recordings",
-            json!({ "composition_id": id(&comp), "title": "T2" }),
-            Some(&w.member),
-        )
-        .await;
-        (id(&r.body), id(&r2.body))
-    };
-    let a1 = post(
-        &w.r,
-        "/api/v1/albums",
-        json!({ "title": "LP", "kind": "album", "tracks": [rec.0] }),
-        Some(&w.member),
-    )
-    .await
-    .body;
-    let a2 = post(
-        &w.r,
-        "/api/v1/albums",
-        json!({ "title": "LP", "kind": "album", "tracks": [rec.1] }),
-        Some(&w.member),
-    )
-    .await
-    .body;
-    post(&w.r, "/api/v1/entities/merges", merge_body("album", &a1, &a2), admin)
-        .await
-        .assert_problem(StatusCode::CONFLICT, "track_conflict");
-
     // Nothing moved, nothing deleted, nothing recorded; suggestions and proposals never merge either.
     assert_eq!(count(&pool, "SELECT count(*) FROM artists").await, 3);
-    assert_eq!(count(&pool, "SELECT count(*) FROM albums").await, 2);
     assert_eq!(count(&pool, "SELECT count(*) FROM entity_merges").await, 0);
     assert_eq!(
         count(&pool, "SELECT count(*) FROM audit_log WHERE action LIKE '%.merged'").await,
@@ -751,6 +708,49 @@ async fn ambiguous_records_are_never_merged(pool: PgPool) {
         4,
         "approval adds a fourth, never folds into one"
     );
+}
+
+#[sqlx::test(migrator = "infrastructure::MIGRATOR")]
+async fn merging_albums_moves_their_songs(pool: PgPool) {
+    let w = world(&pool).await;
+    for (title, album) in [("One", "LP"), ("Two", "L P")] {
+        new_song(
+            &pool,
+            &w.member,
+            json!({ "title": title, "album": { "name": album, "create_new": true } }),
+        )
+        .await;
+    }
+    let albums = get(&w.r, "/api/v1/albums", Some(&w.admin)).await.body;
+    let by_title = |t: &str| {
+        albums["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["title"] == t)
+            .unwrap()
+            .clone()
+    };
+    let (keep, dup) = (by_title("LP"), by_title("L P"));
+    let res = post(
+        &w.r,
+        "/api/v1/entities/merges",
+        merge_body("album", &dup, &keep),
+        Some(&w.admin),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+    assert_eq!(res.body["moved"]["songs"], 1);
+    let kept = get(&w.r, &format!("/api/v1/albums/{}", id(&keep)), Some(&w.admin))
+        .await
+        .body;
+    let titles: Vec<&str> = kept["songs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles, ["One", "Two"]);
 }
 
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]

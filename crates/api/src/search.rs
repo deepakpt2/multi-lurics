@@ -21,7 +21,7 @@ pub struct SearchQuery {
     /// What to look for. Case, spacing, punctuation and diacritics are ignored, and small typos are tolerated.
     #[serde(default)]
     pub q: String,
-    /// `compositions`, `recordings`, `artists`, `albums` or `contributors`. Required to use `cursor`.
+    /// `songs`, `artists`, `albums` or `contributors`. Required to use `cursor`.
     #[serde(rename = "type")]
     #[param(rename = "type")]
     pub kind: Option<String>,
@@ -74,27 +74,19 @@ pub struct Matched {
 }
 
 #[derive(Serialize, ToSchema)]
-pub struct ParentRef {
-    pub id: Uuid,
-    pub title: String,
-}
-
-#[derive(Serialize, ToSchema)]
 pub struct SearchItem {
-    /// `composition`, `recording`, `artist` or `album`.
+    /// `song`, `artist` or `album`.
     #[serde(rename = "type")]
     pub kind: String,
     pub id: Uuid,
     pub display: Display,
     #[serde(rename = "match")]
     pub matched: Matched,
-    /// Artist kind or album kind.
+    /// Song type, artist kind or album kind.
     pub sub_kind: Option<String>,
-    /// Artist disambiguation or composition ISWC.
+    /// Artist disambiguation, or the album a song is on.
     pub detail: Option<String>,
     pub year: Option<i16>,
-    /// A recording's composition.
-    pub parent: Option<ParentRef>,
 }
 
 impl From<Item> for SearchItem {
@@ -123,17 +115,13 @@ impl From<Item> for SearchItem {
             sub_kind: i.sub_kind,
             detail: i.detail,
             year: i.year,
-            parent: i.parent.map(|p| ParentRef {
-                id: p.id,
-                title: p.title,
-            }),
         }
     }
 }
 
 #[derive(Serialize, ToSchema)]
 pub struct SearchGroup {
-    /// `compositions`, `recordings`, `artists`, `albums` or `contributors`.
+    /// `songs`, `artists`, `albums` or `contributors`.
     #[serde(rename = "type")]
     pub kind: String,
     /// Best first.

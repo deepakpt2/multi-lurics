@@ -9,7 +9,6 @@ use common::*;
 use domain::Role;
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use uuid::Uuid;
 use worker::{run_once, LogOnly, SearchIndexer};
 
 fn id(v: &Value) -> String {
@@ -38,6 +37,7 @@ async fn index(pool: &PgPool) {
 }
 
 struct World {
+    pool: PgPool,
     r: Router,
     member: String,
     other: String,
@@ -50,6 +50,7 @@ async fn world(pool: &PgPool) -> World {
     let (_, other) = signed_in(pool, &r, "m2@example.com", None).await;
     let (_, moderator) = signed_in(pool, &r, "mod@example.com", Some(Role::Moderator)).await;
     World {
+        pool: pool.clone(),
         r,
         member,
         other,
@@ -69,28 +70,15 @@ async fn artist(w: &World, name: &str) -> Value {
     res.body
 }
 
+/// A song without lyrics, added by `member`.
 async fn song(w: &World, body: Value) -> Value {
-    let res = post(&w.r, "/api/v1/compositions", body, Some(&w.member)).await;
-    assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
-    res.body
+    new_song(&w.pool, &w.member, body).await
 }
 
-async fn recording(w: &World, comp: &Value, credits: Value) -> Value {
+async fn publish(w: &World, song: &Value, kind: &str, lang: &str, script: &str, body: &str) -> Value {
     let res = post(
         &w.r,
-        "/api/v1/recordings",
-        json!({ "composition_id": comp["id"], "title": comp["title"], "credits": credits }),
-        Some(&w.member),
-    )
-    .await;
-    assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
-    res.body
-}
-
-async fn publish(w: &World, rec: &Value, kind: &str, lang: &str, script: &str, body: &str) -> Value {
-    let res = post(
-        &w.r,
-        &format!("/api/v1/recordings/{}/contributions", id(rec)),
+        &format!("/api/v1/songs/{}/contributions", id(song)),
         json!({ "type": kind, "language": lang, "script": script, "body": body }),
         Some(&w.moderator),
     )
@@ -99,33 +87,11 @@ async fn publish(w: &World, rec: &Value, kind: &str, lang: &str, script: &str, b
     res.body
 }
 
-async fn album_with(w: &World, title: &str, recs: &[&Value]) -> Value {
-    let a = post(
-        &w.r,
-        "/api/v1/albums",
-        json!({ "title": title, "kind": "soundtrack", "release_year": 1988 }),
-        Some(&w.member),
-    )
-    .await;
-    assert_eq!(a.status, StatusCode::CREATED, "{}", a.body);
-    let ids: Vec<String> = recs.iter().map(|r| id(r)).collect();
-    let up = send(
-        &w.r,
-        axum::http::Method::PATCH,
-        &format!("/api/v1/albums/{}", id(&a.body)),
-        Some(json!({ "tracks": ids, "expected_version": a.body["version"] })),
-        Some(&w.member),
-    )
-    .await;
-    assert_eq!(up.status, StatusCode::OK, "{}", up.body);
-    a.body
-}
-
-async fn page_slug(pool: &PgPool, comp: &Value) -> String {
+async fn page_slug(pool: &PgPool, song: &Value) -> String {
     sqlx::query_scalar(
-        "SELECT slug FROM localized_slugs WHERE entity_type = 'composition' AND entity_id = $1::uuid AND is_current LIMIT 1",
+        "SELECT slug FROM localized_slugs WHERE entity_type = 'song' AND entity_id = $1::uuid AND is_current LIMIT 1",
     )
-    .bind(id(comp))
+    .bind(id(song))
     .fetch_one(pool)
     .await
     .unwrap()
@@ -156,8 +122,8 @@ async fn a_youtube_link_in_any_form_is_stored_as_the_video_id(pool: PgPool) {
     }
     let bad = post(
         &w.r,
-        "/api/v1/compositions",
-        json!({ "title": "Video", "youtube": "https://vimeo.com/12345678" }),
+        "/api/v1/songs",
+        song_form(json!({ "title": "Video", "youtube": "https://vimeo.com/12345678" })),
         Some(&w.member),
     )
     .await;
@@ -174,8 +140,7 @@ async fn a_youtube_link_in_any_form_is_stored_as_the_video_id(pool: PgPool) {
         json!({ "title": "Clip", "youtube": "https://youtu.be/dQw4w9WgXcQ" }),
     )
     .await;
-    let rec = recording(&w, &s, json!([])).await;
-    publish(&w, &rec, "original", "ml", "Mlym", "വരികൾ").await;
+    publish(&w, &s, "original", "ml", "Mlym", "വരികൾ").await;
     index(&pool).await;
     let page = get(
         &w.r,
@@ -185,11 +150,10 @@ async fn a_youtube_link_in_any_form_is_stored_as_the_video_id(pool: PgPool) {
     .await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     assert_eq!(page.body["youtube_id"], "dQw4w9WgXcQ");
-    let cleared = send(
+    let cleared = patch_song(
         &w.r,
-        axum::http::Method::PATCH,
-        &format!("/api/v1/compositions/{}", id(&s)),
-        Some(json!({ "youtube": null, "expected_version": s["version"] })),
+        &id(&s),
+        json!({ "youtube": null, "expected_version": s["version"] }),
         Some(&w.member),
     )
     .await;
@@ -215,8 +179,8 @@ async fn devotional_structure_belongs_to_devotional_songs_and_is_browsable(pool:
 
     let bad = post(
         &w.r,
-        "/api/v1/compositions",
-        json!({ "title": "Pop", "devotional_form": "bhajan" }),
+        "/api/v1/songs",
+        song_form(json!({ "title": "Pop", "devotional_form": "bhajan" })),
         Some(&w.member),
     )
     .await;
@@ -228,8 +192,8 @@ async fn devotional_structure_belongs_to_devotional_songs_and_is_browsable(pool:
     );
     let bad = post(
         &w.r,
-        "/api/v1/compositions",
-        json!({ "title": "X", "category": "devotional", "devotional_form": "polka" }),
+        "/api/v1/songs",
+        song_form(json!({ "title": "X", "category": "devotional", "religion": "hindu", "devotional_form": "polka" })),
         Some(&w.member),
     )
     .await;
@@ -240,11 +204,10 @@ async fn devotional_structure_belongs_to_devotional_songs_and_is_browsable(pool:
     );
 
     // Leaving devotional clears the structure.
-    let flipped = send(
+    let flipped = patch_song(
         &w.r,
-        axum::http::Method::PATCH,
-        &format!("/api/v1/compositions/{}", id(&s)),
-        Some(json!({ "category": "mainstream", "expected_version": s["version"] })),
+        &id(&s),
+        json!({ "category": "non_film", "expected_version": s["version"] }),
         Some(&w.member),
     )
     .await;
@@ -255,11 +218,10 @@ async fn devotional_structure_belongs_to_devotional_songs_and_is_browsable(pool:
     // Published devotional songs can be browsed by form.
     let b = song(
         &w,
-        json!({ "title": "Aarti", "category": "devotional", "devotional_form": "aarti" }),
+        json!({ "title": "Aarti", "category": "devotional", "religion": "hindu", "devotional_form": "aarti" }),
     )
     .await;
-    let rec = recording(&w, &b, json!([])).await;
-    publish(&w, &rec, "original", "hi", "Deva", "आरती").await;
+    publish(&w, &b, "original", "hi", "Deva", "आरती").await;
     let list = get(&w.r, "/api/v1/browse/songs?form=aarti", None).await;
     assert_eq!(list.body["total"], 1, "{}", list.body);
     assert_eq!(list.body["filters"][0]["facet"], "form");
@@ -280,18 +242,17 @@ async fn words_from_anywhere_in_a_lyric_are_found_and_openings_rank_first(pool: 
         ("Unrelated", "nothing to see\nhere at all"),
     ] {
         let s = song(&w, json!({ "title": title })).await;
-        let rec = recording(&w, &s, json!([])).await;
-        publish(&w, &rec, "original", "en", "Latn", body).await;
+        publish(&w, &s, "original", "en", "Latn", body).await;
     }
     index(&pool).await;
 
-    let res = get(&w.r, "/api/v1/search?q=moon%20river&types=composition", None).await;
+    let res = get(&w.r, "/api/v1/search?q=moon%20river", None).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
     let items = res.body["groups"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|g| g["type"] == "compositions")
+        .find(|g| g["type"] == "songs")
         .unwrap()["items"]
         .as_array()
         .unwrap()
@@ -313,24 +274,17 @@ async fn words_from_anywhere_in_a_lyric_are_found_and_openings_rank_first(pool: 
 
     // A title match still comes before words inside a lyric.
     let s = song(&w, json!({ "title": "Moon River" })).await;
-    let rec = recording(&w, &s, json!([])).await;
-    publish(&w, &rec, "original", "en", "Latn", "completely different words").await;
+    publish(&w, &s, "original", "en", "Latn", "completely different words").await;
     index(&pool).await;
-    let res = get(&w.r, "/api/v1/search?q=moon%20river&types=composition", None).await;
+    let res = get(&w.r, "/api/v1/search?q=moon%20river", None).await;
     let first = &res.body["groups"][0]["items"][0];
     assert_eq!(first["display"]["text"], "Moon River");
     assert_eq!(first["match"]["via"], "name");
 
     // Words from a word in the middle of a Malayalam line, and unpublishing removes the lyric from search.
     let s = song(&w, json!({ "title": "Ml" })).await;
-    let rec = recording(&w, &s, json!([])).await;
-    let lyric = publish(&w, &rec, "original", "ml", "Mlym", "ആദ്യ വരി\nഇത് ഒരു മധുര ഗാനം").await;
-    let res = get(
-        &w.r,
-        &format!("/api/v1/search?q={}&types=composition", enc("മധുര ഗാനം")),
-        None,
-    )
-    .await;
+    let lyric = publish(&w, &s, "original", "ml", "Mlym", "ആദ്യ വരി\nഇത് ഒരു മധുര ഗാനം").await;
+    let res = get(&w.r, &format!("/api/v1/search?q={}", enc("മധുര ഗാനം")), None).await;
     assert_eq!(
         res.body["groups"][0]["items"][0]["display"]["text"], "Ml",
         "{}",
@@ -355,31 +309,25 @@ async fn words_from_anywhere_in_a_lyric_are_found_and_openings_rank_first(pool: 
 async fn a_song_page_lists_related_songs_and_why(pool: PgPool) {
     let w = world(&pool).await;
     let singer = artist(&w, "Yesudas").await;
-    let credit = json!([{ "artist_id": singer["id"], "role": "performer" }]);
-    let a = song(
-        &w,
-        json!({ "title": "Song A", "category": "devotional", "deity": "Krishna" }),
-    )
-    .await;
-    let b = song(
-        &w,
-        json!({ "title": "Song B", "category": "devotional", "deity": "Krishna" }),
-    )
-    .await;
-    let c = song(&w, json!({ "title": "Song C" })).await;
-    let d = song(&w, json!({ "title": "Song D" })).await;
+    let sung = json!([{ "id": singer["id"] }]);
+    let krishna =
+        |title: &str| json!({ "title": title, "category": "devotional", "religion": "hindu", "deity": "Krishna" });
+    let on_gokulam = |mut body: Value| {
+        body["album"] = json!({ "name": "Gokulam" });
+        body
+    };
+    let mut first = on_gokulam(krishna("Song A"));
+    first["singers"] = sung.clone();
+    let a = song(&w, first).await;
+    let b = song(&w, krishna("Song B")).await;
+    let c = song(&w, json!({ "title": "Song C", "singers": sung })).await;
+    let d = song(&w, on_gokulam(json!({ "title": "Song D" }))).await;
     let e = song(&w, json!({ "title": "Song E" })).await;
-    let ra = recording(&w, &a, credit.clone()).await;
-    let rb = recording(&w, &b, json!([])).await;
-    let rc = recording(&w, &c, credit.clone()).await;
-    let rd = recording(&w, &d, json!([])).await;
-    let re = recording(&w, &e, json!([])).await;
-    album_with(&w, "Gokulam", &[&ra, &rd]).await;
-    for (rec, body) in [(&ra, "a"), (&rb, "b"), (&rc, "c"), (&rd, "d")] {
-        publish(&w, rec, "original", "en", "Latn", body).await;
+    for (s, body) in [(&a, "a"), (&b, "b"), (&c, "c"), (&d, "d")] {
+        publish(&w, s, "original", "en", "Latn", body).await;
     }
     // E has no published lyric: it is never listed.
-    let _ = re;
+    let _ = e;
     index(&pool).await;
 
     let page = get(
@@ -422,19 +370,33 @@ async fn anyone_signed_in_may_fill_in_what_is_blank_but_not_change_what_is_there
     let w = world(&pool).await;
     let s = song(
         &w,
-        json!({ "title": "Raga song", "category": "devotional", "deity": "Shiva" }),
+        json!({ "title": "Raga song", "category": "devotional", "religion": "hindu", "deity": "Shiva" }),
     )
     .await;
-    let uri = format!("/api/v1/compositions/{}", id(&s));
-    async fn patch_as(w: &World, uri: &str, mut body: Value, who: Option<&str>) -> Res {
-        let current = get(&w.r, uri, None).await;
+    let sid = id(&s);
+    let uri = format!("/api/v1/songs/{sid}");
+    // The song says who may change what is filled in.
+    for (who, may) in [
+        (Some(&w.member), true),
+        (Some(&w.moderator), true),
+        (Some(&w.other), false),
+    ] {
+        let seen = get(&w.r, &uri, who.map(String::as_str)).await;
+        assert_eq!(seen.body["can_edit"], may, "{}", seen.body);
+    }
+    // Until its lyrics are published, only someone signed in can open it.
+    get(&w.r, &uri, None)
+        .await
+        .assert_problem(StatusCode::NOT_FOUND, "not_found");
+    async fn patch_as(w: &World, id: &str, mut body: Value, who: Option<&str>) -> Res {
+        let current = get(&w.r, &format!("/api/v1/songs/{id}"), Some(&w.member)).await;
         body["expected_version"] = current.body["version"].clone();
-        send(&w.r, axum::http::Method::PATCH, uri, Some(body), who).await
+        patch_song(&w.r, id, body, who).await
     }
     let patch = |body: Value, who: Option<&str>| {
-        let (uri, who) = (uri.clone(), who.map(str::to_owned));
+        let (sid, who) = (sid.clone(), who.map(str::to_owned));
         let w = &w;
-        async move { patch_as(w, &uri, body, who.as_deref()).await }
+        async move { patch_as(w, &sid, body, who.as_deref()).await }
     };
 
     assert_eq!(
@@ -453,7 +415,9 @@ async fn anyone_signed_in_may_fill_in_what_is_blank_but_not_change_what_is_there
         json!({ "year": 1980 }),
         json!({ "deity": "Vishnu" }),
         json!({ "title": "Other" }),
-        json!({ "category": "mainstream" }),
+        json!({ "category": "non_film" }),
+        json!({ "religion": "sikh" }),
+        json!({ "language": "ml", "original_title": "രാഗ ഗാനം" }),
         json!({ "tags": ["day"] }),
         json!({ "youtube": "aaaaaaaaaaa" }),
     ] {
@@ -477,13 +441,21 @@ async fn anyone_signed_in_may_fill_in_what_is_blank_but_not_change_what_is_there
         StatusCode::OK
     );
 
-    // Credits may be added to a song that has none, not replaced.
+    // People may be added to a role that has none, not replaced.
     let artist = artist(&w, "Ilaiyaraaja").await;
-    let credit = json!({ "credits": [{ "artist_id": artist["id"], "role": "composer" }] });
+    let credit = json!({ "composers": [{ "id": artist["id"] }] });
     assert_eq!(patch(credit.clone(), Some(&w.other)).await.status, StatusCode::OK);
     let second = artist_named(&w, "Someone Else").await;
-    let swap = json!({ "credits": [{ "artist_id": second["id"], "role": "composer" }] });
+    let swap = json!({ "composers": [{ "id": second["id"] }] });
     assert_eq!(patch(swap, Some(&w.other)).await.status, StatusCode::FORBIDDEN);
+    // A refused change leaves nothing behind, not even the person typed into it.
+    let typed = json!({ "composers": [{ "name": "Never Saved" }] });
+    assert_eq!(patch(typed, Some(&w.other)).await.status, StatusCode::FORBIDDEN);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM artists WHERE name = 'Never Saved'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
 
     // Artists and albums follow the same rule.
     let a = artist_named(&w, "No Details").await;
@@ -508,16 +480,20 @@ async fn artist_named(w: &World, name: &str) -> Value {
 async fn a_metadata_page_has_its_picture_facts_and_songs_grouped_by_album(pool: PgPool) {
     let w = world(&pool).await;
     let singer = artist(&w, "Chithra").await;
-    let credit = json!([{ "artist_id": singer["id"], "role": "performer" }]);
-    let mut recs = Vec::new();
-    for t in ["Zebra", "Apple", "Mango", "Solo"] {
-        let s = song(&w, json!({ "title": t })).await;
-        let r = recording(&w, &s, credit.clone()).await;
-        publish(&w, &r, "original", "ml", "Mlym", t).await;
-        recs.push(r);
+    for (title, album) in [
+        ("Zebra", Some("B Album")),
+        ("Apple", Some("B Album")),
+        ("Mango", Some("A Album")),
+        ("Solo", None),
+    ] {
+        let mut body = json!({ "title": title, "category": "film", "year": 1988,
+                               "singers": [{ "id": singer["id"] }] });
+        if let Some(album) = album {
+            body["album"] = json!({ "name": album });
+        }
+        let s = song(&w, body).await;
+        publish(&w, &s, "original", "ml", "Mlym", title).await;
     }
-    album_with(&w, "B Album", &[&recs[0], &recs[1]]).await;
-    album_with(&w, "A Album", &[&recs[2]]).await;
     // Browse addresses (slugs) are made when a value is first listed, as the app does when it shows a card.
     assert_eq!(get(&w.r, "/api/v1/browse/songs", None).await.body["total"], 4);
     let res = get(
@@ -536,7 +512,7 @@ async fn a_metadata_page_has_its_picture_facts_and_songs_grouped_by_album(pool: 
     assert_eq!(
         titles,
         ["Mango", "Zebra", "Apple", "Solo"],
-        "albums A then B (track order inside), singles last: {}",
+        "albums A then B (in the order added inside), singles last: {}",
         res.body
     );
     let f = &res.body["filters"][0];
@@ -552,9 +528,10 @@ async fn a_metadata_page_has_its_picture_facts_and_songs_grouped_by_album(pool: 
 
 fn import_row(title: &str) -> Value {
     json!({
-        "title": title, "language": "ml", "lyrics": format!("{title} വരികൾ\nരണ്ടാം വരി"), "album": "Kireedam",
-        "album_kind": "soundtrack", "year": 1989, "singers": ["M. G. Sreekumar", "K. S. Chithra"],
-        "composers": ["Johnson"], "lyricists": ["Kaithapram"], "tags": ["film"]
+        "title": title, "original_title": format!("{title} ഗാനം"), "language": "ml", "category": "film",
+        "lyrics": format!("{title} വരികൾ\nരണ്ടാം വരി"), "album": "Kireedam", "year": 1989,
+        "singers": ["M. G. Sreekumar", "K. S. Chithra"], "composers": ["Johnson"], "lyricists": ["Kaithapram"],
+        "tags": ["melody"]
     })
 }
 
@@ -564,10 +541,10 @@ async fn moderators_import_songs_in_bulk_and_a_second_run_changes_nothing(pool: 
     let body = json!({ "rows": [
         import_row("Kannum Kannum"),
         import_row("Pavizham"),
-        { "title": "Hanuman Chalisa", "language": "hi", "lyrics": "श्रीगुरु चरन सरोज रज", "category": "devotional", "religion": "hindu", "deity": "Hanuman", "devotional_form": "chalisa", "source_work": "Tulsidas", "occasions": ["Tuesday"], "youtube": "https://youtu.be/dQw4w9WgXcQ" },
-        { "title": "", "language": "ml" },
-        { "title": "Bad", "language": "klingon", "lyrics": "x" },
-        { "title": "No Lyrics Yet", "album": "Kireedam" },
+        { "title": "Hanuman Chalisa", "original_title": "हनुमान चालीसा", "language": "hi", "lyrics": "श्रीगुरु चरन सरोज रज", "category": "devotional", "religion": "hindu", "deity": "Hanuman", "devotional_form": "chalisa", "source_work": "Tulsidas", "occasions": ["Tuesday"], "youtube": "https://youtu.be/dQw4w9WgXcQ" },
+        { "title": "", "language": "ml", "category": "film", "original_title": "ഗാനം" },
+        { "title": "Bad", "language": "klingon", "category": "film", "lyrics": "x" },
+        { "title": "No Lyrics Yet", "original_title": "വരികളില്ല", "language": "ml", "category": "film", "album": "Kireedam" },
     ], "dry_run": true });
 
     let denied = post(&w.r, "/api/v1/import/songs", body.clone(), Some(&w.member)).await;
@@ -598,11 +575,10 @@ async fn moderators_import_songs_in_bulk_and_a_second_run_changes_nothing(pool: 
     assert_eq!(dry.body["failed"], 2);
     assert_eq!(dry.body["results"][3]["problems"][0]["field"], "title");
     assert_eq!(dry.body["results"][4]["problems"][0]["field"], "language");
-    let written: i64 =
-        sqlx::query_scalar("SELECT (SELECT count(*) FROM compositions) + (SELECT count(*) FROM artists)")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let written: i64 = sqlx::query_scalar("SELECT (SELECT count(*) FROM songs) + (SELECT count(*) FROM artists)")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     assert_eq!(written, 0, "a dry run writes nothing");
 
     let mut real = body.clone();
@@ -616,46 +592,39 @@ async fn moderators_import_songs_in_bulk_and_a_second_run_changes_nothing(pool: 
         let pool = pool.clone();
         async move { sqlx::query_scalar::<_, i64>(sql).fetch_one(&pool).await.unwrap() }
     };
-    assert_eq!(c("SELECT count(*) FROM compositions").await, 4);
+    assert_eq!(c("SELECT count(*) FROM songs").await, 4);
     assert_eq!(
         c("SELECT count(*) FROM artists").await,
         4,
         "people are created once and reused"
     );
     assert_eq!(c("SELECT count(*) FROM albums").await, 1);
-    assert_eq!(c("SELECT count(*) FROM album_tracks").await, 3);
-    assert_eq!(c("SELECT count(*) FROM credits WHERE role = 'performer'").await, 4);
+    assert_eq!(c("SELECT count(*) FROM songs WHERE album_id IS NOT NULL").await, 3);
+    assert_eq!(c("SELECT count(*) FROM song_credits WHERE role = 'singer'").await, 4);
     assert_eq!(
-        c("SELECT count(*) FROM credits WHERE role IN ('composer', 'lyricist')").await,
+        c("SELECT count(*) FROM albums WHERE kind = 'soundtrack'").await,
+        1,
+        "a film song's album is a soundtrack"
+    );
+    assert_eq!(
+        c("SELECT count(*) FROM song_credits WHERE role IN ('composer', 'lyricist')").await,
         4
     );
     assert_eq!(
         c("SELECT count(*) FROM contributions WHERE published_revision_id IS NOT NULL").await,
         3
     );
-    let (form, source, yt): (String, String, String) = sqlx::query_as(
-        "SELECT devotional_form, source_work, youtube_id FROM compositions WHERE title = 'Hanuman Chalisa'",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let (form, source, yt): (String, String, String) =
+        sqlx::query_as("SELECT devotional_form, source_work, youtube_id FROM songs WHERE title = 'Hanuman Chalisa'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(
         (form.as_str(), source.as_str(), yt.as_str()),
         ("chalisa", "Tulsidas", "dQw4w9WgXcQ")
     );
-    let positions: Vec<i32> = sqlx::query_scalar("SELECT position FROM album_tracks ORDER BY position")
-        .fetch_all(&pool)
-        .await
-        .unwrap();
-    assert_eq!(positions, [1, 2, 3]);
-
     // Imported lyrics are public and searchable at once.
-    let found = get(
-        &w.r,
-        &format!("/api/v1/search?q={}&types=composition", enc("രണ്ടാം വരി")),
-        None,
-    )
-    .await;
+    let found = get(&w.r, &format!("/api/v1/search?q={}", enc("രണ്ടാം വരി")), None).await;
     assert_eq!(
         found.body["groups"][0]["items"].as_array().unwrap().len(),
         2,
@@ -668,7 +637,7 @@ async fn moderators_import_songs_in_bulk_and_a_second_run_changes_nothing(pool: 
     assert_eq!(again.body["created"], 0, "{}", again.body);
     assert_eq!(again.body["skipped"], 4);
     assert_eq!(again.body["results"][0]["reason"], "already_exists");
-    assert_eq!(c("SELECT count(*) FROM compositions").await, 4);
+    assert_eq!(c("SELECT count(*) FROM songs").await, 4);
 
     // Limits.
     let empty = post(&w.r, "/api/v1/import/songs", json!({ "rows": [] }), Some(&w.moderator)).await;
@@ -681,115 +650,6 @@ async fn moderators_import_songs_in_bulk_and_a_second_run_changes_nothing(pool: 
     )
     .await;
     assert_eq!(many.status, StatusCode::UNPROCESSABLE_ENTITY);
-    let _: Uuid = Uuid::nil();
-}
-
-#[sqlx::test(migrator = "infrastructure::MIGRATOR")]
-async fn a_member_adds_a_whole_song_in_one_form_even_with_only_a_transliteration(pool: PgPool) {
-    let w = world(&pool).await;
-    let album = post(
-        &w.r,
-        "/api/v1/albums",
-        json!({ "title": "Kireedam", "kind": "soundtrack" }),
-        Some(&w.member),
-    )
-    .await
-    .body;
-    let body = json!({
-        "title": "Kannum Kannum", "year": 1989, "album": { "id": album["id"], "name": "Kireedam" },
-        "singers": [{ "name": "K. S. Chithra" }], "composers": [{ "name": "Johnson" }], "tags": ["film"],
-        "lyrics": [
-            { "type": "transliteration", "language": "ml", "script": "Latn", "body": "kannum kannum", "title": "കണ്ണും കണ്ണും" },
-            { "type": "translation", "language": "en", "body": "eyes to eyes", "title": "ignored for English" },
-            { "type": "original", "language": "ml", "body": "   " }
-        ]
-    });
-    let anon = post(&w.r, "/api/v1/contribute/song", body.clone(), None).await;
-    assert_eq!(anon.status, StatusCode::UNAUTHORIZED);
-    let made = post(&w.r, "/api/v1/contribute/song", body.clone(), Some(&w.other)).await;
-    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
-    assert_eq!(
-        made.body["statuses"],
-        json!(["pending", "pending"]),
-        "blank blocks are ignored; members wait for review"
-    );
-    let n = |sql: &'static str| {
-        let pool = pool.clone();
-        async move { sqlx::query_scalar::<_, i64>(sql).fetch_one(&pool).await.unwrap() }
-    };
-    assert_eq!(
-        n("SELECT count(*) FROM album_tracks").await,
-        1,
-        "the track lands on the existing album"
-    );
-    assert_eq!(n("SELECT count(*) FROM albums").await, 1);
-    assert_eq!(n("SELECT count(*) FROM contributions WHERE type = 'original'").await, 0);
-    // The title typed with the Malayalam lyric is kept as the song's Malayalam title (for a moderator to
-    // verify); English needs none, because the main title is English.
-    assert_eq!(
-        n("SELECT count(*) FROM entity_localizations WHERE entity_type = 'composition' AND name = 'കണ്ണും കണ്ണും'").await,
-        1
-    );
-    assert_eq!(
-        n("SELECT count(*) FROM entity_localizations WHERE entity_type = 'composition'").await,
-        1
-    );
-    // The main title must be in English letters.
-    let native = post(
-        &w.r,
-        "/api/v1/contribute/song",
-        json!({ "title": "കണ്ണും കണ്ണും", "lyrics": [{ "type": "original", "language": "ml", "body": "x" }] }),
-        Some(&w.other),
-    )
-    .await;
-    assert_eq!(native.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(
-        native.body["errors"][0],
-        json!({ "field": "title", "code": "english_required" })
-    );
-
-    // The same title on the same album is asked about, not guessed.
-    let dup = post(&w.r, "/api/v1/contribute/song", body.clone(), Some(&w.other)).await;
-    assert_eq!(dup.status, StatusCode::CONFLICT, "{}", dup.body);
-    assert_eq!(dup.body["code"], "possible_duplicate");
-    let mut again = body.clone();
-    again["allow_duplicate"] = json!(true);
-    assert_eq!(
-        post(&w.r, "/api/v1/contribute/song", again, Some(&w.other))
-            .await
-            .status,
-        StatusCode::CREATED
-    );
-
-    // A moderator's lyric publishes at once; bad input is refused with field codes.
-    let mut m = body.clone();
-    m["title"] = json!("Another");
-    assert_eq!(
-        post(&w.r, "/api/v1/contribute/song", m, Some(&w.moderator)).await.body["statuses"],
-        json!(["published", "published"])
-    );
-    for (patch, field, code) in [
-        (json!({ "lyrics": [] }), "lyrics", "required"),
-        (
-            json!({ "lyrics": [{ "type": "original", "language": "klingon", "body": "x" }] }),
-            "language",
-            "unknown_language",
-        ),
-        (
-            json!({ "lyrics": [{ "type": "poem", "language": "ml", "body": "x" }] }),
-            "type",
-            "invalid_choice",
-        ),
-        (json!({ "title": "" }), "title", "required"),
-    ] {
-        let mut b = json!({ "title": "T", "lyrics": [{ "type": "original", "language": "ml", "body": "x" }] });
-        for (k, v) in patch.as_object().unwrap() {
-            b[k] = v.clone();
-        }
-        let res = post(&w.r, "/api/v1/contribute/song", b, Some(&w.member)).await;
-        assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY, "{field}: {}", res.body);
-        assert!(problems(&res).contains(&(field.into(), code.into())), "{}", res.body);
-    }
 }
 
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
@@ -870,9 +730,9 @@ async fn admins_create_metadata_in_advance_and_members_add_lyrics_to_any_song(po
         (2, 2, 1)
     );
 
-    // A song made with a bare composition has no recording; adding lyrics makes one quietly.
+    // Lyrics can be added to any song, by any signed-in member.
     let s = song(&w, json!({ "title": "Bare" })).await;
-    let uri = format!("/api/v1/compositions/{}/lyrics", id(&s));
+    let uri = format!("/api/v1/songs/{}/lyrics", id(&s));
     let lyric = json!({ "type": "translation", "language": "en", "body": "words" });
     assert_eq!(
         post(&w.r, &uri, lyric.clone(), None).await.status,
@@ -880,7 +740,7 @@ async fn admins_create_metadata_in_advance_and_members_add_lyrics_to_any_song(po
     );
     let added = post(&w.r, &uri, lyric.clone(), Some(&w.other)).await;
     assert_eq!(added.status, StatusCode::CREATED, "{}", added.body);
-    assert_eq!(added.body["status"], "pending");
+    assert_eq!(added.body["statuses"], json!(["pending"]));
     let more = post(
         &w.r,
         &uri,
@@ -888,13 +748,12 @@ async fn admins_create_metadata_in_advance_and_members_add_lyrics_to_any_song(po
         Some(&w.moderator),
     )
     .await;
-    assert_eq!(more.body["status"], "published");
-    assert_eq!(n("SELECT count(*) FROM recordings").await, 1, "one recording, reused");
+    assert_eq!(more.body["statuses"], json!(["published"]));
     assert_eq!(n("SELECT count(*) FROM contributions").await, 2);
     assert_eq!(
         post(
             &w.r,
-            &format!("/api/v1/compositions/{}/lyrics", Uuid::nil()),
+            &format!("/api/v1/songs/{}/lyrics", uuid::Uuid::nil()),
             lyric,
             Some(&w.other)
         )

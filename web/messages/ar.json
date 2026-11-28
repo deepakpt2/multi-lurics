@@ -11,8 +11,7 @@
     "language": "اللغة",
     "skipToContent": "الانتقال إلى المحتوى",
     "primary": "الرئيسية",
-    "compositions": "المؤلفات",
-    "recordings": "التسجيلات",
+    "songs": "الأغاني",
     "artists": "الفنانون",
     "albums": "الألبومات",
     "moderation": "الإشراف",
@@ -111,14 +110,9 @@
     "name": "الاسم",
     "kind": "النوع",
     "disambiguation": "توضيح للتمييز",
-    "isni": "ISNI",
     "title": "العنوان",
-    "iswc": "ISWC",
     "year": "السنة",
-    "isrc": "ISRC",
-    "duration": "المدة (بالثواني)",
     "release_year": "سنة الإصدار",
-    "barcode": "الرمز الشريطي (UPC/EAN)",
     "language": "اللغة",
     "script": "نظام الكتابة",
     "description": "الوصف",
@@ -133,7 +127,7 @@
     "statement": "الإفادة",
     "contribution_id": "معرّف المساهمة",
     "good_faith": "التأكيد",
-    "category": "نوع الأغنية",
+    "category": "النوع",
     "raga": "الراغا",
     "religion": "الدين",
     "deity": "المعبود",
@@ -141,27 +135,18 @@
     "devotional_form": "Form",
     "source_work": "Source",
     "occasions": "Occasions",
-    "youtube": "YouTube video"
+    "youtube": "YouTube video",
+    "title_english": "الاسم بالإنجليزية",
+    "original_title": "الاسم بلغة الأغنية",
+    "album": "الألبوم",
+    "film": "الفيلم"
   },
   "hints": {
     "password": "{min} حرفًا على الأقل.",
     "display_name": "يُعرض كما تكتبه تمامًا، بأي نظام كتابة.",
     "name": "كما يكتبه الفنان، بأي نظام كتابة. لا يُترجم أبدًا.",
     "disambiguation": "اختياري. يساعد على التمييز بين فنانين يحملون الاسم نفسه.",
-    "isni": "اختياري. 16 خانة؛ المسافات مقبولة.",
-    "title": "كما هو مكتوب بنظام كتابته الأصلي.",
-    "iswc": "اختياري، مثل T-034.524.680-1.",
-    "isrc": "اختياري، مثل US-RC1-76-07839.",
-    "duration": "اختياري، بالثواني.",
-    "barcode": "اختياري. 8 أو 12 أو 13 أو 14 رقمًا.",
-    "relationships": "يجب أن تنتمي النسخة المعادة أو النسخة الجديدة أو الحية أو التوزيع البديل إلى المؤلَّف نفسه الذي ينتمي إليه التسجيل المرتبط. لا يُنسخ شيء من التسجيل المرتبط.",
-    "raga": "اختياري، مثل Mohanam. كما تُكتب، بأي خط.",
-    "deity": "اختياري. المعبود أو الشخصية المقدسة التي تُخاطبها الأغنية.",
-    "tags": "اختياري. افصل بينها بفواصل، مثل: ترنيمة، صباح.",
-    "sourceWork": "Optional. The scripture or text it comes from, e.g. Bhagavad Gita 2.47.",
-    "occasions": "Optional. Separate with commas, e.g. Navratri, Ekadashi, morning.",
-    "youtube": "Optional. Paste any YouTube link; the page shows it as an embedded video.",
-    "youtubeUnrecognised": "That does not look like a YouTube video link, so it will be refused."
+    "title": "كما هو مكتوب بنظام كتابته الأصلي."
   },
   "validation": {
     "required": "هذا الحقل مطلوب.",
@@ -172,20 +157,10 @@
     "unsupported_locale": "هذه اللغة غير مدعومة.",
     "out_of_range": "هذه القيمة خارج النطاق المسموح.",
     "generic": "هذه القيمة غير صالحة.",
-    "invalid_identifier": "هذا المعرّف غير صالح. تحقّق من التنسيق ورقم التحقق.",
     "invalid_choice": "اختر أحد الخيارات المعروضة.",
     "not_found": "هذا السجل غير موجود.",
-    "invalid_role": "اختر دورًا من القائمة.",
-    "role_not_applicable": "هذا الدور لا ينطبق هنا.",
-    "duplicate_credit": "الفنان نفسه مذكور مرتين بالدور نفسه.",
     "unknown_artist": "أحد الفنانين لم يعد موجودًا.",
     "too_many": "عدد الإدخالات كبير جدًا.",
-    "invalid_kind": "اختر نوع العلاقة من القائمة.",
-    "self_reference": "لا يمكن ربط التسجيل بنفسه.",
-    "duplicate_relationship": "العلاقة نفسها مذكورة مرتين.",
-    "unknown_recording": "أحد التسجيلات لم يعد موجودًا.",
-    "composition_mismatch": "تتطلب هذه العلاقة أن ينتمي التسجيلان إلى المؤلَّف نفسه.",
-    "duplicate_track": "التسجيل نفسه مكرر في قائمة المقاطع.",
     "duplicate": "هذا المعرّف مسجّل لسجل آخر.",
     "machine_not_allowed": "لا يُسمح بالأسماء المترجمة آليًا للأشخاص والفِرق.",
     "unknown_language": "هذه اللغة غير معروفة.",
@@ -207,7 +182,7 @@
     "must_accept": "يجب تأكيد ذلك للمتابعة.",
     "no_target": "هذا البلاغ لا يخصّ مساهمة محددة.",
     "invalid_value": "اختر أحد الخيارات المعروضة.",
-    "devotional_only": "الدين والمعبود للأغاني الدينية فقط.",
+    "devotional_only": "هذه التفاصيل للأغاني الدينية فقط.",
     "unsupported_type": "استخدم صورة بصيغة JPEG أو PNG أو WebP أو GIF.",
     "corrupt": "تعذّرت قراءة هذه الصورة. جرّب ملفًا آخر.",
     "dimensions_too_small": "هذه الصورة صغيرة جدًا.",
@@ -222,7 +197,13 @@
     "captcha_required": "Please complete the check before continuing.",
     "captcha_failed": "The check was not accepted. Please try again.",
     "english_required": "Enter the title in English letters.",
-    "correction_pending": "You already have a correction waiting for review on these lyrics."
+    "correction_pending": "You already have a correction waiting for review on these lyrics.",
+    "ambiguous": "أكثر من سجل يحمل هذا الاسم. اختر المقصود.",
+    "script_required": "اختر نظام الكتابة.",
+    "unknown_album": "هذا الألبوم لم يعد موجودًا.",
+    "not_allowed": "هذا غير مسموح هنا.",
+    "removed_name": "A moderator removed a record with this name, so it cannot be added again.",
+    "unknown_item": "One of the chosen items does not belong to this account."
   },
   "errors": {
     "title": "حدث خطأ",
@@ -247,7 +228,6 @@
     "requestId": "المرجع: {id}",
     "version_conflict": "حفظ شخص آخر نسخة أحدث.",
     "duplicate_identifier": "هذا المعرّف مسجّل لسجل آخر. لا تُدمج السجلات تلقائيًا أبدًا.",
-    "recording_has_relationships": "هذا التسجيل مرتبط بنسخ معادة أو نسخ أخرى من مؤلَّفه. أزل هذه الروابط قبل نقله إلى مؤلَّف آخر.",
     "referential_conflict": "تغيّر سجل مرتبط أثناء الحفظ. أعد التحميل وحاول مرة أخرى.",
     "concurrent_update": "كان شخص آخر يحفظ في اللحظة نفسها. يُرجى المحاولة مرة أخرى.",
     "stale_revision": "سبقك شخص آخر إلى التعديل.",
@@ -259,9 +239,7 @@
     "likely_duplicates": "يوجد بالفعل ما يشبه هذا. تحقق من النتائج أولًا.",
     "proposal_pending": "يوجد اقتراح بهذا الاسم بانتظار المراجعة.",
     "already_merged": "تم دمج هذا السجل بالفعل في سجل آخر.",
-    "identifier_mismatch": "لهذه السجلات معرّفات مختلفة، لذلك لا تُدمج.",
     "kind_mismatch": "هذه السجلات من أنواع مختلفة، لذلك لا تُدمج.",
-    "track_conflict": "تحتوي هذه الألبومات على مقطوعات مختلفة في المواضع نفسها، لذلك لا تُدمج.",
     "rate_limited": "أنت تبحث بسرعة كبيرة. انتظر لحظة ثم حاول مرة أخرى.",
     "cursor_requires_type": "اختر نوع النتائج للتنقل بينها.",
     "rate_limited_wait": "أنت تفعل ذلك كثيرًا. حاول مرة أخرى بعد {seconds} ثانية.",
@@ -283,7 +261,18 @@
     "payload_too_large": "هذا الملف كبير جدًا.",
     "malformed_request": "تعذّرت قراءة الملف المرفوع. جرّب ملفًا آخر.",
     "slug_taken": "Another article already uses this address.",
-    "too_many_images": "This article has the most pictures it can hold."
+    "too_many_images": "This article has the most pictures it can hold.",
+    "ambiguous_name": "أكثر من سجل يحمل هذا الاسم. اختر المقصود.",
+    "possible_duplicate": "توجد أغنية بهذا الاسم في الألبوم.",
+    "already_removed": "This was already removed.",
+    "already_restored": "This was already restored.",
+    "song_hidden": "The song has been removed. Restore the song first.",
+    "removed": "This has been removed. Restore it before changing it.",
+    "replaced": "Something newer has taken its place, so it cannot be restored.",
+    "merged": "This song was merged into another one and cannot be restored.",
+    "changed_since": "This changed after it was removed, so it cannot be restored.",
+    "name_taken": "Another record already has this name. Merge the two instead.",
+    "account_disabled": "This account is disabled."
   },
   "conflict": {
     "title": "قام شخص آخر بتعديل هذا",
@@ -351,22 +340,13 @@
       "empty": "لم يُعثر على فنانين.",
       "completeTitle": "Add missing details"
     },
-    "compositions": {
-      "listTitle": "المؤلفات",
-      "newTitle": "إضافة مؤلَّف",
-      "editTitle": "تعديل المؤلَّف",
-      "detailTitle": "مؤلَّف",
-      "new": "إضافة مؤلَّف",
-      "empty": "لم يُعثر على مؤلفات.",
-      "completeTitle": "Add missing details"
-    },
-    "recordings": {
-      "listTitle": "التسجيلات",
-      "newTitle": "إضافة تسجيل",
-      "editTitle": "تعديل التسجيل",
-      "detailTitle": "تسجيل",
-      "new": "إضافة تسجيل",
-      "empty": "لم يُعثر على تسجيلات.",
+    "songs": {
+      "listTitle": "الأغاني",
+      "newTitle": "إضافة أغنية",
+      "editTitle": "تعديل الأغنية",
+      "detailTitle": "أغنية",
+      "new": "إضافة أغنية",
+      "empty": "لم يُعثر على أغانٍ.",
       "completeTitle": "Add missing details"
     },
     "albums": {
@@ -385,35 +365,12 @@
     "find": "بحث",
     "noMatches": "لا توجد نتائج. أضفه أولًا ثم عُد.",
     "matches": "النتائج",
-    "choiceFor": "الاختيار لـ {name}",
-    "moveUp": "نقل {name} للأعلى",
-    "moveDown": "نقل {name} للأسفل",
-    "up": "أعلى",
-    "down": "أسفل",
-    "removeItem": "إزالة {name}",
-    "remove": "إزالة",
-    "viewExisting": "عرض السجل الموجود",
     "save": "حفظ",
     "cancel": "إلغاء",
     "edit": "تعديل",
     "noCredits": "لا توجد اعتمادات بعد.",
     "creditedOn": "الأعمال المنسوبة",
     "credits": "الاعتمادات",
-    "addRecording": "إضافة تسجيل",
-    "recordingsOf": "{count, plural, zero {لا توجد تسجيلات} one {تسجيل واحد} two {تسجيلان} few {# تسجيلات} many {# تسجيلًا} other {# تسجيل}}",
-    "allRecordings": "عرض كل التسجيلات",
-    "recordingOf": "تسجيل لـ",
-    "addCover": "إضافة نسخة معادة",
-    "relationships": "تسجيلات مرتبطة",
-    "appearsOn": "يظهر في",
-    "trackNumber": "المقطع {n}",
-    "composition": "المؤلَّف",
-    "change": "تغيير",
-    "findComposition": "ابحث عن مؤلَّف",
-    "findArtist": "ابحث عن فنان",
-    "findRecording": "ابحث عن تسجيل",
-    "tracks": "المقاطع",
-    "noTracks": "لا توجد مقاطع بعد.",
     "artistKinds": {
       "person": "شخص",
       "group": "فرقة",
@@ -428,35 +385,9 @@
       "other": "آخر"
     },
     "roles": {
-      "composer": "مدير الموسيقى (الملحّن)",
-      "lyricist": "كاتب الكلمات",
-      "performer": "مؤدٍّ",
-      "featured_performer": "مؤدٍّ ضيف",
-      "arranger": "موزّع",
-      "producer": "منتج",
-      "conductor": "قائد الأوركسترا",
-      "primary_artist": "الفنان الرئيسي"
-    },
-    "relationshipKinds": {
-      "cover": "نسخة معادة",
-      "remake": "إعادة إنتاج",
-      "live": "نسخة حية",
-      "alternate_arrangement": "توزيع بديل",
-      "related_performance": "أداء مرتبط"
-    },
-    "relationshipOut": {
-      "cover": "نسخة معادة من",
-      "remake": "إعادة إنتاج لـ",
-      "live": "نسخة حية من",
-      "alternate_arrangement": "توزيع بديل لـ",
-      "related_performance": "مرتبط بـ"
-    },
-    "relationshipIn": {
-      "cover": "أعاد أداءه",
-      "remake": "أُعيد إنتاجه في",
-      "live": "أُدّي حيًا في",
-      "alternate_arrangement": "أُعيد توزيعه في",
-      "related_performance": "مرتبط بـ"
+      "singer": "المغني",
+      "composer": "مدير الموسيقى",
+      "lyricist": "كاتب الكلمات"
     },
     "roleCategories": {
       "original_songwriter": "المؤلفون الأصليون",
@@ -467,7 +398,8 @@
       "other": "أدوار أخرى"
     },
     "songCategories": {
-      "mainstream": "عامة (أفلام، ألبومات، مستقلة)",
+      "film": "أغنية فيلم",
+      "non_film": "خارج الأفلام",
       "devotional": "دينية"
     },
     "religions": {
@@ -482,9 +414,6 @@
     "songFilters": "تصفية الأغاني",
     "anyType": "أي نوع",
     "applyFilters": "تطبيق التصفية",
-    "match": {
-      "linked": "مطابق لما هو موجود:"
-    },
     "devotionalForms": {
       "bhajan": "Bhajan",
       "kirtan": "Kirtan",
@@ -513,7 +442,10 @@
       "other": "Other"
     },
     "fillHint": "Anything already filled in stays as it is. You can add what is missing.",
-    "nothingMissing": "Nothing is missing here. Thank you for checking!"
+    "nothingMissing": "Nothing is missing here. Thank you for checking!",
+    "albumSongs": "الأغاني",
+    "noSongs": "لا توجد أغانٍ بعد.",
+    "openOnYoutube": "Open on YouTube"
   },
   "localization": {
     "title": "الأسماء والترجمات",
@@ -544,13 +476,9 @@
       "machine": "آلي"
     },
     "entityTypes": {
-      "composition": "مؤلَّف",
-      "recording": "تسجيل",
+      "song": "أغنية",
       "artist": "فنان",
       "album": "ألبوم",
-      "label": "شركة إنتاج",
-      "publisher": "ناشر",
-      "genre": "نوع موسيقي",
       "credit_role": "دور في الاعتمادات",
       "raga": "راغا",
       "deity": "معبود",
@@ -565,7 +493,10 @@
     "separator": "، ",
     "preferredSuffix": "، مفضّل",
     "lyricsQueueLink": "كلمات بانتظار المراجعة",
-    "proposalsQueueLink": "الكيانات المقترحة"
+    "proposalsQueueLink": "الكيانات المقترحة",
+    "namesQueueTitle": "Translated names to review",
+    "aliasQueueTitle": "Alternative names to review",
+    "aliasQueueEmpty": "No alternative names are waiting."
   },
   "lyrics": {
     "title": "كلمات الأغنية",
@@ -588,7 +519,8 @@
       "pending": "بانتظار المراجعة",
       "approved": "تمت الموافقة، لم تُنشر بعد",
       "published": "منشورة",
-      "rejected": "مرفوضة"
+      "rejected": "مرفوضة",
+      "removed": "Removed"
     },
     "primary": "النسخة الأساسية",
     "alternative": "نسخة بديلة",
@@ -622,15 +554,16 @@
     "approve": "موافقة",
     "publish": "نشر",
     "reject": "رفض",
-    "separator": " · "
+    "separator": " · ",
+    "removedBecause": "Removed by a moderator: {reason}",
+    "removedNotice": "Removed by a moderator.",
+    "moderatorTools": "Moderator tools",
+    "restoreFrom": "Restore it from Removed content"
   },
   "entities": {
     "types": {
       "artist": "فنان",
       "album": "ألبوم",
-      "label": "علامة تسجيل",
-      "publisher": "ناشر",
-      "genre": "نوع موسيقي",
       "language": "لغة",
       "script": "نظام كتابة",
       "raga": "راغا",
@@ -684,10 +617,8 @@
     "resultCount": "{count, plural, zero {لا اقتراحات} one {اقتراح واحد} two {اقتراحان} few {# اقتراحات} many {# اقتراحًا} other {# اقتراح}}",
     "noResults": "لا شيء لـ «{query}».",
     "matchedText": "المطابق:",
-    "recordingOf": "تسجيل لـ {title}",
     "types": {
-      "composition": "أغنية",
-      "recording": "تسجيل",
+      "song": "أغنية",
       "artist": "فنان",
       "album": "ألبوم"
     },
@@ -699,30 +630,47 @@
       "lyrics": "In the lyrics"
     },
     "groups": {
-      "compositions": "الأغاني",
-      "recordings": "التسجيلات",
+      "songs": "الأغاني",
       "artists": "الفنانون",
       "albums": "الألبومات",
       "contributors": "الكتّاب والمترجمون"
     }
   },
+  "songView": {
+    "sections": "أقسام الأغنية",
+    "tabs": {
+      "info": "البيانات",
+      "lyrics": "الكلمات",
+      "video": "الفيديو",
+      "comments": "التعليقات"
+    },
+    "previous": "القسم السابق",
+    "next": "القسم التالي",
+    "show": "عرض {name}",
+    "infoTitle": "معلومات الأغنية",
+    "originalLanguage": "اللغة الأصلية",
+    "hint": "اضغط على الأسماء لاستكشاف الأغاني والفنانين المرتبطين بها.",
+    "noLyrics": "لا توجد كلمات منشورة بعد.",
+    "addLyrics": "أضف الكلمات",
+    "noVideo": "لا يوجد فيديو بعد.",
+    "addVideo": "أضف رابط يوتيوب",
+    "feedbackTitle": "التقييمات والتعليقات",
+    "noFeedback": "تتاح التقييمات والتعليقات بعد نشر الكلمات.",
+    "version": "الكلمات المراد تقييمها أو مناقشتها"
+  },
   "public": {
     "title": {
       "song": "كلمات {name}",
-      "recording": "كلمات {name}",
       "artist": "{name}: أغانٍ وكلمات"
     },
     "description": {
       "song": "كلمات وترجمات ومساهمون لـ {name}.",
-      "recording": "كلمات ومساهمون للتسجيل {name}.",
-      "artist": "أغانٍ وتسجيلات وكلمات لـ {name}."
+      "artist": "أغانٍ وكلمات لـ {name}."
     },
     "credits": "المساهمون",
     "songs": "الأغاني",
-    "recordings": "التسجيلات",
     "lyrics": "الكلمات",
     "lyricsLabel": "كلمات ({type})",
-    "recordingOf": "تسجيل لـ",
     "otherLanguages": "لغات أخرى",
     "localeNames": {
       "en": "English",
@@ -811,9 +759,9 @@
     "intro": "ضع حتى أربع نسخ منشورة جنبًا إلى جنب: الأصل أو ترجمة أو كتابة صوتية أو بديلًا معتمدًا. الرابط يحتفظ فقط بالنسخ التي اخترتها.",
     "panels": "اللوحات",
     "panelN": "اللوحة {n}",
-    "recording": "ابحث عن تسجيل",
-    "recordingChosen": "التسجيل:",
-    "noPublished": "لا توجد كلمات منشورة لهذا التسجيل بعد.",
+    "song": "ابحث عن أغنية",
+    "songChosen": "الأغنية:",
+    "noPublished": "لا توجد كلمات منشورة لهذه الأغنية بعد.",
     "type": "النوع",
     "language": "اللغة",
     "script": "الكتابة",
@@ -911,7 +859,27 @@
     "upholdHide": "قبول البلاغ وإخفاء التعليق",
     "dismiss": "رفض البلاغ",
     "restore": "إعادة التعليق",
-    "deny": "رفض الاعتراض"
+    "deny": "رفض الاعتراض",
+    "show": "Show",
+    "reportStatuses": {
+      "open": "Open",
+      "upheld": "Upheld",
+      "dismissed": "Dismissed"
+    },
+    "noneListed": "None.",
+    "writtenBy": "Written by {name}",
+    "onSong": "on {song}",
+    "dot": " · ",
+    "targetStates": {
+      "visible": "Visible",
+      "hidden": "Hidden",
+      "removed": "Removed"
+    },
+    "targetGone": "The content is no longer available.",
+    "reporterSaid": "Reporter: {detail}",
+    "appealSaid": "Appeal: {message}",
+    "decisionNote": "Decision note: {note}",
+    "upholdRemove": "Uphold and remove lyrics"
   },
   "legal": {
     "docs": {
@@ -1010,7 +978,31 @@
       "privacy": "خصوصية"
     },
     "open": "فتح المساهمة",
-    "decided": "سُجّل القرار."
+    "decided": "سُجّل القرار.",
+    "show": "Show",
+    "noneListed": "None.",
+    "decisionNote": "Decision note: {note}",
+    "appealsTitle": "Takedown appeals",
+    "noAppeals": "No open appeals.",
+    "theNotice": "The notice",
+    "theAppeal": "The appeal",
+    "reinstate": "Uphold appeal and restore",
+    "denyAppeal": "Deny appeal",
+    "appealStatuses": {
+      "open": "Open",
+      "upheld": "Upheld",
+      "denied": "Denied"
+    },
+    "yourAppeal": {
+      "open": "Your appeal is waiting for a decision.",
+      "upheld": "Your appeal was upheld.",
+      "denied": "Your appeal was denied."
+    },
+    "myTakedowns": "Taken down",
+    "appeal": "Appeal this takedown",
+    "sendAppeal": "Send appeal",
+    "appealStatement": "Why should it be restored?",
+    "appealHint": "At least 20 characters. An administrator who did not take it down decides."
   },
   "google": {
     "continue": "المتابعة باستخدام Google",
@@ -1067,6 +1059,76 @@
       "existing": "Already there",
       "failed": "Could not be made",
       "adminOnly": "Only admins can create metadata values."
+    },
+    "viewActivity": "View activity",
+    "roleFilter": "Role",
+    "anyRole": "Any role",
+    "statusFilter": "Status",
+    "anyStatus": "Any status",
+    "confirm": "Confirm",
+    "roleTitle": {
+      "grant": "Give {name} the {role} role?",
+      "revoke": "Remove the {role} role from {name}?"
+    },
+    "roleHelp": {
+      "moderator": "Moderators review, publish and remove content.",
+      "admin": "Administrators can do everything, including managing other accounts and settings."
+    },
+    "roleRevokeHelp": "They keep their account and contributions.",
+    "disableTitle": "Disable {name}",
+    "disableConfirm": "Disable account",
+    "disableHelp": "They are signed out and cannot sign in again until the account is enabled. The account is not deleted.",
+    "disableReason": "Reason",
+    "contentQuestion": "What should happen to their contributions?",
+    "content": {
+      "keep": "Keep everything",
+      "all": "Remove their contributions",
+      "selected": "Choose what to remove"
+    },
+    "contentHelp": {
+      "keep": "What they added stays as it is.",
+      "all": "Removes their lyrics, comments, photos and names, and the songs, artists and albums only they used. Whatever others built on stays. Their suggestions still waiting for review are rejected. Ratings, reactions and details they filled in on other people’s songs stay.",
+      "selected": "Tick the items to remove."
+    },
+    "sharedWarning": "Other people’s work depends on this.",
+    "nothingToRemove": "They have nothing that can be removed.",
+    "truncated": "Only the newest 1000 items are listed.",
+    "selectAll": "تحديد الكل ({count})",
+    "enableTitle": "Enable {name}",
+    "enableConfirm": "Enable account",
+    "enableHelp": "They will be able to sign in again.",
+    "restoreQuestion": "Tick the removed contributions to put back.",
+    "nothingToRestore": "Nothing of theirs is removed.",
+    "removedSeparately": "Removed separately: {reason}",
+    "disabledNotice": "Account disabled. {count, plural, =0 {No contributions were removed.} one {# contribution removed.} other {# contributions removed.}}",
+    "enabledNotice": "Account enabled. {count, plural, =0 {Nothing was restored.} one {# item restored.} other {# items restored.}}",
+    "notRestored": "{count, plural, one {# item could not be restored; see Removed content.} other {# items could not be restored; see Removed content.}}",
+    "verifyEmail": "Confirm email address",
+    "verifyHelp": "Use this only when you know {email} belongs to them. They can then sign in.",
+    "verified": "Email address confirmed.",
+    "sendReset": "Send password reset",
+    "resetHelp": "A reset link is sent to {email}.",
+    "resetSent": "Password reset sent.",
+    "activityTitle": "Account activity",
+    "backToUsers": "All users",
+    "theirActions": "Their actions in the audit log",
+    "reportsAgainst": "Reports about their content",
+    "noReportsAgainst": "None.",
+    "contributions": "Contributions",
+    "noContributions": "Nothing here.",
+    "kindCount": "{kind} ({count})",
+    "contentState": {
+      "public": "Public",
+      "unpublished": "Not public yet",
+      "removed": "Removed",
+      "pending": "Awaiting review",
+      "approved": "Approved",
+      "published": "Published",
+      "rejected": "Rejected",
+      "superseded": "Replaced",
+      "visible": "Visible",
+      "hidden": "Hidden",
+      "verified": "Verified"
     }
   },
   "browse": {
@@ -1103,10 +1165,6 @@
       "tag": "الوسوم",
       "form": "Forms"
     },
-    "categories": {
-      "mainstream": "أفلام ومستقلة",
-      "devotional": "ترانيم دينية"
-    },
     "search": {
       "label": "ابحث عن أغنية أو مغنٍّ أو ألبوم",
       "placeholder": "ابحث بالأغنية أو المغني أو الألبوم…",
@@ -1123,7 +1181,9 @@
       "matched": "تطابق: {text}",
       "opensSong": "يفتح الأغنية",
       "unresolved": "غير موجود",
-      "kindLabel": "{kind}:"
+      "kindLabel": "{kind}:",
+      "words": "Words",
+      "byWords": "Show songs with “{query}”"
     },
     "results": {
       "count": "{count, plural, one {# أغنية} other {# أغنيات}}",
@@ -1139,7 +1199,8 @@
       "noTranslations": "لا توجد ترجمات بعد",
       "noPage": "الصفحة غير متاحة بعد",
       "updating": "جارٍ التحديث…",
-      "year": "({year})"
+      "year": "({year})",
+      "all": "All songs"
     },
     "pager": {
       "label": "ترقيم الصفحات",
@@ -1166,10 +1227,14 @@
     "errorTitle": "تعذر تحميل القائمة",
     "item": {
       "songs": "{count, plural, one {# song} other {# songs}}",
-      "filter": "Filter songs",
       "empty": "No songs with a published lyric yet.",
       "noAlbum": "Not on an album",
       "addSong": "Add a song here"
+    },
+    "directory": {
+      "title": "Browse by",
+      "heading": "{facets} (A–Z)",
+      "all": "See all {count}"
     }
   },
   "images": {
@@ -1221,7 +1286,7 @@
     "progress": "{done} of {total} rows",
     "step1": {
       "title": "1. Get the template",
-      "body": "One row per song. Fill in what you have; only the title is required. Use a semicolon between several singers or tags. Lyrics can run over several lines.",
+      "body": "One row per song. The name in English, type and language are required, and the name in the song's language unless that is English. Use a semicolon between several singers or tags. Lyrics can run over several lines.",
       "download": "Download CSV template",
       "columns": "What each column means"
     },
@@ -1258,47 +1323,51 @@
       "internal": "Something went wrong on our side. Try this row again."
     },
     "columns": {
-      "title": "Song title (required)",
-      "language": "Language of the lyrics: ml, hi, ta, … or its English name",
-      "script": "Script of the lyrics; the language's usual script if blank",
-      "lyrics": "The original lyrics. Without them the song has no public page yet",
+      "title": "Name in English (required)",
+      "original_title": "Name in the song's language (required unless English)",
+      "category": "film, non_film or devotional (required)",
+      "language": "The song's language: ml, hi, ta, … or its English name (required)",
+      "singers": "Singers, separated by ;",
+      "composers": "Music director, separated by ;",
+      "lyricists": "Lyricist, separated by ;",
       "album": "Album or film. Found by title, otherwise created",
       "album_kind": "album, soundtrack (a film), single, ep or compilation",
       "year": "Year",
-      "singers": "Singers, separated by ;",
-      "composers": "Music director or composer, separated by ;",
-      "lyricists": "Lyricist, separated by ;",
-      "category": "mainstream (default) or devotional",
-      "religion": "Devotional only: hindu, sikh, buddhist, jain, christian, muslim, other",
+      "religion": "Devotional only (required there): hindu, sikh, buddhist, jain, christian, muslim, other",
       "deity": "Devotional only: the deity or revered figure",
-      "raga": "Raga",
       "devotional_form": "Devotional only: bhajan, kirtan, stotra, aarti, chalisa, shabad, …",
       "source_work": "Devotional only: the text it comes from",
       "occasions": "Devotional only: festivals and times, separated by ;",
+      "raga": "Raga",
       "tags": "Tags, separated by ;",
-      "youtube": "A YouTube link in any form"
+      "youtube": "A YouTube link in any form",
+      "script": "Script of the lyrics; the language's usual script if blank",
+      "lyrics": "The original lyrics. Without them the song has no public page yet"
     }
   },
   "contribute": {
     "title": "Contribute a song",
-    "intro": "Add a song with its details and lyrics on one page. You can add translations or transliterations too, and you can add a transliteration or translation without the original: someone else can add that later.",
+    "intro": "Add a song with its details and lyrics on one page. A translation or transliteration can be added without the original: someone else can add that later.",
     "signInFirst": "Please sign in to contribute.",
     "signIn": "Sign in",
     "choose": "Choose…",
     "scriptAuto": "The language's usual script",
     "sections": {
       "about": "About the song",
-      "lyrics": "Lyrics",
-      "another": "Lyrics in another language ({n})"
+      "lyrics": "Lyrics"
     },
     "fields": {
-      "title": "Song title in English",
-      "album": "Album or film",
+      "category": "Type",
+      "language": "Language",
+      "title": "Name in English",
+      "originalTitle": "Name in the song's language",
+      "originalTitleIn": "Name in {language}",
       "singers": "Singers",
-      "composers": "Music director / composer",
+      "composers": "Music director",
       "lyricists": "Lyricist",
+      "album": "Album",
+      "film": "Film",
       "year": "Year",
-      "category": "Kind of song",
       "religion": "Religion",
       "deity": "Deity",
       "form": "Form",
@@ -1306,44 +1375,62 @@
       "occasions": "Occasions",
       "raga": "Raga",
       "tags": "Tags",
-      "youtube": "YouTube video",
-      "language": "Language",
-      "script": "Script",
+      "youtube": "YouTube link",
       "type": "What is this text?",
+      "lyricLanguage": "Language of this text",
+      "script": "Script",
+      "titleIn": "Name of the song in {language} (optional)",
       "lyrics": "Lyrics"
     },
     "hints": {
-      "title": "Always in English letters: it makes the page address. Titles in other languages are asked for with each lyric.",
-      "album": "Start typing; choose the existing one if it appears.",
+      "title": "In English letters. It makes the page address.",
       "fixed": "Fixed: you are adding a song to this album.",
-      "composers": "The music director for a film song.",
       "occasions": "Separate with commas, e.g. Navratri, Ekadashi, morning.",
       "youtube": "Optional. Paste any YouTube link.",
+      "youtubeUnrecognised": "That does not look like a YouTube video link, so it will be refused.",
       "noOriginalNeeded": "You can add this without the original. Someone else can add the original later.",
-      "titleFirst": "Enter the song title first."
+      "titleIn": "Shown on the song page to readers of this language."
     },
     "similar": {
       "title": "Songs that look similar are already here:",
       "hint": "If your song is one of them, open it and use Contribute there to add a translation or details instead."
     },
-    "addAnother": "Add the same song in another language",
+    "lyricsNumber": "Lyrics {n}",
+    "addLyrics": "Add lyrics",
+    "addMoreLyrics": "Add a translation or transliteration",
     "removeBlock": "Remove",
-    "duplicate": "A song with this title is already on this album.",
+    "fillHint": "Anything already filled in stays as it is. You can add what is missing.",
+    "duplicate": "A song with this name is already on this album.",
+    "duplicateView": "Open the existing song",
     "duplicateAnyway": "Add it anyway",
     "reviewNote": "Lyrics from new contributors are checked by a moderator before they appear publicly.",
     "submit": "Submit",
+    "saveChanges": "Save changes",
     "submitting": "Please wait…",
+    "nothingChanged": "Nothing has changed.",
     "missing": {
-      "title": "Please enter the song title.",
-      "lyrics": "Please add some lyrics.",
-      "language": "Please choose the language of each lyrics section."
+      "category": "Choose the type of song.",
+      "language": "Choose the song's language.",
+      "title": "Enter the name in English.",
+      "originalTitle": "Enter the name in the song's language.",
+      "religion": "Choose the religion.",
+      "lyrics": "Add the lyrics.",
+      "lyricLanguage": "Choose the language of every set of lyrics."
+    },
+    "ambiguous": {
+      "title": "More than one record is called “{name}”. Which one do you mean?",
+      "use": "Use {name}",
+      "view": "View",
+      "new": "None of these: add a new “{name}”"
     },
     "done": {
       "title": "Thank you!",
       "published": "Your song is published.",
-      "pending": "Your song was received. Its lyrics will appear once a moderator has checked them.",
+      "pending": "Received. The lyrics will appear once a moderator has checked them.",
+      "saved": "Your changes are saved.",
+      "keptTitles": "A different name of the song was already recorded for {languages}, so it was kept.",
+      "view": "Open the song",
       "another": "Add another song",
-      "home": "Go to the home page",
       "lyricsPublished": "Your lyrics are published.",
       "lyricsPending": "Your lyrics were received. They will appear once a moderator has checked them.",
       "ok": "OK"
@@ -1355,10 +1442,6 @@
       "fixed": "fixed",
       "remove": "Remove {name}"
     },
-    "lyricsEmpty": "No lyrics added yet.",
-    "addLyrics": "Add lyrics",
-    "addMoreLyrics": "Add more lyrics (another language, translation or transliteration)",
-    "edit": "Edit",
     "dialog": {
       "title": "Add lyrics",
       "titleFor": "Add lyrics: {title}",
@@ -1367,11 +1450,8 @@
       "cancel": "Cancel",
       "missing": {
         "language": "Please choose the language.",
-        "lyrics": "Please add the lyrics.",
-        "title": "Please type the song title in this language."
-      },
-      "titleIn": "Song title in {language}",
-      "titleInHint": "Type the title as it is written in this language. It shows on the song page for readers of that language."
+        "lyrics": "Please add the lyrics."
+      }
     }
   },
   "articles": {
@@ -1427,7 +1507,10 @@
     "save": "Save",
     "saveDraft": "Save draft",
     "saveAndPublish": "Save and publish",
-    "viewArticle": "View article"
+    "viewArticle": "View article",
+    "deleteArticle": "Delete article",
+    "deleteConfirm": "Delete for good",
+    "deleteWarning": "“{title}” will be deleted for good. This cannot be undone. To only hide it, unpublish it instead."
   },
   "captcha": {
     "unavailable": "The check could not be loaded. Reload the page or try again later."
@@ -1444,6 +1527,228 @@
     "current": "Public now",
     "suggested": "Suggested",
     "apply": "Accept and publish",
-    "reject": "Reject"
+    "reject": "Reject",
+    "from": "Suggested by {name}",
+    "decisionNote": "Note about your decision (optional)"
+  },
+  "moderation": {
+    "cancel": "Cancel",
+    "confirmRemove": "Remove",
+    "reason": "Reason",
+    "reasonHint": "Kept on record. Moderators can read it, and the author sees it on removed lyrics.",
+    "removeAction": {
+      "song": "Remove song",
+      "artist": "Remove artist",
+      "album": "Remove album",
+      "lyric": "Remove lyrics",
+      "comment": "Hide comment",
+      "image": "Remove photo",
+      "translation": "Remove name",
+      "alias": "Remove alternative name"
+    },
+    "removeHelp": {
+      "song": "The song and its lyrics disappear from lists, search and public pages. Nothing is deleted; you can restore it.",
+      "artist": "The artist is taken off every song that credits them and disappears from lists and search. Restoring puts the credits back.",
+      "album": "Its songs are taken out of the album and the album disappears from lists and search. Restoring puts the songs back.",
+      "lyric": "These lyrics disappear from public view. The text and its history are kept, and you can restore it.",
+      "comment": "The comment is hidden and its author loses some reputation. They can appeal.",
+      "image": "The photo is no longer shown. It is kept, and you can restore it.",
+      "translation": "The name is no longer shown or searched. You can restore it.",
+      "alias": "This name is no longer searched. You can restore it."
+    },
+    "kinds": {
+      "song": "Song",
+      "artist": "Artist",
+      "album": "Album",
+      "lyric": "Lyrics",
+      "comment": "Comment",
+      "image": "Photo",
+      "translation": "Translated name",
+      "alias": "Alternative name"
+    },
+    "removedTitle": "Removed content",
+    "removedIntro": "Everything moderators have taken down. Nothing here is deleted: restore any item to put it back.",
+    "show": "Show",
+    "states": {
+      "removed": "Still removed",
+      "restored": "Restored",
+      "all": "Everything"
+    },
+    "kindFilter": "Type",
+    "allKinds": "All types",
+    "nothingRemoved": "Nothing here.",
+    "more": "Load more",
+    "reasonLine": "Reason: {reason}",
+    "removedBy": "Removed by {name} on {date}",
+    "restoredBy": "Restored by {name} on {date}",
+    "author": "Added by {name}",
+    "restore": "Restore",
+    "open": "Open",
+    "tools": "Moderator tools",
+    "mergeAction": {
+      "song": "Merge into another song",
+      "artist": "Merge into another artist",
+      "album": "Merge into another album"
+    },
+    "mergeHelp": {
+      "song": "Use this for a duplicate. Its lyrics, credits, tags and names move to the song you keep, empty details are filled from it, and its address leads there. This cannot be undone.",
+      "artist": "Use this for a duplicate. Its credits and names move to the artist you keep. This cannot be undone.",
+      "album": "Use this for a duplicate. Its songs and names move to the album you keep. This cannot be undone."
+    },
+    "keep": "Search for the one to keep",
+    "keeping": "Keeping:",
+    "confirmMerge": "Merge",
+    "adminTitle": "Administration",
+    "waiting": "{count} waiting",
+    "namesWaiting": "Waiting below: {translations, plural, one {# translated name} other {# translated names}} and {aliases, plural, one {# alternative name} other {# alternative names}}.",
+    "cards": {
+      "images": "Photos to review",
+      "reports": "Reports and appeals",
+      "legal": "Legal notices",
+      "removed": "Removed content",
+      "terms": "Ragas, deities and tags",
+      "users": "Users",
+      "legalAppeals": "Takedown appeals",
+      "settings": "Publishing and community rules",
+      "audit": "Audit log",
+      "searchStats": "Search statistics",
+      "metadata": "Metadata values"
+    }
+  },
+  "notes": {
+    "title": "Moderator notes",
+    "none": "No notes yet.",
+    "by": "{name}, {date}",
+    "add": "Add a note",
+    "hint": "Only moderators see notes. They cannot be edited or deleted.",
+    "save": "Save note",
+    "more": "Load more"
+  },
+  "terms": {
+    "title": "Ragas, deities and tags",
+    "intro": "Correct a spelling, or merge two entries that mean the same thing. Songs update by themselves.",
+    "kind": "Type",
+    "kinds": {
+      "raga": "Ragas",
+      "deity": "Deities",
+      "tag": "Tags"
+    },
+    "search": "Search by name",
+    "find": "Search",
+    "none": "Nothing matches.",
+    "songs": "{count, plural, =0 {no songs} one {# song} other {# songs}}",
+    "rename": "Rename",
+    "renameTitle": "Rename {name}",
+    "renameHelp": "The new name shows on every song that uses this entry.",
+    "newName": "New name",
+    "mergeButton": "Merge into another",
+    "mergeTitle": "Merge {name}",
+    "mergeHelp": "Songs using this entry will use the one you choose instead. This cannot be undone.",
+    "mergeInto": "Keep",
+    "choose": "Choose…",
+    "option": "{name} ({songs, plural, one {# song} other {# songs}})",
+    "merge": "Merge"
+  },
+  "settings": {
+    "title": "Publishing and community rules",
+    "trustTitle": "Publishing without review",
+    "trustIntro": "Everyone else’s lyrics wait for a moderator.",
+    "trustRoles": "Publish directly",
+    "trustMin": "Also publish directly after this many published contributions",
+    "trustMinHint": "Leave empty to turn this off.",
+    "saveTrust": "Save publishing rules",
+    "communityTitle": "Community rules",
+    "spam": "Spam protection",
+    "blockedTerms": "Blocked words",
+    "blockedTermsHint": "One word or phrase per line. Comments containing one are refused.",
+    "rate": "Rate limits",
+    "rateMax": "{action}: how many",
+    "rateWindow": "{action}: per this many seconds",
+    "limits": "Longest text allowed (characters)",
+    "minReputation": "Reputation needed",
+    "points": "Reputation points",
+    "levels": "Levels",
+    "levelFrom": "{name} starts at",
+    "saved": "Saved.",
+    "saveCommunity": "Save community rules",
+    "keys": {
+      "max_links": "Links allowed in one message",
+      "max_repeat_run": "Longest run of one character",
+      "duplicate_window_secs": "Refuse the same text again for (seconds)",
+      "comment_chars": "Comment",
+      "bio_chars": "Profile text",
+      "report_detail_chars": "Report details",
+      "appeal_chars": "Appeal",
+      "note_chars": "Moderator note",
+      "rate": "Ratings",
+      "react": "Reactions",
+      "comment": "Comments",
+      "report": "Reports",
+      "appeal": "Appeals",
+      "contribute": "Contributions",
+      "newcomer": "Newcomer",
+      "regular": "Regular",
+      "trusted": "Trusted",
+      "contribution_published": "Lyrics published",
+      "comment_removed": "Comment removed",
+      "report_upheld": "Report upheld",
+      "report_upheld_against": "Report upheld against them",
+      "rating_received": "Rating received",
+      "reaction_received": "Reaction received",
+      "rating_received_high": "High rating received",
+      "rating": "Ratings given",
+      "reaction": "Reactions given",
+      "bookmark": "Bookmarks",
+      "comparison": "Saved comparisons",
+      "upload": "Photo uploads"
+    }
+  },
+  "audit": {
+    "title": "Audit log",
+    "intro": "What was done, by whom, newest first. Entries cannot be changed or deleted. Choose a name to see only that person’s actions.",
+    "area": "Area",
+    "allAreas": "Everything",
+    "areas": {
+      "admin": "Account administration",
+      "contribution": "Lyrics",
+      "comment": "Comments",
+      "song": "Songs",
+      "artist": "Artists",
+      "album": "Albums",
+      "report": "Reports",
+      "appeal": "Appeals",
+      "legal": "Legal",
+      "settings": "Settings",
+      "moderation": "Refused attempts",
+      "auth": "Sign-in",
+      "user": "Registration"
+    },
+    "everyone": "Show everyone",
+    "none": "No entries.",
+    "when": "When",
+    "who": "Who",
+    "action": "Action",
+    "target": "On",
+    "system": "System",
+    "more": "Load more"
+  },
+  "searchStats": {
+    "title": "Search statistics",
+    "intro": "Daily totals. No search text, account or address is recorded.",
+    "range": "Period",
+    "days": "Last {count} days",
+    "none": "No searches in this period.",
+    "day": "Day",
+    "endpoint": "Kind",
+    "requests": "Requests",
+    "empty": "Found nothing",
+    "latency": "Average time",
+    "accepted": "Suggestions chosen",
+    "endpoints": {
+      "search": "Search",
+      "suggest": "Suggestions"
+    },
+    "ms": "{value} ms",
+    "notApplicable": "—"
   }
 }

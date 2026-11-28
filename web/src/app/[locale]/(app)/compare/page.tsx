@@ -1,5 +1,6 @@
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { Compare, parseIds } from "@/components/compare/compare";
+import { Compare } from "@/components/compare/compare";
+import { parseIds } from "@/lib/compare-ids";
 
 export default async function Page({ params, searchParams }: { params: Promise<{ locale: string }>; searchParams: Promise<{ c?: string }> }) {
   const { locale } = await params;

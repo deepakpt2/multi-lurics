@@ -1,13 +1,13 @@
 import { ExternalLink } from "lucide-react";
-import { getTranslations } from "next-intl/server";
+import { useTranslations } from "next-intl";
 import { embedUrl, watchUrl } from "@/lib/youtube";
 
 /**
  * The song's YouTube video. Built from the stored id alone, so a change in YouTube's embed address is a
  * one-line fix in `lib/youtube.ts`. Loaded lazily, from the privacy-enhanced domain.
  */
-export async function VideoEmbed({ id, title }: { id: string; title: string }) {
-  const t = await getTranslations("public.video");
+export function VideoEmbed({ id, title }: { id: string; title: string }) {
+  const t = useTranslations("public.video");
   return (
     <section aria-label={t("label")} className="video">
       <h2>{t("title")}</h2>

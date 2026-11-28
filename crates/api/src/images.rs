@@ -25,6 +25,8 @@ pub enum ImageStatus {
     /// The public image of its entity.
     Approved,
     Rejected,
+    /// Taken down by a moderator; it can be restored.
+    Removed,
     /// Replaced by a newer approved image.
     Superseded,
 }
@@ -50,6 +52,7 @@ impl From<ImageRow> for Image {
                 "approved" => ImageStatus::Approved,
                 "rejected" => ImageStatus::Rejected,
                 "superseded" => ImageStatus::Superseded,
+                "removed" => ImageStatus::Removed,
                 _ => ImageStatus::Pending,
             },
             id: r.id,

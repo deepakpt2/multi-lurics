@@ -38,32 +38,50 @@ fn id(v: &Value) -> String {
     v["id"].as_str().unwrap().to_owned()
 }
 
-/// A song with one recording and a published lyric. Returns (song id, contribution id, recording id).
-async fn song(w: &World, title: &str, singer: &str) -> (String, String, String) {
-    let c = post(
-        &w.r,
-        "/api/v1/compositions",
-        json!({ "title": title, "credits": [] }),
-        Some(&w.member),
-    )
-    .await;
-    assert_eq!(c.status, StatusCode::CREATED, "{}", c.body);
-    let rec = post(
-        &w.r,
-        "/api/v1/recordings",
-        json!({ "composition_id": c.body["id"], "title": title, "credits": [{ "artist_id": singer, "role": "performer" }] }),
-        Some(&w.member),
+/// A song with a singer and a published lyric. Returns (song id, contribution id).
+async fn song(w: &World, title: &str, singer: &str) -> (String, String) {
+    let s = new_song(
+        &w.app.pool,
+        &w.member,
+        json!({ "title": title, "singers": [{ "id": singer }] }),
     )
     .await;
     let p = post(
         &w.r,
-        &format!("/api/v1/recordings/{}/contributions", id(&rec.body)),
+        &format!("/api/v1/songs/{}/contributions", id(&s)),
         json!({ "type": "original", "language": "ml", "script": "Mlym", "body": "വരികൾ" }),
         Some(&w.moderator),
     )
     .await;
     assert_eq!(p.body["status"], "published", "{}", p.body);
-    (id(&c.body), id(&p.body), id(&rec.body))
+    (id(&s), id(&p.body))
+}
+
+/// An album holding the given songs.
+async fn album(w: &World, title: &str, songs: &[&str]) -> String {
+    let made = post(
+        &w.r,
+        "/api/v1/albums",
+        json!({ "title": title, "kind": "album" }),
+        Some(&w.member),
+    )
+    .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let album = id(&made.body);
+    for s in songs {
+        let uri = format!("/api/v1/songs/{s}");
+        let current = get(&w.r, &uri, Some(&w.member)).await.body;
+        let res = send(
+            &w.r,
+            Method::PATCH,
+            &uri,
+            Some(json!({ "expected_version": current["version"], "album": { "id": album } })),
+            Some(&w.member),
+        )
+        .await;
+        assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+    }
+    album
 }
 
 async fn artist(w: &World, name: &str) -> String {
@@ -186,14 +204,8 @@ async fn views_count_once_per_visitor_and_day_and_only_for_public_pages(pool: Pg
     assert_eq!(leaked, 0);
 
     // A song nobody has published lyrics for, and an unknown id, are not countable.
-    let hidden = post(
-        &w.r,
-        "/api/v1/compositions",
-        json!({ "title": "Draft", "credits": [] }),
-        Some(&w.member),
-    )
-    .await;
-    view(&w, "song", &id(&hidden.body), "3.3.3.3")
+    let hidden = new_song(&w.app.pool, &w.member, json!({ "title": "Draft" })).await;
+    view(&w, "song", &id(&hidden), "3.3.3.3")
         .await
         .assert_problem(StatusCode::NOT_FOUND, "not_found");
     view(&w, "song", &uuid::Uuid::new_v4().to_string(), "3.3.3.3")
@@ -203,7 +215,7 @@ async fn views_count_once_per_visitor_and_day_and_only_for_public_pages(pool: Pg
         &w.r,
         Method::POST,
         "/api/v1/views",
-        Some(json!({ "kind": "recording", "id": s })),
+        Some(json!({ "kind": "composition", "id": s })),
         None,
     )
     .await;
@@ -216,7 +228,7 @@ async fn popular_songs_rank_by_views_ratings_and_comments_and_stay_fixed_until_t
     let a = artist(&w, "Yesudas").await;
     let (quiet, ..) = song(&w, "Quiet", &a).await;
     let (viewed, ..) = song(&w, "Viewed", &a).await;
-    let (loved, loved_c, _) = song(&w, "Loved", &a).await;
+    let (loved, loved_c) = song(&w, "Loved", &a).await;
     let (_unseen, ..) = song(&w, "Unseen", &a).await;
     views(&w, "song", &quiet, 1).await;
     views(&w, "song", &viewed, 6).await;
@@ -269,33 +281,13 @@ async fn new_songs_albums_and_most_viewed_artists(pool: PgPool) {
     let w = world(pool).await;
     let big = artist(&w, "Yesudas").await;
     let small = artist(&w, "Chitra").await;
-    let (s1, _, r1) = song(&w, "First", &big).await;
-    let (s2, _, r2) = song(&w, "Second", &small).await;
+    let (s1, _) = song(&w, "First", &big).await;
+    let (s2, _) = song(&w, "Second", &small).await;
     let (_s3, ..) = song(&w, "Third", &small).await;
-    let a1 = id(&post(
-        &w.r,
-        "/api/v1/albums",
-        json!({ "title": "Old Album", "kind": "album", "tracks": [r1] }),
-        Some(&w.member),
-    )
-    .await
-    .body);
-    let a2 = id(&post(
-        &w.r,
-        "/api/v1/albums",
-        json!({ "title": "New Album", "kind": "album", "tracks": [r2] }),
-        Some(&w.member),
-    )
-    .await
-    .body);
+    let a1 = album(&w, "Old Album", &[&s1]).await;
+    let a2 = album(&w, "New Album", &[&s2]).await;
     // An album with no public song never shows.
-    post(
-        &w.r,
-        "/api/v1/albums",
-        json!({ "title": "Empty", "kind": "album", "tracks": [] }),
-        Some(&w.member),
-    )
-    .await;
+    album(&w, "Empty", &[]).await;
     views(&w, "song", &s1, 5).await;
     views(&w, "song", &s2, 1).await;
     views(&w, "album", &a1, 2).await;
@@ -389,14 +381,8 @@ async fn moderators_feature_songs_as_editors_picks_immediately(pool: PgPool) {
 
     send(&w.r, Method::DELETE, &uri(&s2), None, Some(&w.moderator)).await;
     assert_eq!(titles(&section(&w, "editors_picks").await), ["First"]);
-    let draft = post(
-        &w.r,
-        "/api/v1/compositions",
-        json!({ "title": "Draft", "credits": [] }),
-        Some(&w.member),
-    )
-    .await;
-    send(&w.r, Method::PUT, &uri(&id(&draft.body)), None, Some(&w.moderator))
+    let draft = new_song(&w.app.pool, &w.member, json!({ "title": "Draft" })).await;
+    send(&w.r, Method::PUT, &uri(&id(&draft)), None, Some(&w.moderator))
         .await
         .assert_problem(StatusCode::NOT_FOUND, "not_found");
 }

@@ -36,14 +36,18 @@ pub enum ContributionStatus {
     Approved,
     Published,
     Rejected,
+    /// Taken down by a moderator; it can be restored.
+    Removed,
 }
 
-/// One lyric version in a slot (recording + type + language + script). Several contributions
+/// One lyric version in a slot (song + type + language + script). Several contributions
 /// may share a slot as alternatives; at most one is the primary.
 #[derive(Serialize, ToSchema)]
 pub struct ContributionSummary {
     pub id: Uuid,
-    pub recording_id: Uuid,
+    pub song_id: Uuid,
+    /// The song's English name.
+    pub song_title: String,
     #[serde(rename = "type")]
     pub kind: ContributionType,
     /// Language tag of the lyrics (`ml`, `ar`).
@@ -62,11 +66,12 @@ pub struct ContributionSummary {
     pub updated_at: DateTime<Utc>,
 }
 
-fn status_of(s: &str) -> ContributionStatus {
+pub(crate) fn status_of(s: &str) -> ContributionStatus {
     match s {
         "approved" => ContributionStatus::Approved,
         "published" => ContributionStatus::Published,
         "rejected" => ContributionStatus::Rejected,
+        "removed" => ContributionStatus::Removed,
         _ => ContributionStatus::Pending,
     }
 }
@@ -80,10 +85,11 @@ fn kind_of(s: &str) -> ContributionType {
 }
 
 /// `public` hides the review state of heads the public cannot see.
-fn summary(r: ContributionRow, public: bool) -> ContributionSummary {
+pub(crate) fn summary(r: ContributionRow, public: bool) -> ContributionSummary {
     ContributionSummary {
         id: r.id,
-        recording_id: r.recording_id,
+        song_id: r.song_id,
+        song_title: r.song_title,
         kind: kind_of(&r.kind),
         language: r.language,
         script: r.script,
@@ -340,7 +346,7 @@ fn respond(status: StatusCode, location: Option<String>, o: Outcome<Contribution
 
 // ---------- handlers ----------
 
-#[utoipa::path(post, path = "/api/v1/recordings/{id}/contributions", tag = "lyrics", request_body = ContributionCreate,
+#[utoipa::path(post, path = "/api/v1/songs/{id}/contributions", tag = "lyrics", request_body = ContributionCreate,
     params(("id" = Uuid, Path), ("Idempotency-Key" = Option<String>, Header, description = "8–128 chars; a retry returns the first result")),
     security(("session" = [])), responses(
     (status = 201, body = ContributionDetail, description = "Published at once when the trust policy allows, otherwise queued for review"),
@@ -351,7 +357,7 @@ pub async fn create_contribution(
     State(app): State<App>,
     Meta(meta): Meta,
     RequireUser(p): RequireUser,
-    ApiPath(recording): ApiPath<Uuid>,
+    ApiPath(song): ApiPath<Uuid>,
     headers: HeaderMap,
     ApiJson(b): ApiJson<ContributionCreate>,
 ) -> ApiResult<Response> {
@@ -360,7 +366,7 @@ pub async fn create_contribution(
         &app,
         &p,
         &meta,
-        recording,
+        song,
         key.as_deref(),
         uc::ContributionInput {
             kind: b.kind,
@@ -376,20 +382,20 @@ pub async fn create_contribution(
     Ok(respond(StatusCode::CREATED, Some(location), o))
 }
 
-#[utoipa::path(get, path = "/api/v1/recordings/{id}/contributions", tag = "lyrics",
+#[utoipa::path(get, path = "/api/v1/songs/{id}/contributions", tag = "lyrics",
     params(("id" = Uuid, Path), PageQuery, ListQuery), responses(
     (status = 200, body = ContributionPage, description = "Published contributions only"),
     (status = 404, body = Problem, content_type = "application/problem+json"),
     (status = 422, body = Problem, content_type = "application/problem+json")))]
 pub async fn list_contributions(
     State(app): State<App>,
-    ApiPath(recording): ApiPath<Uuid>,
+    ApiPath(song): ApiPath<Uuid>,
     ApiQuery(q): ApiQuery<PageQuery>,
     ApiQuery(f): ApiQuery<ListQuery>,
 ) -> ApiResult<Json<ContributionPage>> {
-    let page = uc::list_for_recording(
+    let page = uc::list_for_song(
         &app,
-        recording,
+        song,
         f.kind.as_deref(),
         f.language.as_deref(),
         q.cursor.as_deref(),
