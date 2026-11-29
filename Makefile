@@ -1,4 +1,4 @@
-# Local equivalents of every CI step. Reads .env (see .env.example).
+# Local equivalents of every CI step. Reads .env (see .env.dev.example).
 -include .env
 export
 SHELL := bash

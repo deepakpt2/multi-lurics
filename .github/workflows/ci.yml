@@ -64,3 +64,39 @@ jobs:
       - run: cargo install sqlx-cli --no-default-features --features postgres,rustls --locked
       - run: cd web && npm ci
       - run: ./scripts/e2e.sh
+
+  # The production stack exactly as a server runs it: built from the Dockerfiles, configured from
+  # deploy/.env.example with only the blanks filled in, and started on an empty database.
+  docker:
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_FILE: deploy/docker-compose.yml
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fill in deploy/.env
+        run: |
+          cp deploy/.env.example deploy/.env
+          set_value() { sed -i "s#^$1=.*#$1=$2#" deploy/.env; }
+          set_value APP_DOMAIN lyrics.test
+          set_value APP_PUBLIC_URL https://lyrics.test
+          set_value POSTGRES_PASSWORD "$(openssl rand -hex 24)"
+          set_value ADMIN_EMAIL admin@lyrics.test
+          set_value ADMIN_PASSWORD "$(openssl rand -hex 12)"
+          set_value GOOGLE_CLIENT_ID ci-client-id
+          set_value GOOGLE_CLIENT_SECRET ci-client-secret
+          # Cloudflare's published test keys.
+          set_value TURNSTILE_SITE_KEY 1x00000000000000000000AA
+          set_value TURNSTILE_SECRET_KEY 1x0000000000000000000000000000000AA
+          set_value REVALIDATE_SECRET "$(openssl rand -hex 24)"
+      - run: docker network create proxy
+      - run: docker compose up -d --build
+      - name: The site answers, with sign-in options passed through
+        run: |
+          fetch() { docker compose exec -T web wget -qO- "http://127.0.0.1:3000$1"; }
+          for i in $(seq 1 60); do fetch /en >/dev/null 2>&1 && break; sleep 2; done
+          fetch /en | grep -q 'lang="en"'
+          fetch /api/v1/auth/providers | grep -q '"google":true'
+          fetch /api/v1/captcha | grep -q '"enabled":true'
+          test "$(docker compose ps --status running --services | sort | tr '\n' ' ')" = "api db web worker "
+      - if: failure()
+        run: docker compose ps -a && docker compose logs --tail=200

@@ -16,7 +16,7 @@ Never print or commit real values for secrets.
 
 ### API and worker (`LYRICS_*`)
 
-Copy `.env.example` to `.env`. A bad or incomplete value stops start-up with a message naming it.
+On a server, set these in `deploy/.env` without the `LYRICS_` prefix (see `deploy/.env.example`): Docker builds the database address itself. For development without Docker, copy `.env.dev.example` to `.env`. A bad or incomplete value stops start-up with a message naming it.
 
 | Variable | Default | What it does |
 |---|---|---|
