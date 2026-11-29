@@ -37,7 +37,7 @@ describe("message catalogs", () => {
     // Codes the API can emit (crates/api/src/problem.rs, crates/domain); keep in sync.
     const errorCodes = [
       "validation_failed", "unauthenticated", "invalid_credentials", "email_not_verified", "forbidden",
-      "invalid_token", "not_found", "unavailable", "internal", "csrf_header_missing", "malformed_json",
+      "invalid_token", "not_found", "unavailable", "internal", "csrf_header_missing", "malformed_json", "password_change_required",
       "invalid_body", "unsupported_media_type", "invalid_cursor", "invalid_query",
       "version_conflict", "duplicate_identifier", "ambiguous_name", "possible_duplicate", "referential_conflict",
       "concurrent_update", "stale_revision", "localization_slot_taken", "preferred_slot_taken", "alias_exists",
@@ -48,7 +48,7 @@ describe("message catalogs", () => {
       "required", "invalid_email", "too_short", "too_long", "invalid_characters", "unsupported_locale", "out_of_range",
       "invalid_choice", "not_found", "unknown_artist", "unknown_album", "too_many", "duplicate", "ambiguous",
       "english_required", "devotional_only", "script_required", "machine_not_allowed", "unknown_language", "unknown_script",
-      "invalid_language_tag", "invalid_video_link",
+      "invalid_language_tag", "invalid_video_link", "incorrect", "password_unchanged", "password_mismatch",
     ])
       expect(en.validation).toHaveProperty(c);
   });

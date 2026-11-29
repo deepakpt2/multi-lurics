@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { useState } from "react";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { json, mockFetch, problem, renderIntl } from "@/test/utils";
 import { SiteHeader } from "../site-header";
-import { UsersAdmin } from "./users";
+import { UserCard, UsersAdmin } from "./users";
 
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(""), useRouter: () => ({ push: vi.fn() }), usePathname: () => "/" }));
 
@@ -79,6 +80,24 @@ describe("UsersAdmin", () => {
     await within(rows[1]).findByRole("button", { name: "Make moderator" });
     expect(writes()).toEqual(["PUT", "DELETE"]);
     expect(screen.queryByRole("button", { name: /delete/i })).toBeNull();
+  });
+
+  it("requires a password change from an account's own page, after asking", async () => {
+    const asha = row("u2", "Asha");
+    const { calls } = mockFetch({
+      "GET /api/v1/me": () => json(200, me(["admin"])),
+      "POST /api/v1/admin/users/u2/require-password-change": () => json(200, { ...asha, must_change_password: true }),
+    });
+    function Page() {
+      const [u, setU] = useState<Parameters<typeof UserCard>[0]["u"]>({ ...asha, must_change_password: false });
+      return <UserCard u={u} self={false} detail onChange={setU} />;
+    }
+    renderIntl(<Page />);
+    await userEvent.click(screen.getByRole("button", { name: "Require password change" }));
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByText("Must change password")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Require password change" })).toBeNull();
   });
 
   it("disables an account only once a reason and what happens to the contributions are given", async () => {

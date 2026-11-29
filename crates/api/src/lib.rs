@@ -59,9 +59,9 @@ use utoipa::{Modify, OpenApi};
         routes::register, routes::verify_email, routes::login, routes::logout,
         routes::request_password_reset, routes::confirm_password_reset,
         oauth::providers, oauth::google_start, oauth::google_callback,
-        routes::me, routes::list_audit_events,
+        routes::me, routes::change_password, routes::list_audit_events,
         routes::list_users, routes::grant_user_role, routes::revoke_user_role,
-        acc::user_activity, acc::disable_user, acc::enable_user, acc::verify_user_email, acc::send_user_password_reset,
+        acc::user_activity, acc::disable_user, acc::enable_user, acc::verify_user_email, acc::send_user_password_reset, acc::require_password_change,
         mdn::create_removal, mdn::list_removals, mdn::restore_removal, mdn::summary, mdn::merge_songs,
         mdn::list_terms, mdn::rename_term, loc::alias_queue, legal::my_takedowns,
         catalogue::list_artists, catalogue::create_artist, catalogue::get_artist, catalogue::update_artist,
@@ -229,6 +229,10 @@ pub fn router(app: App) -> Router {
         .route("/admin/users/{id}/enable", post(acc::enable_user))
         .route("/admin/users/{id}/verify-email", post(acc::verify_user_email))
         .route("/admin/users/{id}/password-reset", post(acc::send_user_password_reset))
+        .route(
+            "/admin/users/{id}/require-password-change",
+            post(acc::require_password_change),
+        )
         .layer(axum::middleware::from_fn(middleware::no_store));
 
     // Legal: filing is public but throttled per client; staff and appeal steps are caller-specific.
@@ -268,6 +272,8 @@ pub fn router(app: App) -> Router {
         .route("/auth/google/callback", get(oauth::google_callback))
         .route("/auth/password-reset", post(routes::request_password_reset))
         .route("/auth/password-reset/confirm", post(routes::confirm_password_reset))
+        // Checks the current password, so it shares the guessing limit.
+        .route("/me/password", post(routes::change_password))
         .route_layer(axum::middleware::from_fn_with_state(auth_limiter, ratelimit::limit));
 
     let v1 = Router::new()

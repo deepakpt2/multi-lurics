@@ -139,7 +139,9 @@
     "title_english": "الاسم بالإنجليزية",
     "original_title": "الاسم بلغة الأغنية",
     "album": "الألبوم",
-    "film": "الفيلم"
+    "film": "الفيلم",
+    "current_password": "Current password",
+    "confirm_password": "Confirm new password"
   },
   "hints": {
     "password": "{min} حرفًا على الأقل.",
@@ -203,7 +205,10 @@
     "unknown_album": "هذا الألبوم لم يعد موجودًا.",
     "not_allowed": "هذا غير مسموح هنا.",
     "removed_name": "A moderator removed a record with this name, so it cannot be added again.",
-    "unknown_item": "One of the chosen items does not belong to this account."
+    "unknown_item": "One of the chosen items does not belong to this account.",
+    "incorrect": "That is not your current password.",
+    "password_unchanged": "Choose a password different from the current one.",
+    "password_mismatch": "The two passwords do not match."
   },
   "errors": {
     "title": "حدث خطأ",
@@ -272,7 +277,8 @@
     "merged": "This song was merged into another one and cannot be restored.",
     "changed_since": "This changed after it was removed, so it cannot be restored.",
     "name_taken": "Another record already has this name. Merge the two instead.",
-    "account_disabled": "This account is disabled."
+    "account_disabled": "This account is disabled.",
+    "password_change_required": "Choose a new password to continue."
   },
   "conflict": {
     "title": "قام شخص آخر بتعديل هذا",
@@ -323,7 +329,16 @@
     "noRoles": "عضو",
     "role_admin": "مسؤول",
     "role_moderator": "مشرف",
-    "signOut": "تسجيل الخروج"
+    "signOut": "تسجيل الخروج",
+    "password": {
+      "title": "Change password",
+      "submit": "Change password",
+      "changed": "Your password has been changed. Your other devices were signed out.",
+      "forgot": "Forgot your current password, or signed in with Google?",
+      "resetLink": "Get a reset link by email",
+      "requiredTitle": "Choose a new password",
+      "requiredBody": "An administrator requires a new password before you can continue."
+    }
   },
   "notFound": {
     "title": "الصفحة غير موجودة",
@@ -1129,7 +1144,11 @@
       "visible": "Visible",
       "hidden": "Hidden",
       "verified": "Verified"
-    }
+    },
+    "requireChange": "Require password change",
+    "requireChangeHelp": "{email} is signed out everywhere and must choose a new password at their next sign-in. If someone else may know the current password, send a reset email too.",
+    "passwordRequired": "A new password is now required.",
+    "mustChange": "Must change password"
   },
   "browse": {
     "title": "تصفح الأغاني",

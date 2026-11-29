@@ -1065,6 +1065,83 @@
         ]
       }
     },
+    "/api/v1/admin/users/{id}/require-password-change": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "description": "Ends the person's sessions; after signing in again they must set a new password before anything else. Audited.",
+        "operationId": "require_password_change",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUser"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`own_account` or `account_disabled`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/users/{id}/roles/{role}": {
       "put": {
         "tags": [
@@ -7404,6 +7481,65 @@
         ]
       }
     },
+    "/api/v1/me/password": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Sets a new password for the signed-in account and ends its other sessions.",
+        "operationId": "change_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Password changed"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/me/profile": {
       "put": {
         "tags": [
@@ -10772,7 +10908,8 @@
           "display_name",
           "status",
           "roles",
-          "created_at"
+          "created_at",
+          "must_change_password"
         ],
         "properties": {
           "created_at": {
@@ -10789,6 +10926,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "must_change_password": {
+            "type": "boolean",
+            "description": "A new password is required at their next sign-in."
           },
           "roles": {
             "type": "array",
@@ -15071,6 +15212,24 @@
           }
         }
       },
+      "PasswordChange": {
+        "type": "object",
+        "required": [
+          "new_password"
+        ],
+        "properties": {
+          "current_password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required unless an administrator requires the change (`must_change_password`)."
+          },
+          "new_password": {
+            "type": "string"
+          }
+        }
+      },
       "PasswordResetConfirm": {
         "type": "object",
         "properties": {
@@ -17744,7 +17903,8 @@
           "email",
           "display_name",
           "roles",
-          "created_at"
+          "created_at",
+          "must_change_password"
         ],
         "properties": {
           "created_at": {
@@ -17761,6 +17921,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "must_change_password": {
+            "type": "boolean",
+            "description": "An administrator requires a new password before anything else can be done."
           },
           "roles": {
             "type": "array",

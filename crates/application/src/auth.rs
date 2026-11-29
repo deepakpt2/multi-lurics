@@ -39,6 +39,7 @@ pub struct UserView {
     pub display_name: String,
     pub roles: Vec<Role>,
     pub created_at: DateTime<Utc>,
+    pub must_change_password: bool,
 }
 
 fn parse_locale(v: &mut Violations, raw: Option<&str>) -> &'static str {
@@ -214,6 +215,7 @@ pub(crate) async fn start_session(
             display_name: user.display_name,
             roles,
             created_at: user.created_at,
+            must_change_password: user.must_change_password,
         },
     })
 }
@@ -316,6 +318,73 @@ pub async fn confirm_password_reset(
     Ok(())
 }
 
+/// A signed-in person sets a new password, which signs them out everywhere else. The current password is
+/// asked for, except when an administrator requires the change: they have just signed in, perhaps with
+/// Google and no password they know.
+pub async fn change_password(
+    app: &App,
+    meta: &RequestMeta,
+    p: &Principal,
+    current: Option<&str>,
+    new_password: &str,
+) -> Result<(), AppError> {
+    let password = Password::parse("new_password", new_password)?;
+    let mut conn = app.pool.acquire().await?;
+    let user = repo::find_user(&mut conn, p.user_id)
+        .await?
+        .ok_or(AppError::Unauthenticated)?;
+    drop(conn);
+    if !p.must_change_password {
+        let current = current.unwrap_or_default();
+        let ok = !current.is_empty()
+            && security::verify_password(current.to_owned(), Some(user.password_hash.clone())).await?;
+        if !ok {
+            let mut v = Violations::default();
+            v.push(
+                "current_password",
+                if current.is_empty() { "required" } else { "incorrect" },
+            );
+            v.finish()?;
+        }
+    }
+    if security::verify_password(password.expose().to_owned(), Some(user.password_hash)).await? {
+        let mut v = Violations::default();
+        v.push("new_password", "password_unchanged");
+        v.finish()?;
+    }
+    let hash = security::hash_password(password.expose().to_owned()).await?;
+    let mut tx = AppTx::begin(&app.pool).await?;
+    // An administrator may have signed this session out while the password was being checked.
+    repo::lock_user(&mut tx, p.user_id).await?;
+    if !repo::session_exists(&mut tx, p.session_id).await? {
+        return Err(AppError::Unauthenticated);
+    }
+    repo::set_password(&mut tx, p.user_id, &hash).await?;
+    let revoked = repo::delete_other_sessions(&mut tx, p.user_id, p.session_id).await?;
+    // Reset links requested before this change no longer work.
+    repo::delete_user_tokens(&mut tx, p.user_id).await?;
+    audit::record(
+        &mut tx,
+        AuditEntry {
+            actor_id: Some(p.user_id),
+            request_id: meta.request_id.as_deref(),
+            metadata: json!({ "sessions_revoked": revoked, "required": p.must_change_password }),
+            ..AuditEntry::new("user.password_changed", "user", Some(p.user_id))
+        },
+    )
+    .await?;
+    outbox::enqueue(
+        &mut tx,
+        "email.password_changed",
+        "user",
+        p.user_id,
+        json!({ "to": user.email }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Resolves a session cookie to a principal. Status and roles are read fresh each time.
 pub async fn authenticate(app: &App, token: &str) -> Result<Option<Principal>, AppError> {
     if token.is_empty() || token.len() > 128 {
@@ -330,6 +399,7 @@ pub async fn authenticate(app: &App, token: &str) -> Result<Option<Principal>, A
         user_id: s.user_id,
         session_id: s.session_id,
         roles,
+        must_change_password: s.must_change_password,
     }))
 }
 
@@ -344,5 +414,6 @@ pub async fn me(app: &App, p: &Principal) -> Result<UserView, AppError> {
         display_name: u.display_name,
         roles: p.roles.clone(),
         created_at: u.created_at,
+        must_change_password: u.must_change_password,
     })
 }

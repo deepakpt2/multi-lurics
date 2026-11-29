@@ -440,7 +440,7 @@ export function SongForm({ prefill, saved, onReload }: { prefill?: Prefill; save
         </div>
       </fieldset>
 
-      <fieldset className="contribute-section">
+      <fieldset className="contribute-section lyrics-section">
         <legend>{t("sections.lyrics")}</legend>
         {shown("lyrics")}
         {saved &&

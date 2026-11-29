@@ -92,8 +92,8 @@ export function LoginForm() {
   const router = useRouter();
   const captcha = useCaptcha();
   const s = useSubmit(async (v: Record<string, string>) => {
-    await call(api.POST("/api/v1/auth/login", { body: { email: v.email, password: v.password, captcha_token: captcha.take() } }));
-    router.push("/account");
+    const user = await call(api.POST("/api/v1/auth/login", { body: { email: v.email, password: v.password, captcha_token: captcha.take() } }));
+    router.push(user?.must_change_password ? "/change-password" : "/account");
   });
   return (
     <form noValidate onSubmit={(e) => (e.preventDefault(), s.submit(formValues(e.currentTarget)))}>

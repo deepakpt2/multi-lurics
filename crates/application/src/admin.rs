@@ -47,6 +47,7 @@ pub struct AdminUser {
     pub status: String,
     pub roles: Vec<String>,
     pub created_at: chrono::DateTime<chrono::Utc>,
+    pub must_change_password: bool,
 }
 
 impl From<repo::AdminUserRow> for AdminUser {
@@ -58,6 +59,7 @@ impl From<repo::AdminUserRow> for AdminUser {
             status: r.status,
             roles: r.roles,
             created_at: r.created_at,
+            must_change_password: r.must_change_password,
         }
     }
 }
@@ -605,6 +607,38 @@ pub async fn send_password_reset(app: &App, p: &Principal, meta: &RequestMeta, u
     .await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// Signs the person out everywhere and makes their next session set a new password before anything else.
+pub async fn require_password_change(
+    app: &App,
+    p: &Principal,
+    meta: &RequestMeta,
+    user_id: Uuid,
+) -> Result<AdminUser, AppError> {
+    authz::require_role(p, Role::Admin)?;
+    let mut tx = AppTx::begin(&app.pool).await?;
+    if lock_other(&mut tx, p, user_id).await? == "disabled" {
+        return Err(conflict("account_disabled"));
+    }
+    let changed = repo::require_password_change(&mut tx, user_id).await?;
+    let revoked = repo::delete_user_sessions(&mut tx, user_id).await?;
+    if changed || revoked > 0 {
+        record(
+            &mut tx,
+            p,
+            meta,
+            "admin.password_change_required",
+            "user",
+            user_id,
+            None,
+            Some(json!({ "sessions_revoked": revoked })),
+        )
+        .await?;
+    }
+    let user = one(&mut tx, user_id).await?;
+    tx.commit().await?;
+    Ok(user)
 }
 
 async fn one(conn: &mut PgConnection, id: Uuid) -> Result<AdminUser, AppError> {

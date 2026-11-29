@@ -1,4 +1,4 @@
-use crate::extract::{Admin, ApiJson, ApiPath, ApiQuery, Meta, RequireRole, RequireUser, SESSION_COOKIE};
+use crate::extract::{Admin, ApiJson, ApiPath, ApiQuery, Meta, RequireRole, SessionUser, SESSION_COOKIE};
 use crate::problem::{ApiError, ApiResult, Problem};
 use application::{admin, auth, App};
 use axum::extract::State;
@@ -80,11 +80,14 @@ pub struct User {
     pub display_name: String,
     pub roles: Vec<RoleDto>,
     pub created_at: DateTime<Utc>,
+    /// An administrator requires a new password before anything else can be done.
+    pub must_change_password: bool,
 }
 
 impl From<auth::UserView> for User {
     fn from(u: auth::UserView) -> Self {
         Self {
+            must_change_password: u.must_change_password,
             id: u.id,
             email: u.email,
             display_name: u.display_name,
@@ -257,7 +260,7 @@ pub async fn login(
 pub async fn logout(
     State(app): State<App>,
     Meta(meta): Meta,
-    RequireUser(p): RequireUser,
+    SessionUser(p): SessionUser,
     jar: CookieJar,
 ) -> ApiResult<(CookieJar, StatusCode)> {
     auth::logout(&app, &meta, &p).await?;
@@ -296,8 +299,32 @@ pub async fn confirm_password_reset(
 #[utoipa::path(get, path = "/api/v1/me", tag = "account", security(("session" = [])), responses(
     (status = 200, body = User),
     (status = 401, body = Problem, content_type = "application/problem+json")))]
-pub async fn me(State(app): State<App>, RequireUser(p): RequireUser) -> ApiResult<Json<User>> {
+pub async fn me(State(app): State<App>, SessionUser(p): SessionUser) -> ApiResult<Json<User>> {
     Ok(Json(auth::me(&app, &p).await?.into()))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct PasswordChange {
+    /// Required unless an administrator requires the change (`must_change_password`).
+    pub current_password: Option<String>,
+    pub new_password: String,
+}
+
+/// Sets a new password for the signed-in account and ends its other sessions.
+#[utoipa::path(post, path = "/api/v1/me/password", tag = "account", request_body = PasswordChange,
+    security(("session" = [])), responses(
+    (status = 204, description = "Password changed"),
+    (status = 401, body = Problem, content_type = "application/problem+json"),
+    (status = 422, body = Problem, content_type = "application/problem+json"),
+    (status = 429, body = Problem, content_type = "application/problem+json")))]
+pub async fn change_password(
+    State(app): State<App>,
+    Meta(meta): Meta,
+    SessionUser(p): SessionUser,
+    ApiJson(b): ApiJson<PasswordChange>,
+) -> ApiResult<StatusCode> {
+    auth::change_password(&app, &meta, &p, b.current_password.as_deref(), &b.new_password).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 // ---------- admin ----------
@@ -378,6 +405,8 @@ pub struct AdminUser {
     /// Elevated roles only (`moderator`, `admin`); every user is implicitly a member.
     pub roles: Vec<String>,
     pub created_at: DateTime<Utc>,
+    /// A new password is required at their next sign-in.
+    pub must_change_password: bool,
 }
 
 impl From<admin::AdminUser> for AdminUser {
@@ -389,6 +418,7 @@ impl From<admin::AdminUser> for AdminUser {
             status: u.status,
             roles: u.roles,
             created_at: u.created_at,
+            must_change_password: u.must_change_password,
         }
     }
 }

@@ -7,12 +7,12 @@ export default async function Page({ params }: { params: Promise<{ locale: strin
   setRequestLocale(locale);
   const t = await getTranslations("legal");
   return (
-    <>
+    <div className="legal-doc">
       <h1>{t("noticeTitle")}</h1>
       <p>{t("noticeIntro")}</p>
       <Suspense>
         <NoticeForm />
       </Suspense>
-    </>
+    </div>
   );
 }

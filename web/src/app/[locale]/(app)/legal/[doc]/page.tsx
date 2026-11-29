@@ -18,7 +18,7 @@ export default async function Page({ params }: { params: Promise<{ locale: strin
   const key = `docs.${doc}` as "docs.terms";
   const sections = t.raw(`${key}.sections`) as { h: string; p: string }[];
   return (
-    <article>
+    <article className="legal-doc">
       <h1>{t(`${key}.title`)}</h1>
       <p className="muted">{t("draftNotice")}</p>
       {sections.map((s) => (

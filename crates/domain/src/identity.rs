@@ -149,6 +149,8 @@ pub struct Principal {
     pub user_id: Uuid,
     pub session_id: Uuid,
     pub roles: Vec<Role>,
+    /// An administrator requires a new password: nothing else is allowed until it is set.
+    pub must_change_password: bool,
 }
 
 impl Principal {
@@ -216,6 +218,7 @@ mod tests {
     #[test]
     fn admin_implies_moderator_but_not_vice_versa() {
         let p = |roles| Principal {
+            must_change_password: false,
             user_id: Uuid::nil(),
             session_id: Uuid::nil(),
             roles,

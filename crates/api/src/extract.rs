@@ -46,10 +46,11 @@ impl<S: Send + Sync> FromRequestParts<S> for Meta {
     }
 }
 
-/// Any signed-in, active user. Rejects with `401 unauthenticated`.
-pub struct RequireUser(pub Principal);
+/// The session behind the request, whatever it may do. Only for reading who you are, changing your
+/// password and signing out; everything else takes [`RequireUser`].
+pub struct SessionUser(pub Principal);
 
-impl FromRequestParts<App> for RequireUser {
+impl FromRequestParts<App> for SessionUser {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, ApiError> {
         if let Some(p) = parts.extensions.get::<Principal>() {
@@ -68,15 +69,33 @@ impl FromRequestParts<App> for RequireUser {
     }
 }
 
-/// A signed-in user if there is a valid session, otherwise `None`. A bad or missing cookie is
-/// just "anonymous"; only real failures (database down) are errors.
+/// Any signed-in, active user. Rejects with `401 unauthenticated`, or `403 password_change_required`
+/// while a new password is owed.
+pub struct RequireUser(pub Principal);
+
+impl FromRequestParts<App> for RequireUser {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, ApiError> {
+        let SessionUser(p) = SessionUser::from_request_parts(parts, app).await?;
+        if p.must_change_password {
+            return Err(AppError::Restricted {
+                code: "password_change_required",
+            }
+            .into());
+        }
+        Ok(Self(p))
+    }
+}
+
+/// A signed-in user if there is a valid session, otherwise `None`. A bad or missing cookie, or a
+/// session that owes a new password, is just "anonymous"; only real failures (database down) are errors.
 pub struct MaybeUser(pub Option<Principal>);
 
 impl FromRequestParts<App> for MaybeUser {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, ApiError> {
-        match RequireUser::from_request_parts(parts, app).await {
-            Ok(RequireUser(p)) => Ok(Self(Some(p))),
+        match SessionUser::from_request_parts(parts, app).await {
+            Ok(SessionUser(p)) => Ok(Self((!p.must_change_password).then_some(p))),
             Err(e) if e.0.status == 401 => Ok(Self(None)),
             Err(e) => Err(e),
         }

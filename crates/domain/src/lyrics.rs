@@ -189,6 +189,7 @@ mod tests {
 
     fn p(roles: Vec<Role>) -> Principal {
         Principal {
+            must_change_password: false,
             user_id: uuid::Uuid::nil(),
             session_id: uuid::Uuid::nil(),
             roles,

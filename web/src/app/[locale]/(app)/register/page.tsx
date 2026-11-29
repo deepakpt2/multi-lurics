@@ -7,11 +7,11 @@ export default async function Page({ params }: { params: Promise<{ locale: strin
   setRequestLocale(locale);
   const t = await getTranslations("register");
   return (
-    <>
+    <div className="narrow">
       <h1>{t("title")}</h1>
       <RedirectIfSignedIn>
         <RegisterForm />
       </RedirectIfSignedIn>
-    </>
+    </div>
   );
 }

@@ -267,3 +267,207 @@ async fn concurrent_changes_are_serialised(pool: PgPool) {
         1
     );
 }
+
+async fn sign_in(r: &axum::Router, email: &str, password: &str) -> Res {
+    post(
+        r,
+        "/api/v1/auth/login",
+        json!({ "email": email, "password": password }),
+        None,
+    )
+    .await
+}
+
+const NEW_PASSWORD: &str = "a wholly different password";
+
+#[sqlx::test(migrator = "infrastructure::MIGRATOR")]
+async fn a_person_changes_their_password_and_other_sessions_end(pool: PgPool) {
+    let r = router(&pool);
+    let (_, here) = signed_in(&pool, &r, "u@example.com", None).await;
+    let elsewhere = sign_in(&r, "u@example.com", PASSWORD).await.session_cookie().unwrap();
+    let change = |body: serde_json::Value, cookie: Option<String>| {
+        let r = r.clone();
+        async move { post(&r, "/api/v1/me/password", body, cookie.as_deref()).await }
+    };
+    change(
+        json!({ "current_password": PASSWORD, "new_password": NEW_PASSWORD }),
+        None,
+    )
+    .await
+    .assert_problem(StatusCode::UNAUTHORIZED, "unauthenticated");
+    for (body, field, code) in [
+        (json!({ "new_password": NEW_PASSWORD }), "current_password", "required"),
+        (
+            json!({ "current_password": "not the password", "new_password": NEW_PASSWORD }),
+            "current_password",
+            "incorrect",
+        ),
+        (
+            json!({ "current_password": PASSWORD, "new_password": "short" }),
+            "new_password",
+            "too_short",
+        ),
+        (
+            json!({ "current_password": PASSWORD, "new_password": PASSWORD }),
+            "new_password",
+            "password_unchanged",
+        ),
+    ] {
+        let res = change(body, Some(here.clone())).await;
+        res.assert_problem(StatusCode::UNPROCESSABLE_ENTITY, "validation_failed");
+        assert_eq!(
+            res.body["errors"],
+            json!([{ "field": field, "code": code }]),
+            "{}",
+            res.body
+        );
+    }
+    let res = change(
+        json!({ "current_password": PASSWORD, "new_password": NEW_PASSWORD }),
+        Some(here.clone()),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::NO_CONTENT, "{}", res.body);
+    assert_eq!(get(&r, "/api/v1/me", Some(&here)).await.status, StatusCode::OK);
+    assert_eq!(
+        get(&r, "/api/v1/me", Some(&elsewhere)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    sign_in(&r, "u@example.com", PASSWORD)
+        .await
+        .assert_problem(StatusCode::UNAUTHORIZED, "invalid_credentials");
+    assert_eq!(sign_in(&r, "u@example.com", NEW_PASSWORD).await.status, StatusCode::OK);
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) FROM audit_log WHERE action = 'user.password_changed'"
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) FROM outbox WHERE topic = 'email.password_changed'"
+        )
+        .await,
+        1
+    );
+}
+
+#[sqlx::test(migrator = "infrastructure::MIGRATOR")]
+async fn a_required_password_change_blocks_everything_else_until_done(pool: PgPool) {
+    let r = router(&pool);
+    let (admin_id, admin) = signed_in(&pool, &r, "admin@example.com", Some(Role::Admin)).await;
+    let (user, before) = signed_in(&pool, &r, "u@example.com", Some(Role::Moderator)).await;
+    let uri = format!("/api/v1/admin/users/{user}/require-password-change");
+
+    send(&r, Method::POST, &uri, None, None)
+        .await
+        .assert_problem(StatusCode::UNAUTHORIZED, "unauthenticated");
+    assert_eq!(
+        send(&r, Method::POST, &uri, None, Some(&before)).await.status,
+        StatusCode::FORBIDDEN
+    );
+    let own = format!("/api/v1/admin/users/{admin_id}/require-password-change");
+    send(&r, Method::POST, &own, None, Some(&admin))
+        .await
+        .assert_problem(StatusCode::CONFLICT, "own_account");
+
+    let res = send(&r, Method::POST, &uri, None, Some(&admin)).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+    assert_eq!(res.body["must_change_password"], true);
+    // Signed out at once.
+    assert_eq!(
+        get(&r, "/api/v1/me", Some(&before)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    let login = sign_in(&r, "u@example.com", PASSWORD).await;
+    assert_eq!(login.status, StatusCode::OK, "{}", login.body);
+    assert_eq!(login.body["must_change_password"], true);
+    let owing = login.session_cookie().unwrap();
+    assert_eq!(
+        get(&r, "/api/v1/me", Some(&owing)).await.body["must_change_password"],
+        true
+    );
+    // Neither their role nor their own pages work; public pages read as for a visitor.
+    for uri in [QUEUE, "/api/v1/me/legal-notices"] {
+        get(&r, uri, Some(&owing))
+            .await
+            .assert_problem(StatusCode::FORBIDDEN, "password_change_required");
+    }
+    assert_eq!(get(&r, "/api/v1/articles", Some(&owing)).await.status, StatusCode::OK);
+    // Keeping the old password does not satisfy it.
+    post(
+        &r,
+        "/api/v1/me/password",
+        json!({ "new_password": PASSWORD }),
+        Some(&owing),
+    )
+    .await
+    .assert_problem(StatusCode::UNPROCESSABLE_ENTITY, "validation_failed");
+    let done = post(
+        &r,
+        "/api/v1/me/password",
+        json!({ "new_password": NEW_PASSWORD }),
+        Some(&owing),
+    )
+    .await;
+    assert_eq!(done.status, StatusCode::NO_CONTENT, "{}", done.body);
+    assert_eq!(
+        get(&r, "/api/v1/me", Some(&owing)).await.body["must_change_password"],
+        false
+    );
+    assert_eq!(get(&r, QUEUE, Some(&owing)).await.status, StatusCode::OK);
+    // From now on the current password is asked for again.
+    post(
+        &r,
+        "/api/v1/me/password",
+        json!({ "new_password": "yet another password" }),
+        Some(&owing),
+    )
+    .await
+    .assert_problem(StatusCode::UNPROCESSABLE_ENTITY, "validation_failed");
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) FROM audit_log WHERE action = 'admin.password_change_required'"
+        )
+        .await,
+        1
+    );
+}
+
+#[sqlx::test(migrator = "infrastructure::MIGRATOR")]
+async fn resetting_by_email_also_satisfies_a_required_change(pool: PgPool) {
+    let r = router(&pool);
+    let (_, admin) = signed_in(&pool, &r, "admin@example.com", Some(Role::Admin)).await;
+    let (user, _) = signed_in(&pool, &r, "u@example.com", None).await;
+    let uri = format!("/api/v1/admin/users/{user}/require-password-change");
+    assert_eq!(
+        send(&r, Method::POST, &uri, None, Some(&admin)).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        post(
+            &r,
+            "/api/v1/auth/password-reset",
+            json!({ "email": "u@example.com" }),
+            None
+        )
+        .await
+        .status,
+        StatusCode::ACCEPTED
+    );
+    let token = token_from_outbox(&pool, "email.password_reset_requested", "u@example.com").await;
+    let body = json!({ "token": token, "new_password": NEW_PASSWORD });
+    assert_eq!(
+        post(&r, "/api/v1/auth/password-reset/confirm", body, None).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        sign_in(&r, "u@example.com", NEW_PASSWORD).await.body["must_change_password"],
+        false
+    );
+}

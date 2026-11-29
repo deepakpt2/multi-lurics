@@ -226,3 +226,21 @@ pub async fn send_user_password_reset(
     admin::send_password_reset(&app, &p, &meta, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+#[utoipa::path(post, path = "/api/v1/admin/users/{id}/require-password-change", tag = "admin", params(("id" = Uuid, Path)),
+    security(("session" = [])),
+    description = "Ends the person's sessions; after signing in again they must set a new password before anything else. Audited.",
+    responses(
+    (status = 200, body = AdminUser),
+    (status = 401, body = Problem, content_type = "application/problem+json"),
+    (status = 403, body = Problem, content_type = "application/problem+json"),
+    (status = 404, body = Problem, content_type = "application/problem+json"),
+    (status = 409, body = Problem, content_type = "application/problem+json", description = "`own_account` or `account_disabled`")))]
+pub async fn require_password_change(
+    State(app): State<App>,
+    Meta(meta): Meta,
+    RequireRole(p, ..): RequireRole<Admin>,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<Json<AdminUser>> {
+    Ok(Json(admin::require_password_change(&app, &p, &meta, id).await?.into()))
+}

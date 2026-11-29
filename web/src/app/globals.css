@@ -35,7 +35,8 @@ h1 { font-size: clamp(1.7rem, 4vw, 2.2rem); margin-block: 0 0.5rem; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 svg.lucide { flex: none; }
 .hero { padding-block: 1.5rem 0.5rem; }
-.container { max-inline-size: 46rem; margin-inline: auto; padding-inline: 1rem; padding-block: 2rem; }
+/* Pages span the window, with only enough margin to breathe; wide screens get more columns (see the end). */
+.container { --page-margin: clamp(1rem, 1.5vw, 2rem); padding-inline: var(--page-margin); padding-block: 1.25rem; }
 .site-header {
   display: flex; flex-wrap: wrap; align-items: center; gap: 1rem;
   padding-block: 0.75rem; padding-inline: 1rem; border-block-end: 1px solid var(--border);
@@ -403,7 +404,7 @@ button.link { background: none; border: 0; padding: 0; color: inherit; text-deco
 .related-songs li { margin-block: 0.3rem; }
 
 /* Lyrics side by side: columns on a wide screen, a row you swipe through on a phone. */
-.lyric-panes-wrap { inline-size: min(calc(100vw - 2rem), 76rem); margin-inline: calc((100% - min(100vw - 2rem, 76rem)) / 2); margin-block: 0.5rem 1rem; }
+.lyric-panes-wrap { margin-block: 0.5rem 1rem; }
 .lyric-panes-bar { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 0.5rem; margin-block-end: 0.5rem; }
 .lyric-panes { display: flex; gap: 0.75rem; overflow-x: auto; scroll-snap-type: x mandatory; align-items: stretch; padding-block-end: 0.5rem; scrollbar-width: thin; overscroll-behavior-x: contain; }
 .lyric-pane { flex: 0 0 min(100%, 40rem); scroll-snap-align: center; min-inline-size: 0; padding: 0.75rem 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
@@ -416,7 +417,6 @@ button.link { background: none; border: 0; padding: 0; color: inherit; text-deco
 .lyric-pane-position { text-align: center; margin-block: 0.25rem 0; }
 @media (min-width: 48rem) { .lyric-pane-position { display: none; } }
 .full-lyrics { }
-main.container:has(.full-lyrics) { max-inline-size: 90rem; }
 
 /* Reading mode: the same columns, large and quiet, over everything else. */
 body.reading-open { overflow: hidden; }
@@ -430,7 +430,6 @@ body.reading-open { overflow: hidden; }
 .reading .button[aria-checked="true"] { background: var(--reading-fg); color: var(--reading-bg); }
 .reading-theme { min-block-size: 2rem; padding-block: 0; }
 .reading-body { inline-size: 100%; max-inline-size: 96rem; margin-inline: auto; padding: 1rem; }
-.reading .lyric-panes-wrap { inline-size: auto; margin-inline: 0; }
 .reading .lyric-pane { background: transparent; border-color: var(--reading-line); }
 .reading .lyric-pane-head { border-color: var(--reading-line); }
 .reading .lyric-body { font-size: var(--reading-size, 1.2rem); line-height: 2; color: var(--reading-fg); }
@@ -500,8 +499,9 @@ progress { inline-size: min(100%, 20rem); vertical-align: middle; }
 }
 @media (max-width: 63.99rem) {
   .site-header { flex-wrap: wrap; }
-  .site-header > :nth-child(3) { margin-inline-start: auto; }
-  .burger { display: inline-grid; place-items: center; inline-size: 2.5rem; block-size: 2.5rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--fg); cursor: pointer; }
+  /* The button sits at the far end; the search box takes the room between. */
+  .site-header .search-box { max-inline-size: none; }
+  .burger { margin-inline-start: auto; display: inline-grid; place-items: center; inline-size: 2.5rem; block-size: 2.5rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--fg); cursor: pointer; }
   .header-menu { display: none; flex-direction: column; align-items: stretch; flex-basis: 100%; order: 10; margin: 0; padding-block-start: 0.4rem; border-block-start: 1px solid var(--border); }
   .header-menu[data-open] { display: flex; }
   .site-header .header-menu nav:not(.locale-switcher) { flex-direction: column; flex-wrap: wrap; overflow: visible; order: 0; inline-size: 100%; }
@@ -552,7 +552,7 @@ progress { inline-size: min(100%, 20rem); vertical-align: middle; }
 .original-title { font-size: 1.15rem; margin-block: 0 0.4rem; }
 
 /* ---------- articles ---------- */
-.article { max-inline-size: 46rem; margin-inline: auto; }
+.article { max-inline-size: 64rem; margin-inline: auto; }
 .article-cover { inline-size: 100%; block-size: auto; max-block-size: 26rem; object-fit: cover; border-radius: var(--radius); margin-block-end: 1rem; }
 .article-body { font-size: 1.05rem; line-height: 1.7; overflow-wrap: anywhere; }
 .article-body h2, .article-body h3, .article-body h4 { margin-block: 1.6rem 0.5rem; line-height: 1.25; }
@@ -709,10 +709,10 @@ table.data th, table.data td { text-align: start; padding-block: 0.45rem; paddin
 /* ---------- browse layout: a green band with the search, cream page, outlined cards ---------- */
 .search-space { flex: 1 1 0; }
 body:has(.browse-shell) { background: var(--surface); }
-.container:has(> .browse-shell) { max-inline-size: 74rem; padding-block-start: 0; }
+.container:has(> .browse-shell) { padding-block-start: 0; }
 .browse-hero {
   /* Edge to edge, with its contents lined up with the page below. */
-  margin-inline: calc(50% - 50vw); padding-inline: max(1rem, calc(50vw - 36rem)); padding-block: 1.75rem 1.5rem;
+  margin-inline: calc(-1 * var(--page-margin)); padding-inline: var(--page-margin); padding-block: 1.75rem 1.5rem;
   margin-block-end: 1.5rem; background: var(--accent); color: var(--surface); display: grid; gap: 1.1rem;
 }
 .browse-hero h1 { margin: 0; display: flex; align-items: center; gap: 0.6rem; color: inherit; }
@@ -761,4 +761,44 @@ body:has(.browse-shell) { background: var(--surface); }
   .directory-card:focus-within { border-color: var(--accent); }
   .browse-shell .facet-nav ul { flex-wrap: nowrap; overflow-x: auto; padding-block: 0.2rem 0.4rem; }
   .browse-shell .facet-nav a { white-space: nowrap; }
+}
+
+/* ---- Wide screens ---- */
+/* Sign-in and password pages hold one short form: a centred column reads better than a stretched one. */
+.narrow { max-inline-size: 30rem; margin-inline: auto; }
+.narrow :is(input:not([type="checkbox"]), select) { inline-size: 100%; box-sizing: border-box; }
+@media (min-width: 64rem) {
+  .home-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
+  .hero { padding-block-start: 0.25rem; }
+  /* Lists of cards sit side by side. */
+  .queue, .song-list, .search-results { grid-template-columns: repeat(auto-fill, minmax(min(100%, 32rem), 1fr)); align-items: start; }
+  .search-results { display: grid; gap: 0.25rem 1.5rem; }
+  /* Song details flow into as many columns as fit; notices and the lyrics keep the full width. */
+  .contribute-section { grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); align-items: start; column-gap: 1.5rem; }
+  .contribute-section > .alert { grid-column: 1 / -1; }
+  .contribute-section.lyrics-section { grid-template-columns: minmax(0, 1fr); }
+  /* The picture keeps a sensible size; the details take the rest. */
+  .song-info-body { grid-template-columns: minmax(0, 32rem) minmax(0, 1fr); }
+  /* The search box stays a comfortable size inside the full-width banner. */
+  .browse-hero .browse-search { max-inline-size: 72rem; }
+  /* Lyric details sit side by side; the text itself keeps the full width. */
+  .contribute-form .lyric-entry { grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); align-items: start; }
+  .contribute-form .lyric-entry > :not(.field), .contribute-form .lyric-entry > .field:has(textarea) { grid-column: 1 / -1; }
+  .segmented { justify-self: start; }
+  /* Buttons are as wide as their words, except under the short sign-in forms. */
+  .container form > .button { justify-self: start; align-self: start; }
+  .container .narrow form > .button { justify-self: stretch; }
+  .account-columns form { max-inline-size: 32rem; }
+  .settings { grid-template-columns: repeat(auto-fit, minmax(min(100%, 36rem), 1fr)); align-items: start; }
+  .account-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.5rem; align-items: start; }
+  .account-columns > div > h2:first-child { margin-block-start: 0; }
+  /* Long reading keeps a comfortable line length, centred. */
+  .legal-doc { max-inline-size: 60rem; margin-inline: auto; }
+}
+/* Large screens: a song's details beside its lyrics, so the words are in view at once. */
+@media (min-width: 80rem) {
+  .song-panels { display: grid; grid-template-columns: minmax(0, 30rem) minmax(0, 1fr); grid-template-rows: repeat(5, auto) 1fr; column-gap: 1.25rem; align-items: start; }
+  .song-panels > .song-panel { grid-column: 2; min-inline-size: 0; }
+  .song-panels > .song-panel:first-child { grid-column: 1; grid-row: 1 / -1; }
+  .song-panels > .song-panel:first-child .song-info-body { grid-template-columns: minmax(0, 1fr); }
 }

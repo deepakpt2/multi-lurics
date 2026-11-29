@@ -9,17 +9,19 @@ import { usePathname } from "@/i18n/navigation";
  *  This only shapes the UI; the server authorizes every request. */
 export function useSession() {
   const pathname = usePathname();
-  const [user, setUser] = useState<User | null | undefined>(undefined);
+  // `at` is the page the answer was fetched for: until the next one arrives, it may be out of date.
+  const [{ user, at }, setSession] = useState<{ user: User | null | undefined; at?: string }>({ user: undefined });
   useEffect(() => {
     let live = true;
     call(api.GET("/api/v1/me")).then(
-      (u) => live && setUser(u),
-      () => live && setUser(null),
+      (u) => live && setSession({ user: u, at: pathname }),
+      () => live && setSession({ user: null, at: pathname }),
     );
     return () => {
       live = false;
     };
   }, [pathname]);
   const has = (role: "moderator" | "admin") => !!user?.roles.includes("admin") || !!user?.roles.includes(role);
-  return { user, isModerator: has("moderator"), isAdmin: has("admin") };
+  const owesPassword = at === pathname && !!user?.must_change_password;
+  return { user, isModerator: has("moderator"), isAdmin: has("admin"), owesPassword };
 }

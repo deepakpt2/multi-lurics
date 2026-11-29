@@ -12,6 +12,9 @@ import { useSession } from "./session";
 
 type Icon = typeof Library;
 
+/** Where someone who owes a new password may still be: the ways to set one, and signing in. */
+const PASSWORD_PAGES = ["/change-password", "/forgot-password", "/reset-password", "/login"];
+
 function NavLink({ href, icon: I, exact, children }: { href: string; icon: Icon; exact?: boolean; children: React.ReactNode }) {
   const pathname = usePathname();
   const current = pathname === href || (!exact && pathname.startsWith(`${href}/`));
@@ -41,7 +44,11 @@ export function SiteHeader() {
   const [open, setOpen] = useState(false);
   // Choosing something closes the phone menu.
   useEffect(() => setOpen(false), [pathname]);
-  const { user, isModerator, isAdmin } = useSession();
+  const { user, isModerator, isAdmin, owesPassword } = useSession();
+  // The server refuses everything else until the new password is set.
+  useEffect(() => {
+    if (owesPassword && !PASSWORD_PAGES.includes(pathname)) router.replace("/change-password");
+  }, [owesPassword, pathname, router]);
   const signOut = async () => {
     try {
       await call(api.POST("/api/v1/auth/logout"));

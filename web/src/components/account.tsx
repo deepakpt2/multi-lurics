@@ -5,6 +5,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { api, ApiProblem, call, type User } from "@/api/client";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useSubmit } from "./form";
+import { ChangePasswordForm, ResetByEmail } from "./password";
 import { EmptyState, ErrorState, LoadingState, ProblemAlert } from "./states";
 
 type Load = { status: "loading" } | { status: "signed-out" } | { status: "error"; error: unknown } | { status: "ready"; user: User };
@@ -53,24 +54,31 @@ export function AccountView() {
     case "ready": {
       const u = load.user;
       return (
-        <section aria-labelledby="account-heading">
-          <dl className="details">
-            <dt>{t("display_name")}</dt>
-            {/* Personal names render verbatim in their own direction; never translated. */}
-            <dd dir="auto" translate="no">
-              {u.display_name}
-            </dd>
-            <dt>{t("email")}</dt>
-            <dd dir="ltr">{u.email}</dd>
-            <dt>{t("roles")}</dt>
-            <dd>{u.roles.length ? format.list(u.roles.map((r) => t(`role_${r}`))) : t("noRoles")}</dd>
-            <dt>{t("memberSince")}</dt>
-            <dd>{format.dateTime(new Date(u.created_at), { dateStyle: "long" })}</dd>
-          </dl>
-          {logout.error !== undefined && <ProblemAlert error={logout.error} />}
-          <button className="button" type="button" onClick={() => logout.submit()} disabled={logout.submitting}>
-            {t("signOut")}
-          </button>
+        <section aria-labelledby="account-heading" className="account-columns">
+          <div>
+            <dl className="details">
+              <dt>{t("display_name")}</dt>
+              {/* Personal names render verbatim in their own direction; never translated. */}
+              <dd dir="auto" translate="no">
+                {u.display_name}
+              </dd>
+              <dt>{t("email")}</dt>
+              <dd dir="ltr">{u.email}</dd>
+              <dt>{t("roles")}</dt>
+              <dd>{u.roles.length ? format.list(u.roles.map((r) => t(`role_${r}`))) : t("noRoles")}</dd>
+              <dt>{t("memberSince")}</dt>
+              <dd>{format.dateTime(new Date(u.created_at), { dateStyle: "long" })}</dd>
+            </dl>
+            {logout.error !== undefined && <ProblemAlert error={logout.error} />}
+            <button className="button" type="button" onClick={() => logout.submit()} disabled={logout.submitting}>
+              {t("signOut")}
+            </button>
+          </div>
+          <div>
+            <h2 id="password">{t("password.title")}</h2>
+            <ChangePasswordForm />
+            <ResetByEmail />
+          </div>
         </section>
       );
     }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { Ban, CircleCheck, KeyRound, MailCheck, ShieldCheck, ShieldOff, UserCog } from "lucide-react";
+import { Ban, CircleCheck, KeyRound, MailCheck, RotateCcwKey, ShieldCheck, ShieldOff, UserCog } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { api, call } from "@/api/client";
 import type { components } from "@/api/schema";
@@ -13,7 +13,7 @@ import { EmptyState, LoadingState, ProblemAlert } from "../states";
 import { DisableDialog, EnableDialog, type AccountChange } from "./account-dialogs";
 
 type AdminUser = components["schemas"]["AdminUser"];
-type Asking = "disable" | "enable" | "verify" | "reset" | { role: "moderator" | "admin"; grant: boolean };
+type Asking = "disable" | "enable" | "verify" | "reset" | "require" | { role: "moderator" | "admin"; grant: boolean };
 
 const ROLES = ["moderator", "admin"] as const;
 const STATUSES = ["active", "unverified", "disabled"] as const;
@@ -50,6 +50,7 @@ export function UserCard({ u, self, onChange, detail }: { u: AdminUser; self: bo
         </div>
         <p className="chips">
           <span className={`badge status-${u.status}`}>{t(`status.${u.status as "active"}`)}</span>
+          {u.must_change_password && <span className="badge status-unverified">{t("mustChange")}</span>}
           {u.roles.map((r) => (
             <span key={r} className="badge role">
               {t(`roles.${r as "admin"}`)}
@@ -85,6 +86,12 @@ export function UserCard({ u, self, onChange, detail }: { u: AdminUser; self: bo
                 {t("sendReset")}
               </button>
             )}
+            {detail && u.status !== "disabled" && !u.must_change_password && (
+              <button type="button" className="button" onClick={() => ask("require")}>
+                <RotateCcwKey size={16} aria-hidden="true" />
+                {t("requireChange")}
+              </button>
+            )}
             {u.status === "disabled" ? (
               <button type="button" className="button" onClick={() => ask("enable")}>
                 <CircleCheck size={16} aria-hidden="true" />
@@ -118,6 +125,19 @@ export function UserCard({ u, self, onChange, detail }: { u: AdminUser; self: bo
           }}
         >
           <p>{t(asking === "verify" ? "verifyHelp" : "resetHelp", { email: u.email })}</p>
+        </ActionDialog>
+      )}
+      {asking === "require" && (
+        <ActionDialog
+          title={t("requireChange")}
+          confirmLabel={t("confirm")}
+          onClose={close}
+          onConfirm={async () => {
+            onChange(await call(api.POST("/api/v1/admin/users/{id}/require-password-change", { params: { path: { id: u.id } } })));
+            setNotice(t("passwordRequired"));
+          }}
+        >
+          <p>{t("requireChangeHelp", { email: u.email })}</p>
         </ActionDialog>
       )}
       {typeof asking === "object" && (

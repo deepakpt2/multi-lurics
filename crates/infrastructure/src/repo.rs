@@ -13,9 +13,11 @@ pub struct UserRow {
     pub password_hash: String,
     pub status: String,
     pub created_at: DateTime<Utc>,
+    pub must_change_password: bool,
 }
 
-const USER_COLS: &str = "id, email::text AS email, display_name, password_hash, status, created_at";
+const USER_COLS: &str =
+    "id, email::text AS email, display_name, password_hash, status, created_at, must_change_password";
 
 pub async fn find_user_by_email(conn: &mut PgConnection, email: &str) -> Result<Option<UserRow>, sqlx::Error> {
     sqlx::query_as(&format!("SELECT {USER_COLS} FROM users WHERE email = $1::citext"))
@@ -169,12 +171,23 @@ pub async fn activate_user(conn: &mut PgConnection, id: Uuid) -> Result<bool, sq
 }
 
 pub async fn set_password(conn: &mut PgConnection, id: Uuid, hash: &str) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1")
+    sqlx::query("UPDATE users SET password_hash = $2, must_change_password = false, updated_at = now() WHERE id = $1")
         .bind(id)
         .bind(hash)
         .execute(conn)
         .await
         .map(|_| ())
+}
+
+/// Returns whether this changed anything.
+pub async fn require_password_change(conn: &mut PgConnection, id: Uuid) -> Result<bool, sqlx::Error> {
+    let r = sqlx::query(
+        "UPDATE users SET must_change_password = true, updated_at = now() WHERE id = $1 AND NOT must_change_password",
+    )
+    .bind(id)
+    .execute(conn)
+    .await?;
+    Ok(r.rows_affected() == 1)
 }
 
 pub async fn roles(conn: &mut PgConnection, user_id: Uuid) -> Result<Vec<Role>, sqlx::Error> {
@@ -226,6 +239,7 @@ pub async fn insert_session(
 pub struct SessionRow {
     pub session_id: Uuid,
     pub user_id: Uuid,
+    pub must_change_password: bool,
 }
 
 /// Live session of an active user, or `None`. Status is re-checked on every request,
@@ -235,7 +249,7 @@ pub async fn find_live_session(
     token_hash: &[u8; 32],
 ) -> Result<Option<SessionRow>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT s.id AS session_id, s.user_id
+        "SELECT s.id AS session_id, s.user_id, u.must_change_password
          FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = $1 AND s.expires_at > now() AND u.status = 'active'",
     )
@@ -250,6 +264,23 @@ pub async fn delete_session(conn: &mut PgConnection, session_id: Uuid) -> Result
         .execute(conn)
         .await?;
     Ok(r.rows_affected() == 1)
+}
+
+pub async fn session_exists(conn: &mut PgConnection, session_id: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM sessions WHERE id = $1)")
+        .bind(session_id)
+        .fetch_one(conn)
+        .await
+}
+
+/// Signs the person out everywhere but here.
+pub async fn delete_other_sessions(conn: &mut PgConnection, user_id: Uuid, keep: Uuid) -> Result<u64, sqlx::Error> {
+    let r = sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND id <> $2")
+        .bind(user_id)
+        .bind(keep)
+        .execute(conn)
+        .await?;
+    Ok(r.rows_affected())
 }
 
 pub async fn delete_user_sessions(conn: &mut PgConnection, user_id: Uuid) -> Result<u64, sqlx::Error> {
@@ -331,6 +362,7 @@ pub struct AdminUserRow {
     pub status: String,
     pub created_at: DateTime<Utc>,
     pub roles: Vec<String>,
+    pub must_change_password: bool,
 }
 
 /// Newest-first keyset page of users. `pattern` is a ready-made ILIKE pattern.
@@ -344,7 +376,7 @@ pub async fn list_users(
 ) -> Result<Vec<AdminUserRow>, sqlx::Error> {
     let (ts, id) = after.unzip();
     sqlx::query_as(
-        "SELECT u.id, u.email::text AS email, u.display_name, u.status, u.created_at,
+        "SELECT u.id, u.email::text AS email, u.display_name, u.status, u.created_at, u.must_change_password,
                 ARRAY(SELECT r.role FROM user_roles r WHERE r.user_id = u.id ORDER BY r.role) AS roles
          FROM users u
          WHERE ($4::text IS NULL OR u.email::text ILIKE $4 OR u.display_name ILIKE $4)
@@ -396,7 +428,7 @@ pub async fn set_disabled(conn: &mut PgConnection, id: Uuid, disabled: bool) -> 
 
 pub async fn get_admin_user(conn: &mut PgConnection, id: Uuid) -> Result<Option<AdminUserRow>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT u.id, u.email::text AS email, u.display_name, u.status, u.created_at,
+        "SELECT u.id, u.email::text AS email, u.display_name, u.status, u.created_at, u.must_change_password,
                 ARRAY(SELECT r.role FROM user_roles r WHERE r.user_id = u.id ORDER BY r.role) AS roles
          FROM users u WHERE u.id = $1",
     )
