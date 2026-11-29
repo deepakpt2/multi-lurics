@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, ExternalLink, Minus, Plus, X } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, ExternalLink, Minus, Plus, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "@/i18n/navigation";
@@ -27,6 +27,7 @@ import {
   type Theme,
 } from "@/lib/lyric-panes";
 import { languageName, scriptName } from "@/lib/language-name";
+import { hasPageLines, pageFromHash, paginate, type LyricPage } from "@/lib/lyric-pages";
 
 function useNames() {
   const ui = useLocale();
@@ -42,12 +43,53 @@ function useNames() {
   );
 }
 
-/**
- * A song's lyrics side by side. One column to begin with; "+" adds another, each with its own type
- * (original, translation, transliteration) and language, chosen from what exists for this song. On a
- * phone the columns are a row you swipe through. Each column can open on its own, full screen, and the
- * reading mode shows the same columns large and quiet.
- */
+/** One column's text: as it is, or its pages with all but one put away (they stay in the page for search and print). */
+function Text({ lyric, pages, page, all }: { lyric: Lyric; pages: LyricPage[]; page: number; all: boolean }) {
+  const shown = Math.min(page, pages.length - 1);
+  const one = (p: LyricPage) => (
+    <>
+      {p.name && (
+        <h3 className="lyric-page-name" lang={lyric.language} dir={lyric.dir}>
+          {p.name}
+        </h3>
+      )}
+      <pre className="lyric-body" lang={lyric.language} dir={lyric.dir}>
+        {p.text}
+      </pre>
+    </>
+  );
+  if (pages.length === 1) return one(pages[0]);
+  return pages.map((p, i) => (
+    <div key={i} className="lyric-page" hidden={!all && i !== shown}>
+      {one(p)}
+    </div>
+  ));
+}
+
+/** Moves every column to the same page. */
+function Pager({ names, page, onPage, children }: { names: (string | null)[]; page: number; onPage: (n: number) => void; children?: React.ReactNode }) {
+  const t = useTranslations("public.panes.pages");
+  const total = names.length;
+  return (
+    <div className="lyric-pager" role="group" aria-label={t("label")}>
+      <button type="button" className="icon-button" aria-label={t("previous")} title={t("previous")} disabled={page === 0} onClick={() => onPage(page - 1)}>
+        <ChevronLeft size={18} aria-hidden="true" />
+      </button>
+      <select aria-label={t("choose")} value={page} onChange={(e) => onPage(Number(e.target.value))}>
+        {names.map((name, i) => (
+          <option key={i} value={i}>
+            {name ? t("named", { current: i + 1, total, name }) : t("of", { current: i + 1, total })}
+          </option>
+        ))}
+      </select>
+      <button type="button" className="icon-button" aria-label={t("next")} title={t("next")} disabled={page === total - 1} onClick={() => onPage(page + 1)}>
+        <ChevronRight size={18} aria-hidden="true" />
+      </button>
+      {children}
+    </div>
+  );
+}
+
 /** Ratings, reactions and comments for one lyric; loaded only once it is opened. */
 function Feedback({ id, label }: { id: string; label: string }) {
   const [open, setOpen] = useState(false);
@@ -59,6 +101,12 @@ function Feedback({ id, label }: { id: string; label: string }) {
   );
 }
 
+/**
+ * A song's lyrics side by side. One column to begin with; "+" adds another, each with its own type
+ * (original, translation, transliteration) and language, chosen from what exists for this song. On a
+ * phone the columns are a row you swipe through. Each column can open on its own, full screen, and the
+ * reading mode shows the same columns large and quiet.
+ */
 export function LyricPanes({
   lyrics,
   songPath,
@@ -91,8 +139,26 @@ export function LyricPanes({
   const closer = useRef<HTMLButtonElement>(null);
   const id = useId();
   const [adding, setAdding] = useState<LyricType | null>(null);
+  const [page, setPage] = useState(0);
+  // Others break where this one does: an original that names its pages, else whichever does, else the main lyric.
+  const marked = lyrics.filter((l) => hasPageLines(l.body));
+  const lead = (marked.find((l) => l.type === "original") ?? marked[0] ?? lyrics.find((l) => l.is_primary) ?? lyrics[0])?.body;
+  const paged = useMemo(() => new Map(lyrics.map((l) => [l.id, paginate(l.body, lead)])), [lyrics, lead]);
+  // The pager follows the open column with the most pages.
+  const longest = panes.map((p) => paged.get(p.lyricId ?? "") ?? []).reduce((a, b) => (b.length > a.length ? b : a), []);
+  const current = Math.min(page, Math.max(0, longest.length - 1));
 
   useEffect(() => setPrefs(loadReading()), []);
+  // `#page-3` opens a long text where it was left or shared.
+  useEffect(() => {
+    const read = () => {
+      const n = pageFromHash(window.location.hash);
+      if (n !== null) setPage(n);
+    };
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
   // A full-screen view is addressable: the address always names the columns that are open.
   useEffect(() => {
     if (!fullScreen) return;
@@ -136,6 +202,15 @@ export function LyricPanes({
     const step = (first?.offsetWidth ?? el.clientWidth) + 12;
     setAt(Math.min(panes.length - 1, Math.max(0, Math.round(Math.abs(el.scrollLeft) / step))));
   };
+  const turn = (n: number) => {
+    setPage(n);
+    const url = new URL(window.location.href);
+    url.hash = n ? `page-${n + 1}` : "";
+    window.history.replaceState(null, "", url);
+    // Turned from further down: start the new page at its top.
+    const el = track.current;
+    if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView?.({ block: "start" });
+  };
   const labelOf = (l: Lyric, same: Lyric[]) => names.label(l) + (same.filter((x) => names.label(x) === names.label(l)).length > 1 ? ` (${same.indexOf(l) + 1})` : "");
 
   const body = (
@@ -155,6 +230,14 @@ export function LyricPanes({
             aria-haspopup="dialog"
           >
             <BookOpen size={16} aria-hidden="true" /> {t("reading")}
+          </button>
+        </div>
+      )}
+      {longest.length > 1 && (
+        <div className="lyric-pages-bar">
+          {!prefs.all && <Pager names={longest.map((p) => p.name)} page={current} onPage={turn} />}
+          <button type="button" className="button" aria-pressed={!!prefs.all} onClick={() => setPref({ all: !prefs.all })}>
+            {t("pages.all")}
           </button>
         </div>
       )}
@@ -217,9 +300,7 @@ export function LyricPanes({
               </header>
               {lyric ? (
                 <>
-                  <pre className="lyric-body" lang={lyric.language} dir={lyric.dir}>
-                    {lyric.body}
-                  </pre>
+                  <Text lyric={lyric} pages={paged.get(lyric.id)!} page={current} all={!!prefs.all} />
                   {!reading && (
                     <Feedback key={lyric.id} id={lyric.id} label={t("rateAndDiscuss")} />
                   )}
@@ -238,6 +319,7 @@ export function LyricPanes({
           );
         })}
       </div>
+      {longest.length > 1 && !prefs.all && <Pager names={longest.map((p) => p.name)} page={current} onPage={turn} />}
       {panes.length > 1 && (
         <p className="lyric-pane-position muted small" aria-live="polite">
           {t("position", { current: at + 1, total: panes.length })}

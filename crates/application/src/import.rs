@@ -110,6 +110,7 @@ fn input(r: &Row) -> (SongInput, Vec<LyricInput>) {
         occasions: Some(r.occasions.clone()),
         tags: Some(r.tags.clone()),
         youtube: Some(blank(&r.youtube)),
+        passages: None,
     };
     let lyrics = blank(&r.lyrics)
         .map(|_| LyricInput {

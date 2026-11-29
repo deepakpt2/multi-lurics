@@ -34,7 +34,8 @@
     "siteNav": "Site navigation",
     "contribute": "Contribute",
     "metadata": "Metadata values",
-    "articles": "Articles"
+    "articles": "Articles",
+    "library": "Library"
   },
   "localeNames": {
     "en": "English",
@@ -208,7 +209,19 @@
     "unknown_item": "One of the chosen items does not belong to this account.",
     "incorrect": "That is not your current password.",
     "password_unchanged": "Choose a password different from the current one.",
-    "password_mismatch": "The two passwords do not match."
+    "password_mismatch": "The two passwords do not match.",
+    "needs_latin": "Write the name in English letters.",
+    "no_verses": "Start each verse with its number, such as [1].",
+    "verse_order": "Verse numbers must go up, with none repeated.",
+    "empty_verse": "A verse has a number but no text.",
+    "verse_out_of_range": "A verse number is out of range.",
+    "is_chapter": "A chapter cannot have sections under it.",
+    "taken": "That number is already used here.",
+    "has_sections": "The number of levels cannot change once there are sections.",
+    "not_a_chapter": "Only chapters hold text.",
+    "unknown_chapter": "That chapter cannot be read now. Choose another.",
+    "unknown_verse": "The chapter does not have those verses.",
+    "duplicate_passage": "The same passage is linked twice."
   },
   "errors": {
     "title": "Something went wrong",
@@ -278,7 +291,11 @@
     "changed_since": "This changed after it was removed, so it cannot be restored.",
     "name_taken": "Another record already has this name. Merge the two instead.",
     "account_disabled": "This account is disabled.",
-    "password_change_required": "Choose a new password to continue."
+    "password_change_required": "Choose a new password to continue.",
+    "has_text": "This work has had text, so it can only be hidden.",
+    "section_in_use": "This section has parts or text, so it cannot be deleted.",
+    "no_published_text": "There is no published text to take down.",
+    "already_decided": "This has already been decided."
   },
   "conflict": {
     "title": "Someone else changed this",
@@ -574,7 +591,8 @@
     "removedBecause": "Removed by a moderator: {reason}",
     "removedNotice": "Removed by a moderator.",
     "moderatorTools": "Moderator tools",
-    "restoreFrom": "Restore it from Removed content"
+    "restoreFrom": "Restore it from Removed content",
+    "pagesHint": "A very long text is shown to readers a page at a time. To choose where a page starts, add a line such as == Stotram == before it."
   },
   "entities": {
     "types": {
@@ -768,7 +786,16 @@
       "suggestSending": "Sending…",
       "suggestDone": "Thank you. A moderator will review your correction.",
       "cancel": "Cancel",
-      "ok": "OK"
+      "ok": "OK",
+      "pages": {
+        "label": "Pages of the lyrics",
+        "previous": "Previous page",
+        "next": "Next page",
+        "choose": "Page",
+        "of": "Page {current} of {total}",
+        "named": "{current} of {total} · {name}",
+        "all": "Show all"
+      }
     }
   },
   "compare": {
@@ -1485,6 +1512,25 @@
         "language": "Please choose the language.",
         "lyrics": "Please add the lyrics."
       }
+    },
+    "passages": {
+      "title": "From the Library",
+      "hint": "Link the passage this song comes from. The song keeps its own copy of the lyrics.",
+      "work": "Work",
+      "chapter": "Chapter",
+      "firstVerse": "First verse",
+      "lastVerse": "Last verse",
+      "wholeChapter": "Whole chapter",
+      "sameVerse": "Same verse",
+      "relation": "How the song uses it",
+      "relationOf": "How the song uses {name}",
+      "choose": "Choose…",
+      "add": "Add link",
+      "copy": "Copy the passage into the lyrics",
+      "copyOf": "Copy {name} into the lyrics",
+      "removeOf": "Remove the link to {name}",
+      "copied": "Copied into the lyrics below.",
+      "copyGone": "This passage has no text to copy."
     }
   },
   "articles": {
@@ -1805,5 +1851,237 @@
     "home": "Home",
     "browse": "Browse",
     "filtered": "Filtered songs"
+  },
+  "library": {
+    "title": "Library",
+    "intro": "Long works, read a chapter at a time.",
+    "empty": "Nothing to read yet.",
+    "chapters": "{count, plural, one {# chapter} other {# chapters}}",
+    "workDescription": "{title}: {count, plural, one {# chapter} other {# chapters}} to read.",
+    "sectionDescription": "{title}: read it in the Library.",
+    "contents": "Contents",
+    "goTo": "Go to",
+    "previous": "Previous",
+    "next": "Next",
+    "chapterNav": "Chapters",
+    "textSize": "Text size",
+    "smaller": "Smaller text",
+    "larger": "Larger text",
+    "continue": "Continue reading: {place}",
+    "verse": "Verse {number}",
+    "source": "Source: <value></value>",
+    "licence": "Licence: <value></value>",
+    "noText": "No text yet.",
+    "editText": "Edit text",
+    "manage": "Manage the Library",
+    "manageWork": "Manage this work",
+    "relations": {
+      "uses": "Uses the text of",
+      "based_on": "Based on",
+      "retells": "Retells"
+    },
+    "passages": {
+      "title": "From the Library",
+      "show": "Show the passage",
+      "loading": "Loading the passage…",
+      "gone": "These verses are no longer in the chapter."
+    },
+    "usedIn": {
+      "title": "Used in",
+      "separator": " · ",
+      "wholeChapter": "Whole chapter",
+      "marker": "{count, plural, one {# song uses} other {# songs use}} verse {number}"
+    }
+  },
+  "libraryManage": {
+    "title": "Manage the Library",
+    "moderatorsOnly": "Only moderators can manage the Library.",
+    "noWorks": "No works yet.",
+    "hidden": "Hidden",
+    "reviewLink": "{count, plural, =0 {Review queue} other {Review queue (# waiting)}}",
+    "readerView": "View as a reader",
+    "backToWork": "Back to the work",
+    "importLink": "Import from a file",
+    "save": "Save",
+    "saved": "Saved.",
+    "work": {
+      "manage": "Manage work",
+      "new": "Add a work",
+      "create": "Create work",
+      "details": "Work details",
+      "title": "Name in English",
+      "titleHint": "Makes the page address, which does not change later.",
+      "originalTitle": "Name in its own language",
+      "language": "Language it was composed in",
+      "levels": "Levels",
+      "levelsHint": "What each level is called, outermost first, separated by commas: “Chapter”, or “Kanda, Sarga”. The last one is the page that holds the verses.",
+      "religion": "Religion",
+      "noReligion": "None",
+      "description": "Description",
+      "hide": "Hide from readers",
+      "show": "Show to readers",
+      "delete": "Delete work",
+      "deleteExplain": "Only a work that never had any text can be deleted. Otherwise hide it."
+    },
+    "edition": {
+      "title": "Edition and rights",
+      "needed": "Say which text this is and where it comes from before adding any.",
+      "name": "Name of this text",
+      "nameHint": "For example “Sanskrit text”.",
+      "type": "Kind",
+      "language": "Language of the text",
+      "script": "Script",
+      "scriptHint": "A four-letter code such as Deva. Leave blank for the language’s usual script.",
+      "source": "Source",
+      "sourceHint": "The book or website the text was taken from. Readers see this.",
+      "licence": "Licence",
+      "licenceHint": "The terms it may be used on, for example “Public domain”. Do not add a text you may not share.",
+      "save": "Save edition"
+    },
+    "section": {
+      "list": "Sections",
+      "none": "No sections yet. Add them here, or import a file.",
+      "add": "Add a section",
+      "parent": "Part of",
+      "topLevel": "Nothing (a new {level})",
+      "number": "{level} number",
+      "numberHint": "Leave blank for the next one.",
+      "title": "Title",
+      "originalTitle": "Title in its own language",
+      "create": "Add {level}",
+      "published": "Published",
+      "empty": "No text",
+      "pending": "{count} waiting",
+      "editText": "Edit text",
+      "editTextOf": "Edit the text of {name}",
+      "read": "Read",
+      "readOf": "Read {name}",
+      "rename": "Rename",
+      "renameOf": "Rename {name}",
+      "unpublish": "Unpublish",
+      "unpublishOf": "Unpublish {name}",
+      "unpublishExplain": "Readers will no longer see this text. Its history is kept.",
+      "delete": "Delete",
+      "deleteOf": "Delete {name}",
+      "deleteExplain": "Only a section with nothing in it can be deleted.",
+      "addressStays": "The page address stays the same."
+    },
+    "editor": {
+      "title": "Chapter text",
+      "text": "Text",
+      "textHint": "Start each verse with its number in square brackets, such as [1], or [3-4] for verses printed together. Lines before the first number are the opening lines.",
+      "startHint": "Type or paste the chapter.",
+      "count": "{count, plural, one {# verse} other {# verses}}",
+      "atVerse": "(verse {number})",
+      "note": "Note about this change",
+      "publish": "Publish",
+      "send": "Send for review",
+      "preview": "Preview",
+      "published": "Published.",
+      "sent": "Sent. A moderator will review it before readers see it.",
+      "yourPending": "This is your text that is waiting for review. Saving replaces it.",
+      "history": "History",
+      "current": "Current",
+      "status": {
+        "pending": "Waiting",
+        "published": "Published earlier",
+        "rejected": "Rejected",
+        "superseded": "Replaced"
+      },
+      "reason": "Reason: {reason}",
+      "signIn": "Sign in to edit this chapter."
+    },
+    "import": {
+      "title": "Import from a file",
+      "step1": {
+        "title": "1. Prepare the file",
+        "body": "One row per verse, with these columns. A row that only names a section has its number and title, and nothing else. A row with text but no verse number is an opening line.",
+        "download": "Download CSV template"
+      },
+      "step2": {
+        "title": "2. Choose your file",
+        "body": "A CSV file saved from Excel, Google Sheets or LibreOffice (UTF-8, so Indian scripts are kept).",
+        "choose": "Choose a file",
+        "found": "{chapters, plural, one {# section} other {# sections}}, {verses, plural, one {# verse} other {# verses}}",
+        "missing": "These columns are missing: {columns}",
+        "badRows": "{count, plural, one {# row has} other {# rows have}} no usable section number. Fix the file and choose it again. Rows: {rows}",
+        "ignored": "These columns are not used: {columns}",
+        "empty": "The file has no rows below the header."
+      },
+      "step3": {
+        "title": "3. Check, then import",
+        "body": "Checking changes nothing. Importing the same file again changes nothing either.",
+        "check": "Check the file",
+        "publish": "Import and publish",
+        "review": "Import for review"
+      },
+      "progress": "{done} of {total} sections",
+      "atVerse": "{problem} (verse {verse})",
+      "result": {
+        "checked": "Check result",
+        "imported": "Import finished",
+        "wouldCreate": "{count, plural, one {# new chapter} other {# new chapters}}",
+        "wouldUpdate": "{count} to replace",
+        "published": "{count} published",
+        "pending": "{count} waiting for review",
+        "named": "{count} named only",
+        "unchanged": "{count} unchanged",
+        "failed": "{count} with a problem",
+        "toReview": "Open the review queue",
+        "table": "Sections that could not be imported",
+        "where": "Where",
+        "what": "Problem"
+      },
+      "problems": {
+        "bad_chapter_number": "The section numbers do not fit this work.",
+        "bad_title": "The title is too long or has characters that are not allowed.",
+        "not_a_chapter": "Verses go on the last level only.",
+        "bad_verse_number": "Not a verse number.",
+        "verse_order": "Verse numbers must go up, with none repeated.",
+        "empty_verse": "The verse has no text.",
+        "verse_out_of_range": "The verse number is out of range.",
+        "no_verses": "There are no usable verses.",
+        "too_long": "The chapter is too long.",
+        "invalid_characters": "The text has characters that are not allowed.",
+        "required": "The text is missing.",
+        "duplicate_chapter": "This section appears twice.",
+        "empty_entry": "There is nothing to add.",
+        "internal": "Something went wrong. Try again."
+      }
+    },
+    "review": {
+      "title": "Library review",
+      "empty": "Nothing is waiting for review.",
+      "changes": "Changes",
+      "showChanges": "Show changes",
+      "showChangesOf": "Show changes to {name}",
+      "hideChanges": "Hide changes",
+      "publish": "Publish",
+      "publishOf": "Publish {name}",
+      "reject": "Reject",
+      "rejectOf": "Reject {name}",
+      "reason": "Reason (shown to the author)",
+      "open": "Open",
+      "openOf": "Open {name}",
+      "by": "From <name></name>",
+      "new": "New text",
+      "replaces": "Replaces published text",
+      "stale": "Out of date: the text changed since",
+      "publishSelected": "Publish selected",
+      "rejectSelected": "Reject selected",
+      "work": "Work",
+      "allWorks": "All works",
+      "more": "Showing the first {shown} of {total}."
+    },
+    "links": {
+      "title": "{count, plural, one {# song link needs attention} other {# song links need attention}}",
+      "hint": "A chapter was taken down, or verses a song links to are gone. Put the text back, or edit the song’s links.",
+      "verses_missing": "Verses gone",
+      "unavailable": "Chapter not readable",
+      "edit": "Edit song",
+      "editOf": "Edit the song {name}",
+      "text": "Chapter text",
+      "textOf": "Chapter text of {name}"
+    }
   }
 }

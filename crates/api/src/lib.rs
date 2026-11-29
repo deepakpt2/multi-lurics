@@ -13,6 +13,7 @@ pub mod home;
 pub mod images;
 pub mod import;
 pub mod legal;
+pub mod library;
 pub mod localization;
 pub mod lyrics;
 pub mod metadata;
@@ -40,6 +41,7 @@ use entities as ent;
 use home as hm;
 use images as img;
 use import as imp;
+use library as lib;
 use localization as loc;
 use lyrics as lyr;
 use metadata as mdt;
@@ -80,6 +82,9 @@ use utoipa::{Modify, OpenApi};
         ent::suggest, ent::create_proposal, ent::proposal_queue, ent::approve_proposal, ent::reject_proposal,
         ent::merge_entities,
         brw::songs, brw::facet, brw::suggest, brw::index,
+        lib::works, lib::access, lib::sitemap, lib::work, lib::section, lib::create_work, lib::update_work,
+        lib::delete_work, lib::save_edition, lib::create_section, lib::update_section, lib::delete_section,
+        lib::editor, lib::submit, lib::unpublish, lib::queue, lib::decide, lib::revision, lib::import, lib::broken_links,
         hm::home, hm::record_view, hm::pick_state, hm::pick, hm::unpick,
         imp::import_songs, mdt::create_metadata,
         cpt::config, art::list, art::home, art::read, art::create, art::update, art::set_home, art::delete, art::images, art::upload_image, art::delete_image,
@@ -164,6 +169,34 @@ pub fn router(app: App) -> Router {
         .route("/artists/{id}", get(cat::get_artist).patch(cat::update_artist))
         .route("/albums", get(cat::list_albums).post(cat::create_album))
         .route("/albums/{id}", get(cat::get_album).patch(cat::update_album))
+        .layer(axum::middleware::from_fn(middleware::no_store));
+
+    // The Library: what is shown depends on the caller, and a publish must show at once.
+    let library = Router::new()
+        .route("/library", get(lib::works))
+        .route("/library/access", get(lib::access))
+        .route("/library/sitemap", get(lib::sitemap))
+        .route("/library/works", post(lib::create_work))
+        .route(
+            "/library/works/{key}",
+            get(lib::work).patch(lib::update_work).delete(lib::delete_work),
+        )
+        .route("/library/works/{key}/section", get(lib::section))
+        .route("/library/works/{key}/edition", axum::routing::put(lib::save_edition))
+        .route("/library/works/{key}/sections", post(lib::create_section))
+        .route(
+            "/library/works/{key}/import",
+            post(lib::import).layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
+        .route(
+            "/library/sections/{id}",
+            axum::routing::patch(lib::update_section).delete(lib::delete_section),
+        )
+        .route("/library/sections/{id}/text", get(lib::editor).post(lib::submit))
+        .route("/library/sections/{id}/unpublish", post(lib::unpublish))
+        .route("/library/review", get(lib::queue).post(lib::decide))
+        .route("/library/revisions/{id}", get(lib::revision))
+        .route("/library/links", get(lib::broken_links))
         .layer(axum::middleware::from_fn(middleware::no_store));
 
     // Comparison and community: caller-specific or must reflect unpublishing at once.
@@ -368,7 +401,8 @@ pub fn router(app: App) -> Router {
         .merge(legal)
         .merge(lyrics)
         .merge(songs)
-        .merge(staff);
+        .merge(staff)
+        .merge(library);
 
     Router::new()
         .route("/healthz", get(routes::healthz))

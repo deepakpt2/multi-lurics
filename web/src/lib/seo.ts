@@ -1,5 +1,6 @@
 import type { components } from "@/api/schema";
 import { offeredLocales, routing } from "@/i18n/routing";
+import { withoutMarkers } from "./lyric-pages";
 
 export type PublicPage = components["schemas"]["PublicPage"];
 export type PageRef = components["schemas"]["PageRef"];
@@ -7,7 +8,7 @@ export type Scope = "song" | "artist";
 export type Fetched = { kind: "page"; page: PublicPage } | { kind: "moved"; to: PageRef } | { kind: "missing" };
 
 /** Server-side only: where the API lives (the browser goes through the same-origin proxy instead). */
-const apiOrigin = () => process.env.API_ORIGIN ?? "http://127.0.0.1:8787";
+export const apiOrigin = () => process.env.API_ORIGIN ?? "http://127.0.0.1:8787";
 
 /** Public origin used in canonical URLs, hreflang and sitemaps. */
 export function siteUrl(): string {
@@ -107,7 +108,7 @@ export function jsonLd(p: PublicPage): Record<string, unknown> {
       ...(p.raga || p.deity || p.tags.length ? { keywords: [p.raga, p.deity, ...p.tags].filter(Boolean).join(", ") } : {}),
       composer: credited("composer"),
       lyricist: credited("lyricist"),
-      ...(lyrics ? { lyrics: { "@type": "CreativeWork", text: lyrics.body, inLanguage: lyrics.language } } : {}),
+      ...(lyrics ? { lyrics: { "@type": "CreativeWork", text: withoutMarkers(lyrics.body), inLanguage: lyrics.language } } : {}),
       ...(singers.length || p.album
         ? {
             recordedAs: {
@@ -125,7 +126,8 @@ export function jsonLd(p: PublicPage): Record<string, unknown> {
 
 /** First lines of the primary lyric (or the credits) as a plain description. */
 export function describe(p: PublicPage, max = 160): string | undefined {
-  const text = (p.lyrics.find((l) => l.is_primary) ?? p.lyrics[0])?.body.replace(/\s+/g, " ").trim();
+  const body = (p.lyrics.find((l) => l.is_primary) ?? p.lyrics[0])?.body;
+  const text = body && withoutMarkers(body).replace(/\s+/g, " ").trim();
   if (!text) return undefined;
   return [...text].length > max ? `${[...text].slice(0, max - 1).join("").trimEnd()}…` : text;
 }

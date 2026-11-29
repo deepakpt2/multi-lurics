@@ -106,6 +106,78 @@ describe("lyric columns", () => {
   });
 });
 
+describe("long lyrics", () => {
+  const long = [
+    lyric("a", "original", "ml", "== സുപ്രഭാതം ==\nഒന്ന്\n\n== സ്തോത്രം ==\nരണ്ട്\n\n== മംഗളം ==\nമൂന്ന്"),
+    lyric("b", "translation", "en", "one\n\ntwo\n\nthree", "Latn"),
+  ];
+  beforeEach(() => window.history.replaceState(null, "", "/en/song/suprabhatam"));
+  const visible = (text: string) => expect(screen.getByText(text)).toBeVisible();
+  const away = (text: string) => expect(screen.getByText(text)).not.toBeVisible();
+
+  it("shows a page at a time, with all of the text in the page", async () => {
+    show({ lyrics: long });
+    visible("ഒന്ന്");
+    away("രണ്ട്");
+    const [top] = screen.getAllByRole("group", { name: "Pages of the lyrics" });
+    expect(within(top).getByRole("button", { name: "Previous page" })).toBeDisabled();
+    expect(within(top).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "1 of 3 · സുപ്രഭാതം",
+      "2 of 3 · സ്തോത്രം",
+      "3 of 3 · മംഗളം",
+    ]);
+
+    await userEvent.click(within(top).getByRole("button", { name: "Next page" }));
+    visible("രണ്ട്");
+    away("ഒന്ന്");
+    expect(window.location.hash).toBe("#page-2");
+    await userEvent.selectOptions(within(top).getByLabelText("Page"), "2");
+    visible("മൂന്ന്");
+    for (const next of screen.getAllByRole("button", { name: "Next page" })) expect(next).toBeDisabled();
+  });
+
+  it("keeps a translation with the same stanzas on the same page", async () => {
+    show({ lyrics: long });
+    await userEvent.click(screen.getByRole("button", { name: "Add a column" }));
+    await userEvent.selectOptions(within(screen.getByRole("article", { name: "Column 2" })).getByLabelText("Language"), "b");
+    visible("one");
+    away("two");
+    await userEvent.click(screen.getAllByRole("button", { name: "Next page" })[0]);
+    visible("two");
+    visible("രണ്ട്");
+  });
+
+  it("breaks where the lyric with page lines does, whichever is listed first", async () => {
+    show({ lyrics: [lyric("c", "original", "hi", "short", "Deva"), ...long] });
+    await userEvent.selectOptions(screen.getByLabelText("Type"), "translation");
+    await userEvent.selectOptions(screen.getByLabelText("Language"), "b");
+    visible("one");
+    away("two");
+  });
+
+  it("opens on the page its address names", () => {
+    window.history.replaceState(null, "", "/en/song/suprabhatam#page-3");
+    show({ lyrics: long });
+    visible("മൂന്ന്");
+    away("ഒന്ന്");
+  });
+
+  it("can be shown whole, and remembers that", async () => {
+    show({ lyrics: long });
+    await userEvent.click(screen.getByRole("button", { name: "Show all" }));
+    for (const text of ["ഒന്ന്", "രണ്ട്", "മൂന്ന്"]) visible(text);
+    expect(screen.queryByRole("button", { name: "Next page" })).not.toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem(READING_KEY)!)).toMatchObject({ all: true });
+    await userEvent.click(screen.getByRole("button", { name: "Show all" }));
+    away("രണ്ട്");
+  });
+
+  it("a short song has no pages", () => {
+    show();
+    expect(screen.queryByRole("group", { name: "Pages of the lyrics" })).not.toBeInTheDocument();
+  });
+});
+
 describe("reading mode", () => {
   it("shows the lyrics large over everything else, remembers size and colours, and closes with Escape", async () => {
     show();

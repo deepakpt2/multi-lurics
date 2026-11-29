@@ -20,6 +20,7 @@ export default function robots(): MetadataRoute.Robots {
         "/*/change-password",
         "/*/verify-email",
         "/*/moderation",
+        "/*/library-manage",
         "/*/contributions",
         "/*/names",
         "/*/search",

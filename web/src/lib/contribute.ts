@@ -1,5 +1,6 @@
 import type { components } from "@/api/schema";
 import type { Chosen } from "@/components/contribute/name-picker";
+import { passageLabel, type Relation } from "./library";
 
 type S = components["schemas"];
 
@@ -38,6 +39,9 @@ export type Block = {
   revisionId?: string;
 };
 
+/** A link to a passage of the Library. `work` and `path` are the chapter's address; `label` is what the form calls the link. */
+export type DraftPassage = { sectionId: string; work: string; path: string; verseFrom: number | null; verseTo: number | null; relation: Relation; label: string };
+
 /** Everything the song form holds. */
 export type Draft = {
   category: SongType | "";
@@ -60,6 +64,7 @@ export type Draft = {
   raga: Chosen[];
   tags: Chosen[];
   youtube: string;
+  passages: DraftPassage[];
   blocks: Block[];
 };
 
@@ -83,6 +88,7 @@ export const EMPTY_DRAFT: Draft = {
   raga: [],
   tags: [],
   youtube: "",
+  passages: [],
   blocks: [],
 };
 
@@ -164,6 +170,15 @@ export function draftOf(song: S["SongDetail"], lyrics: S["SongLyric"][] = []): D
     raga: named(song.raga),
     tags: song.tags.map((name) => ({ name, saved: true })),
     youtube: song.youtube_id ? `https://youtu.be/${song.youtube_id}` : "",
+    passages: song.passages.map((p) => ({
+      sectionId: p.section_id,
+      work: p.work.slug,
+      path: p.trail[p.trail.length - 1]?.path ?? "",
+      verseFrom: p.verse_from ?? null,
+      verseTo: p.verse_to ?? null,
+      relation: p.relation as Relation,
+      label: passageLabel(p),
+    })),
     blocks: lyrics
       .filter((l) => l.revision_id)
       .map((l) => ({
@@ -220,6 +235,7 @@ function details(d: Draft) {
     raga: d.raga[0]?.name ?? null,
     tags: d.tags.map((t) => t.name),
     youtube: optional(d.youtube),
+    passages: d.passages.map((p) => ({ section_id: p.sectionId, verse_from: p.verseFrom, verse_to: p.verseTo, relation: p.relation })),
   };
 }
 

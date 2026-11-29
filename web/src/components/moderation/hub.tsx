@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { BarChart3, ClipboardList, FileText, Flag, Gavel, GitPullRequest, Image as ImageIcon, Library, ListMusic, Mic2, Scale, SlidersHorizontal, Tags, Trash2, Users, type LucideIcon } from "lucide-react";
+import { BarChart3, BookOpen, ClipboardList, FileText, Flag, Gavel, GitPullRequest, Image as ImageIcon, Library, ListMusic, Mic2, Scale, SlidersHorizontal, Tags, Trash2, Users, type LucideIcon } from "lucide-react";
 import { api, call } from "@/api/client";
 import type { components } from "@/api/schema";
 import { Link } from "@/i18n/navigation";
@@ -58,6 +58,7 @@ export function ModerationHub() {
     { href: "/moderation/entities", icon: GitPullRequest, label: tl("proposalsQueueLink"), waiting: (s) => s.proposals },
     { href: "/moderation/images", icon: ImageIcon, label: t("cards.images"), waiting: (s) => s.images },
     { href: "/moderation/community", icon: Flag, label: t("cards.reports"), waiting: (s) => s.reports + s.appeals },
+    { href: "/library-manage", icon: BookOpen, label: tn("library"), waiting: (s) => s.library + s.library_links },
     { href: "/moderation/legal", icon: Scale, label: t("cards.legal"), waiting: (s) => s.legal_notices },
     { href: "/moderation/removed", icon: Trash2, label: t("cards.removed") },
     { href: "/moderation/terms", icon: Tags, label: t("cards.terms") },

@@ -34,6 +34,7 @@ import { useSession } from "../session";
 import { ProblemAlert } from "../states";
 import { LyricFields } from "./lyric-fields";
 import { NamePicker, type Chosen } from "./name-picker";
+import { PassagePicker, type Copied } from "./passage-picker";
 
 type S = components["schemas"];
 type Language = S["Language"];
@@ -46,7 +47,7 @@ const newDraft = (prefill?: Prefill): Draft => ({ ...EMPTY_DRAFT, ...prefill?.va
 
 /** The form's own fields, as the server names them in field errors. */
 type Field =
-  | "category" | "language" | "title" | "original_title" | "singers" | "composers" | "lyricists" | "album" | "year"
+  | "passages" | "category" | "language" | "title" | "original_title" | "singers" | "composers" | "lyricists" | "album" | "year"
   | "religion" | "deity" | "devotional_form" | "source_work" | "occasions" | "raga" | "tags" | "youtube" | "lyrics";
 const PEOPLE = ["singers", "composers", "lyricists"] as const;
 type NameField = (typeof PEOPLE)[number] | "album";
@@ -180,6 +181,13 @@ export function SongForm({ prefill, saved, onReload }: { prefill?: Prefill; save
   const set = <K extends DraftKey>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
   const setBlock = (key: string, change: Partial<Block>) => setD((x) => ({ ...x, blocks: x.blocks.map((b) => (b.key === key ? { ...b, ...change } : b)) }));
   const [songLanguage, setSongLanguage] = useState<Language | null>(null);
+  /** A passage's text goes into the first set of new lyrics still empty, or a set of its own. */
+  const copyPassage = (c: Copied) =>
+    setD((x) => {
+      const filled = { type: c.type, language: c.language, followsSong: false, script: c.script, body: c.body };
+      const empty = x.blocks.find((b) => !b.contributionId && !b.body.trim());
+      return { ...x, blocks: empty ? x.blocks.map((b) => (b === empty ? { ...b, ...filled } : b)) : [...x.blocks, { ...firstBlock(), ...filled }] };
+    });
   const [done, setDone] = useState<S["SongSaved"] | null>(null);
   // Once a submit was refused, the list of what is missing follows the form as it is filled in.
   const [tried, setTried] = useState(false);
@@ -439,6 +447,13 @@ export function SongForm({ prefill, saved, onReload }: { prefill?: Prefill; save
           )}
           {shown("youtube")}
         </div>
+        <PassagePicker
+          value={d.passages}
+          onChange={(v) => set("passages", v)}
+          readOnly={!!saved && !saved.song.passages_open}
+          onCopy={copyPassage}
+          error={fieldError("passages")}
+        />
       </fieldset>
 
       <fieldset className="contribute-section lyrics-section">

@@ -103,6 +103,7 @@ export function LyricFields({
           onChange={(e) => onChange({ body: e.target.value })}
         />
         <p className="muted small">{tl("bodyHint")}</p>
+        <p className="muted small">{tl("pagesHint")}</p>
       </div>
     </>
   );

@@ -251,7 +251,7 @@ pub struct RevisionDiff {
     pub hunks: Vec<DiffHunk>,
 }
 
-fn hunk(h: Hunk) -> DiffHunk {
+pub(crate) fn hunk(h: Hunk) -> DiffHunk {
     DiffHunk {
         op: match h.op {
             Op::Equal => DiffOp::Equal,

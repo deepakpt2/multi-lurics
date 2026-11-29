@@ -1,0 +1,141 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { getTranslations, setRequestLocale } from "next-intl/server";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Breadcrumbs } from "@/components/breadcrumbs";
+import { Verses } from "@/components/library/chapter";
+import { Contents } from "@/components/library/contents";
+import { EditionNote } from "@/components/library/edition-note";
+import { LibraryTools, ReadingArea } from "@/components/library/reader";
+import { UsedInList } from "@/components/library/used-in";
+import { Link } from "@/i18n/navigation";
+import { fetchSection, fetchWork, isChapter, placeName, sectionName, sectionPath, workPath, type Section, type SectionView } from "@/lib/library";
+import { breadcrumbLd, localeAlternates, safeJson } from "@/lib/seo";
+
+export const dynamic = "force-dynamic";
+
+/** Between a section's number and its name. */
+const COLON = ": ";
+
+type Props = { params: Promise<{ locale: string; work: string; path: string[] }> };
+
+/** "Chapter 2: Sankhya Yoga", with the sections above for a work that has them. */
+function pageTitle(view: SectionView) {
+  const here = view.trail[view.trail.length - 1];
+  const place = placeName(view.work.levels, view.trail);
+  return `${view.work.title}, ${here.title ? `${place}: ${here.title}` : place}`;
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { locale, work, path } = await params;
+  const r = await fetchSection(work, path.join("/"));
+  if (!r.ok) return { robots: { index: false } };
+  const view = r.data;
+  const here = view.trail[view.trail.length - 1];
+  const t = await getTranslations({ locale, namespace: "library" });
+  const title = pageTitle(view);
+  const opening = view.text?.verses[0]?.text.replace(/\s+/g, " ").slice(0, 150);
+  return {
+    title,
+    description: opening ?? t("sectionDescription", { title }),
+    alternates: localeAlternates(locale, sectionPath(view.work.slug, here.path)),
+  };
+}
+
+export default async function Page({ params }: Props) {
+  const { locale, work, path } = await params;
+  setRequestLocale(locale);
+  const result = await fetchSection(work, path.join("/"));
+  if (!result.ok) {
+    if (result.status === 404) notFound();
+    throw new Error(`library API answered ${result.status}`);
+  }
+  const view = result.data;
+  const { work: w, trail, edition } = view;
+  const here = trail[trail.length - 1];
+  const chapter = isChapter(w, here);
+  // The whole work, for the list under a section and for the chapter picker.
+  const all = await fetchWork(work);
+  const sections = all.ok ? all.data.sections : [];
+  const byId = new Map(sections.map((s) => [s.id, s]));
+  const trailOf = (s: Section): Section[] => {
+    const above = s.parent_id ? byId.get(s.parent_id) : undefined;
+    return above ? [...trailOf(above), s] : [s];
+  };
+  const [t, tc] = await Promise.all([getTranslations("library"), getTranslations("breadcrumbs")]);
+  const crumbs = trail.map((s) => ({ label: sectionName(w.levels, s), href: sectionPath(w.slug, s.path) }));
+  const ld = breadcrumbLd(locale, [
+    [tc("home"), ""],
+    [t("title"), "/library"],
+    [w.title, workPath(w.slug)],
+    ...crumbs.map((c) => [c.label, c.href] as [string, string]),
+  ]);
+  const step = (to: Section[] | null | undefined, rel: "prev" | "next") => {
+    if (!to) return <span />;
+    const target = to[to.length - 1];
+    return (
+      <Link href={sectionPath(w.slug, target.path)} rel={rel} className={`button chapter-step ${rel}`}>
+        {rel === "prev" && <ChevronLeft size={18} aria-hidden="true" />}
+        <span>
+          <small>{rel === "prev" ? t("previous") : t("next")}</small>
+          <bdi translate="no">{placeName(w.levels, to)}</bdi>
+        </span>
+        {rel === "next" && <ChevronRight size={18} aria-hidden="true" />}
+      </Link>
+    );
+  };
+  const heading = (
+    <>
+      <h1 translate="no">
+        {sectionName(w.levels, here)}
+        {here.title && (
+          <>
+            {COLON}
+            <bdi>{here.title}</bdi>
+          </>
+        )}
+      </h1>
+      {here.original_title && (
+        <p className="lead" lang={w.language} translate="no">
+          <bdi>{here.original_title}</bdi>
+        </p>
+      )}
+    </>
+  );
+  return (
+    <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJson(ld) }} />
+      <Breadcrumbs items={[{ label: t("title"), href: "/library" }, { label: <bdi translate="no">{w.title}</bdi>, href: workPath(w.slug) }, ...crumbs]} />
+      {chapter ? (
+        <article className="reader">
+          {heading}
+          <LibraryTools work={w.slug} chapterId={here.id} />
+          {view.text ? (
+            <ReadingArea
+              key={here.path}
+              work={w.slug}
+              here={{ path: here.path, label: placeName(w.levels, trail) }}
+              chapters={sections.filter((s) => s.published).map((s) => ({ path: s.path, label: placeName(w.levels, trailOf(s)) }))}
+            >
+              <Verses preamble={view.text.preamble} verses={view.text.verses} lang={edition?.language} dir={edition?.dir} usedIn={view.used_in} />
+            </ReadingArea>
+          ) : (
+            <p className="muted">{t("noText")}</p>
+          )}
+          <nav className="chapter-nav" aria-label={t("chapterNav")}>
+            {step(view.previous, "prev")}
+            {step(view.next, "next")}
+          </nav>
+          <UsedInList songs={view.used_in} />
+          <EditionNote edition={edition} />
+        </article>
+      ) : (
+        <>
+          {heading}
+          <LibraryTools work={w.slug} />
+          <Contents work={w} sections={sections} parent={here.id} />
+        </>
+      )}
+    </>
+  );
+}

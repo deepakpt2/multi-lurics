@@ -92,6 +92,8 @@ pub struct Page {
     pub occasions: Vec<String>,
     /// The YouTube video id of a song.
     pub youtube_id: Option<String>,
+    /// Song only: the Library passages it links to that can be read.
+    pub passages: Vec<crate::passages::Passage>,
     /// Song only: the pages its metadata leads to.
     pub browse: Vec<crate::browse::ValueLink>,
     pub related: Vec<Related>,
@@ -336,6 +338,11 @@ pub async fn page(app: &App, scope: &str, locale: &str, slug: &str) -> Result<Op
     } else {
         Vec::new()
     };
+    let passages = if is_song {
+        crate::passages::public_of_song(&mut conn, id).await?
+    } else {
+        Vec::new()
+    };
     drop(conn);
     let browse = if is_song {
         crate::browse::song_values(app, id).await?
@@ -365,6 +372,7 @@ pub async fn page(app: &App, scope: &str, locale: &str, slug: &str) -> Result<Op
         source_work: core.source_work,
         occasions: core.occasions,
         youtube_id: core.youtube_id,
+        passages,
         browse,
         related,
         credits,

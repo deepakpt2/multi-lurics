@@ -9,6 +9,7 @@ use crate::catalogue::{self as cat, check_version, fillable, not_found, record, 
 use crate::localization::{self as loc, Listed, LocalizationInput, Names};
 use crate::lyrics::{self, ContributionInput, RevisionInput};
 use crate::pagination::{self, Cursor};
+use crate::passages::{self, Passage, PassageInput};
 use crate::{authz, App, AppError, RequestMeta};
 use domain::catalogue::{self as dc, AlbumKind, CreditRole};
 use domain::localization::EntityType;
@@ -16,6 +17,7 @@ use domain::lyrics::ContributionType;
 use domain::{Principal, Role, Violations};
 use infrastructure::catalogue::{self as repo, *};
 use infrastructure::lyrics::{self as lyr_repo, ContributionRow};
+use infrastructure::passages::{self as passage_repo, PassageData};
 use infrastructure::AppTx;
 use sqlx::PgConnection;
 use std::collections::{HashMap, HashSet};
@@ -73,6 +75,8 @@ pub struct SongInput {
     pub tags: Option<Vec<String>>,
     /// A YouTube link or video id; only the id is kept.
     pub youtube: Option<Option<String>>,
+    /// Links to passages of the Library; the list replaces the song's links when present.
+    pub passages: Option<Vec<PassageInput>>,
 }
 
 /// One set of lyrics. With a `contribution_id` it is a new revision of that lyric, otherwise a new lyric.
@@ -101,6 +105,10 @@ pub struct SongDetail {
     /// Whether the viewer may change what is already filled in.
     pub can_edit: bool,
     pub names: Names,
+    /// Links to the Library. Someone who may not edit sees only those that can be read.
+    pub passages: Vec<Passage>,
+    /// Whether the viewer may give the song its links: it has none, or they may change them.
+    pub passages_open: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -684,6 +692,36 @@ async fn write_lyrics(
     Ok(())
 }
 
+async fn save_passages(
+    conn: &mut PgConnection,
+    p: &Principal,
+    meta: &RequestMeta,
+    song: Uuid,
+    before: &[PassageData],
+    after: &[PassageData],
+) -> Result<(), AppError> {
+    passage_repo::replace(conn, song, after, p.user_id).await?;
+    let listed = |l: &[PassageData]| {
+        snapshot(
+            &l.iter()
+                .map(|x| (x.section_id, x.verse_from, x.verse_to, x.relation.clone()))
+                .collect::<Vec<_>>(),
+        )
+    };
+    record(
+        conn,
+        p,
+        meta,
+        "song.passages_changed",
+        "song",
+        song,
+        listed(before),
+        listed(after),
+    )
+    .await?;
+    Ok(())
+}
+
 /// Brings the song's page address up to date with its English name, in the same transaction as the
 /// change, so the link handed back works at once.
 async fn address(conn: &mut PgConnection, id: Uuid) -> Result<String, AppError> {
@@ -699,6 +737,7 @@ pub(crate) async fn check_new(app: &App, i: &SongInput, blocks: &[LyricInput]) -
     let mut v = Violations::default();
     let (_, language) = validate(&mut conn, &mut v, i, None).await?;
     check_blocks(&mut conn, &mut v, blocks, language.as_ref()).await?;
+    passages::check(&mut conn, &mut v, i.passages.as_deref().unwrap_or_default(), &[]).await?;
     Ok(v.finish()?)
 }
 
@@ -722,6 +761,7 @@ pub async fn save_new(
             if blocks.iter().any(|b| b.contribution_id.is_some()) {
                 v.push("lyrics", "not_allowed");
             }
+            let links = passages::check(&mut tx, &mut v, i.passages.as_deref().unwrap_or_default(), &[]).await?;
             v.finish()?;
             let mut d = data.expect("valid when no violations");
             repo::lock_names(&mut tx).await?;
@@ -756,6 +796,9 @@ pub async fn save_new(
                     snapshot(&credits),
                 )
                 .await?;
+            }
+            if !links.is_empty() {
+                save_passages(&mut tx, p, meta, row.id, &[], &links).await?;
             }
             let mut saved = Saved {
                 id: row.id,
@@ -863,7 +906,13 @@ pub async fn update(
             let mut v = Violations::default();
             let (data, language) = validate(&mut tx, &mut v, &i, Some(&cur)).await?;
             check_blocks(&mut tx, &mut v, &blocks, language.as_ref()).await?;
+            let linked = passages::data_of(&passage_repo::of_song(&mut tx, id).await?);
+            let links = match &i.passages {
+                Some(given) => Some(passages::check(&mut tx, &mut v, given, &linked).await?),
+                None => None,
+            };
             v.finish()?;
+            let links = links.filter(|l| *l != linked);
             let mut d = data.expect("valid when no violations");
             repo::lock_names(&mut tx).await?;
             match &i.album {
@@ -887,12 +936,13 @@ pub async fn update(
             let (d, terms) = canonical_spellings(&mut tx, d, p.user_id).await?;
             // Anyone signed in may add what is missing; changing what is there is for the creator and
             // moderators. A refusal rolls back everything, including records made for typed names.
-            if !editor && (!fills(&cur.data(), &d) || !fills_credits(&before, &after)) {
+            let relinked = links.is_some() && !linked.is_empty();
+            if !editor && (!fills(&cur.data(), &d) || !fills_credits(&before, &after) || relinked) {
                 return Err(AppError::Forbidden);
             }
             let details_changed = d != cur.data();
             let credits_changed = !same_credits(&before, &after);
-            if details_changed || credits_changed {
+            if details_changed || credits_changed || links.is_some() {
                 let row = repo::update_song(&mut tx, id, &d, &terms).await?;
                 if details_changed {
                     record(
@@ -921,6 +971,9 @@ pub async fn update(
                     )
                     .await?;
                 }
+            }
+            if let Some(links) = &links {
+                save_passages(&mut tx, p, meta, id, &linked, links).await?;
             }
             let mut saved = Saved {
                 id,
@@ -1024,7 +1077,14 @@ pub async fn get(app: &App, viewer: Option<&Principal>, id: Uuid, lang: Option<&
     }
     let names = cat::resolve_names(&mut conn, lang, &refs).await?;
     let can_edit = viewer.is_some_and(|p| authz::is_editor(p, song.created_by));
+    let mut links = passages::of_song(&mut conn, id).await?;
+    let passages_open = viewer.is_some() && (can_edit || links.is_empty());
+    if !can_edit {
+        links.retain(|l| l.row.status != "unavailable");
+    }
     Ok(SongDetail {
+        passages: links,
+        passages_open,
         song,
         credits,
         can_edit,

@@ -429,6 +429,14 @@ button.link { background: none; border: 0; padding: 0; color: inherit; text-deco
 .lyric-pane-tools a.icon-button { color: inherit; }
 .lyric-pane-empty { padding-block: 1rem; }
 .lyric-pane-position { text-align: center; margin-block: 0.25rem 0; }
+.lyric-pages-bar, .lyric-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.5rem; }
+.lyric-pages-bar { margin-block-end: 0.5rem; }
+.lyric-panes-wrap > .lyric-pager { margin-block: 0.25rem; }
+.lyric-pager select { min-inline-size: 0; max-inline-size: min(60vw, 24rem); min-block-size: 2.25rem; padding-inline: 0.5rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; }
+.lyric-pages-bar > [aria-pressed="true"] { border-color: var(--accent); }
+.lyric-page-name { margin-block: 0.75rem 0; font-size: 1.05rem; font-weight: 700; text-align: start; }
+/* Printed, or without scripts, a long text is whole. */
+@media print, (scripting: none) { .lyric-page[hidden] { display: block; } .lyric-pager, .lyric-pages-bar { display: none; } }
 @media (min-width: 48rem) { .lyric-pane-position { display: none; } }
 .full-lyrics { }
 
@@ -817,3 +825,69 @@ body:has(.browse-shell) { background: var(--surface); }
   .song-panels > .song-panel:first-child { grid-column: 1; grid-row: 1 / -1; }
   .song-panels > .song-panel:first-child .song-info-body { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---------- the Library ---------- */
+.work-list { list-style: none; margin: 1rem 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr)); gap: 0.75rem; }
+.work-card { display: grid; gap: 0.35rem; justify-items: start; block-size: 100%; align-content: start; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--fg); text-decoration: none; }
+.work-card:hover { border-color: var(--accent); }
+.work-card .badge { margin: 0; }
+.work-title { font-size: 1.2rem; font-weight: 700; }
+.work-description, .work-about { white-space: pre-line; }
+.work-about { max-inline-size: 70ch; }
+.chapter-grid { list-style: none; margin: 0.75rem 0 1.25rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(14rem, 100%), 1fr)); gap: 0.5rem; }
+.chapter-link { display: grid; align-content: start; block-size: 100%; padding: 0.6rem 0.8rem; border: 1px solid var(--border); border-radius: var(--radius); color: var(--fg); text-decoration: none; }
+.chapter-link:hover { border-color: var(--accent); background: var(--accent-soft); }
+.chapter-link .section-number { font-size: 0.82rem; color: var(--muted); }
+.chapter-link .section-title { font-weight: 600; }
+.section-heading { font-size: 1.15rem; margin-block: 1rem 0; }
+.section-heading a { display: inline-flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline; text-decoration: none; }
+.section-heading .section-original { font-weight: 400; color: var(--muted); }
+.reader-tools { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; justify-content: space-between; margin-block: 0.75rem; padding-block: 0.5rem; border-block: 1px solid var(--border); }
+.reader-tools label { display: flex; align-items: center; gap: 0.5rem; min-inline-size: 0; flex: 1 1 12rem; }
+.reader-tools select { font: inherit; min-inline-size: 0; max-inline-size: 22rem; flex: 1; padding: 0.4rem 0.6rem; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: inherit; }
+.reader-tools [role="group"] { display: flex; gap: 0.4rem; }
+.reader-tools .button svg { margin: 0; }
+.reader-text { line-height: 1.9; }
+.verse-preamble { white-space: pre-line; text-align: center; color: var(--muted); }
+/* A chapter spans the page; wide screens set the verses side by side (1 2, then 3 4), so lines stay readable. */
+.verses ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(40rem, 100%), 1fr)); column-gap: 2rem; align-items: start; }
+.verse { display: grid; grid-template-columns: 3.2rem minmax(0, 1fr); column-gap: 0.5rem; align-items: baseline; padding: 0.35rem 0.5rem; border-radius: 10px; scroll-margin-block-start: 1rem; }
+.verse:target, .verse:has(.verse-anchor:target) { background: var(--accent-soft); }
+.verse-anchor { position: absolute; }
+.verse-number { grid-row: 1; grid-column: 1; font-size: 0.8rem; color: var(--sage); text-decoration: none; font-variant-numeric: tabular-nums; }
+.verse p { grid-row: 1; grid-column: 2; margin: 0; white-space: pre-line; }
+.chapter-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-block: 1.5rem; }
+.chapter-step { display: flex; align-items: center; gap: 0.5rem; min-inline-size: 0; }
+.chapter-step span { display: grid; min-inline-size: 0; flex: 1; }
+.chapter-step small { color: var(--muted); }
+.chapter-step.prev { text-align: start; }
+.chapter-step.next { text-align: end; }
+.chapter-step svg:dir(rtl) { transform: scaleX(-1); }
+.edition-note { margin-block-start: 2rem; padding-block-start: 0.75rem; border-block-start: 1px solid var(--border); font-size: 0.85rem; color: var(--muted); overflow-wrap: anywhere; }
+.edition-note p { margin: 0.15rem 0; }
+.panel { padding: 0.75rem 1rem; margin-block: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius); }
+details.panel > summary { cursor: pointer; font-weight: 600; }
+details.panel[open] > summary { margin-block-end: 0.75rem; }
+.manage-list, .section-rows, .review-list { list-style: none; margin: 0.5rem 0; padding: 0; }
+.manage-list li { display: flex; flex-wrap: wrap; gap: 0.4rem 0.75rem; align-items: baseline; padding-block: 0.5rem; border-block-end: 1px solid var(--border); }
+.section-rows li { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; align-items: center; justify-content: space-between; padding-block: 0.5rem; border-block-end: 1px solid var(--border); }
+.section-label { display: flex; flex-wrap: wrap; gap: 0.3rem 0.6rem; align-items: baseline; min-inline-size: 0; }
+.review-item { padding: 0.75rem 1rem; margin-block: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius); }
+.review-item h3 { margin-block: 0.25rem; font-size: 1.05rem; }
+.chapter-input { inline-size: 100%; resize: vertical; line-height: 1.8; }
+
+/* Links between songs and Library passages. */
+.song-passages, .passage-chosen { list-style: none; padding: 0; margin-block: 0.5rem; display: grid; gap: 0.5rem; }
+.song-passages > li { padding: 0.6rem 0.9rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.song-passages p { margin-block: 0.15rem; }
+.passage-text { list-style: none; padding: 0; margin-block: 0.5rem 0; max-block-size: 24rem; overflow: auto; }
+.passage-text li { display: grid; grid-template-columns: minmax(2.5rem, max-content) 1fr; gap: 0.5rem; }
+.passage-text p { white-space: pre-wrap; margin-block: 0 0.75rem; }
+.passage-picker { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.5rem 0.9rem; margin-block: 0.75rem; min-inline-size: 0; }
+.passage-chosen li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.passage-chosen select { min-block-size: 2.25rem; padding-inline: 0.5rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; }
+.passage-adder { display: grid; gap: 0.6rem; margin-block-start: 0.75rem; }
+.passage-adder > * { margin-block: 0; }
+.passage-verses { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); gap: 0 0.75rem; }
+.verse-songs { grid-column: 2; justify-self: start; display: inline-flex; align-items: center; gap: 0.2rem; font-size: 0.8rem; margin-block-start: 0.2rem; text-decoration: none; }
+.used-in { margin-block-start: 1.5rem; scroll-margin-block-start: 5rem; }

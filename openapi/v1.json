@@ -6738,6 +6738,1221 @@
         ]
       }
     },
+    "/api/v1/library": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_works",
+        "responses": {
+          "200": {
+            "description": "Works with something to read, by title. Those who may send text also see empty works; moderators also hidden ones.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryWorks"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/library/access": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_access",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryAccess"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/library/links": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_broken_links",
+        "responses": {
+          "200": {
+            "description": "Song links whose chapter or verses can no longer be read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryBrokenLinks"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/library/review": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_queue",
+        "parameters": [
+          {
+            "name": "work",
+            "in": "query",
+            "description": "Only this work.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryQueue"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_decide",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryDecide"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One outcome per revision; one that fails does not stop the others.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryDecided"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/library/revisions/{id}": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_revision",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryRevisionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Also for someone else's revision, unless a moderator asks.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/library/sections/{id}": {
+      "delete": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_delete_section",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`section_in_use`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_update_section",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibrarySectionUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "`path` holds the section's own step only.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibrarySection"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/library/sections/{id}/text": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_editor",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryEditor"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not send text.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a chapter.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_submit_text",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryTextSubmit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryTextSubmitted"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`stale_revision`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "For `body`: `no_verses`, `verse_order`, `empty_verse`, `verse_out_of_range`, `unchanged`…",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/library/sections/{id}/unpublish": {
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_unpublish",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The chapter's text is no longer public; its history stays."
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`no_published_text`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/library/sitemap": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_sitemap",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Zero-based page of `page_size` entries.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every public work and section page, in a stable order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibrarySitemap"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/library/works": {
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_create_work",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryWorkCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryWork"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/library/works/{key}": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_work",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The work's slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryWorkView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_delete_work",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The work's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`has_text`: hide it instead.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_update_work",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The work's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryWorkUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryWork"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`version_conflict`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/library/works/{key}/edition": {
+      "put": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_save_edition",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The work's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryEditionSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryEdition"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/library/works/{key}/import": {
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_import",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The work's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One result per entry, in order. A failed one does not stop the others.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryImported"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Moderators and admins only.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Including `edition`: `required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/library/works/{key}/section": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_section",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The work's slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "description": "Slugs from the outermost section down, joined with `/`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibrarySectionView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/library/works/{key}/sections": {
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_create_section",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The work's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibrarySectionCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "`path` holds the new section's own step only.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibrarySection"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/localizations/{id}": {
       "get": {
         "tags": [
@@ -14180,6 +15395,1262 @@
           }
         }
       },
+      "LibraryAccess": {
+        "type": "object",
+        "description": "What the caller may do in the Library.",
+        "required": [
+          "can_manage",
+          "can_submit"
+        ],
+        "properties": {
+          "can_manage": {
+            "type": "boolean",
+            "description": "Works, sections, editions, import and review."
+          },
+          "can_submit": {
+            "type": "boolean",
+            "description": "Sending chapter text."
+          }
+        }
+      },
+      "LibraryAction": {
+        "type": "string",
+        "enum": [
+          "publish",
+          "reject"
+        ]
+      },
+      "LibraryBrokenLink": {
+        "type": "object",
+        "description": "A link that no longer leads where it did.",
+        "required": [
+          "song_id",
+          "slug",
+          "title",
+          "passage"
+        ],
+        "properties": {
+          "passage": {
+            "$ref": "#/components/schemas/LibraryPassage"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "song_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "LibraryBrokenLinks": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryBrokenLink"
+            },
+            "description": "By song name; the first 200."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "LibraryDecide": {
+        "type": "object",
+        "required": [
+          "revision_ids",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/LibraryAction"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revision_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "At most 200."
+          }
+        }
+      },
+      "LibraryDecided": {
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryDecision"
+            }
+          }
+        }
+      },
+      "LibraryDecision": {
+        "type": "object",
+        "required": [
+          "revision_id",
+          "outcome"
+        ],
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/LibraryOutcome"
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "LibraryEdition": {
+        "type": "object",
+        "description": "Which text of the work this is, and where it came from.",
+        "required": [
+          "id",
+          "type",
+          "language",
+          "script",
+          "dir",
+          "name",
+          "source",
+          "licence"
+        ],
+        "properties": {
+          "dir": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "language": {
+            "type": "string"
+          },
+          "licence": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "script": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "description": "`original`, `translation` or `transliteration`."
+          }
+        }
+      },
+      "LibraryEditionSave": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "default": ""
+          },
+          "licence": {
+            "type": "string",
+            "description": "The terms it may be used on. Required and shown with the text.",
+            "default": ""
+          },
+          "name": {
+            "type": "string",
+            "default": ""
+          },
+          "script": {
+            "type": "string",
+            "description": "The language's usual script when blank.",
+            "default": ""
+          },
+          "source": {
+            "type": "string",
+            "description": "Where the text was taken from. Required and shown with the text.",
+            "default": ""
+          },
+          "type": {
+            "type": "string",
+            "description": "`original`, `translation` or `transliteration`.",
+            "default": ""
+          }
+        }
+      },
+      "LibraryEditor": {
+        "type": "object",
+        "description": "What is needed to write a chapter's text.",
+        "required": [
+          "work",
+          "trail",
+          "history",
+          "access"
+        ],
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/LibraryAccess"
+          },
+          "edition": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LibraryEdition"
+              }
+            ]
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryRevision"
+            },
+            "description": "Newest first, without text. Moderators see everyone's; others their own and the published one."
+          },
+          "mine_pending": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LibraryRevision",
+                "description": "The caller's own text still waiting for review."
+              }
+            ]
+          },
+          "published": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LibraryRevision"
+              }
+            ]
+          },
+          "trail": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibrarySection"
+            }
+          },
+          "work": {
+            "$ref": "#/components/schemas/LibraryWork"
+          }
+        }
+      },
+      "LibraryImport": {
+        "type": "object",
+        "required": [
+          "chapters"
+        ],
+        "properties": {
+          "chapters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryImportEntry"
+            },
+            "description": "At most 100 per request, outer sections before their parts."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Check everything and report, but write nothing."
+          },
+          "publish": {
+            "type": "boolean",
+            "description": "Publish at once (where the policy lets the caller) instead of leaving the text for review."
+          }
+        }
+      },
+      "LibraryImportEntry": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "Section numbers from the outermost level down."
+          },
+          "preamble": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Lines before the first verse."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryImportVerse"
+            },
+            "description": "Empty to only name a section."
+          }
+        }
+      },
+      "LibraryImportProblem": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "A stable code the web app turns into a message."
+          },
+          "verse": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The verse as the file numbers it."
+          }
+        }
+      },
+      "LibraryImportResult": {
+        "type": "object",
+        "required": [
+          "path",
+          "status",
+          "verses",
+          "problems"
+        ],
+        "properties": {
+          "path": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryImportProblem"
+            }
+          },
+          "status": {
+            "$ref": "#/components/schemas/LibraryImportStatus"
+          },
+          "verses": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "LibraryImportStatus": {
+        "type": "string",
+        "enum": [
+          "would_create",
+          "would_update",
+          "published",
+          "pending",
+          "named",
+          "unchanged",
+          "failed"
+        ]
+      },
+      "LibraryImportVerse": {
+        "type": "object",
+        "required": [
+          "number",
+          "text"
+        ],
+        "properties": {
+          "number": {
+            "type": "string",
+            "description": "`12`, or `3-4` for verses printed together."
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "LibraryImported": {
+        "type": "object",
+        "required": [
+          "dry_run",
+          "results"
+        ],
+        "properties": {
+          "dry_run": {
+            "type": "boolean"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryImportResult"
+            }
+          }
+        }
+      },
+      "LibraryOutcome": {
+        "type": "string",
+        "enum": [
+          "done",
+          "stale",
+          "not_pending",
+          "not_found"
+        ]
+      },
+      "LibraryPassage": {
+        "type": "object",
+        "description": "A song's link to a passage, with where it leads.",
+        "required": [
+          "section_id",
+          "relation",
+          "status",
+          "work",
+          "trail"
+        ],
+        "properties": {
+          "relation": {
+            "type": "string",
+            "description": "`uses`, `based_on` or `retells`."
+          },
+          "section_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "description": "`ok`; `verses_missing` when a linked verse number is gone (the link then leads to the chapter);\n`unavailable` when the chapter cannot be read (only the song's editors are told of it)."
+          },
+          "trail": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibrarySection"
+            },
+            "description": "The chapter and the sections above it, outermost first."
+          },
+          "verse_from": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "verse_to": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "work": {
+            "$ref": "#/components/schemas/LibraryWork"
+          }
+        }
+      },
+      "LibraryQueue": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryWaiting"
+            },
+            "description": "By work, then reading order; at most 500."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "LibraryRevision": {
+        "type": "object",
+        "required": [
+          "id",
+          "created_by_name",
+          "created_at",
+          "status",
+          "is_current"
+        ],
+        "properties": {
+          "base_revision_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The published revision it was written against."
+          },
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The text; left out of history entries."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "decision_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_current": {
+            "type": "boolean",
+            "description": "This is what the public reads now."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/LibraryRevisionStatus"
+          }
+        }
+      },
+      "LibraryRevisionStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "published",
+          "rejected",
+          "superseded"
+        ]
+      },
+      "LibraryRevisionView": {
+        "type": "object",
+        "required": [
+          "revision",
+          "changes"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiffHunk"
+            },
+            "description": "From the published text to this one, line by line."
+          },
+          "current": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LibraryRevision",
+                "description": "What is published now."
+              }
+            ]
+          },
+          "revision": {
+            "$ref": "#/components/schemas/LibraryRevision"
+          }
+        }
+      },
+      "LibrarySection": {
+        "type": "object",
+        "required": [
+          "id",
+          "depth",
+          "number",
+          "path",
+          "published",
+          "pending"
+        ],
+        "properties": {
+          "depth": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 for the outermost level; the number of levels for a chapter."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "path": {
+            "type": "string",
+            "description": "Its page is `/{locale}/library/{work}/{path}`."
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Revisions waiting for review; zero unless the caller is a moderator."
+          },
+          "published": {
+            "type": "boolean",
+            "description": "A chapter whose text the public can read."
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "LibrarySectionCreate": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The next free number when left out."
+          },
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The section this one is part of; none for the outermost level."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "LibrarySectionUpdate": {
+        "type": "object",
+        "description": "Fields left out are unchanged; `null` clears a title. The address stays.",
+        "properties": {
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "LibrarySectionView": {
+        "type": "object",
+        "required": [
+          "work",
+          "trail",
+          "children",
+          "used_in",
+          "access"
+        ],
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/LibraryAccess"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibrarySection"
+            },
+            "description": "Its parts; empty for a chapter."
+          },
+          "edition": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LibraryEdition"
+              }
+            ]
+          },
+          "next": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LibrarySection"
+            },
+            "description": "The chapter after, as its trail."
+          },
+          "previous": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LibrarySection"
+            },
+            "description": "The chapter before, as its trail."
+          },
+          "text": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LibraryText",
+                "description": "A chapter's published text."
+              }
+            ]
+          },
+          "trail": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibrarySection"
+            },
+            "description": "The sections above this one, outermost first, then this one."
+          },
+          "used_in": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryUsedIn"
+            },
+            "description": "Songs that link to this chapter, by verse; the first 200."
+          },
+          "work": {
+            "$ref": "#/components/schemas/LibraryWork"
+          }
+        }
+      },
+      "LibrarySitemap": {
+        "type": "object",
+        "required": [
+          "total",
+          "page_size",
+          "pages",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibrarySitemapItem"
+            }
+          },
+          "page_size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pages": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "LibrarySitemapItem": {
+        "type": "object",
+        "required": [
+          "path",
+          "lastmod"
+        ],
+        "properties": {
+          "lastmod": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "path": {
+            "type": "string",
+            "description": "The page is `/{locale}/library/{path}`."
+          }
+        }
+      },
+      "LibraryText": {
+        "type": "object",
+        "required": [
+          "revision_id",
+          "verses"
+        ],
+        "properties": {
+          "preamble": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Lines before the first verse."
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "verses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryVerse"
+            }
+          }
+        }
+      },
+      "LibraryTextSubmit": {
+        "type": "object",
+        "properties": {
+          "base_revision_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The published revision this was written against; `null` for a chapter with none."
+          },
+          "body": {
+            "type": "string",
+            "description": "The whole chapter. A line starting `[12]` or `[3-4]` begins a verse."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "LibraryTextSubmitted": {
+        "type": "object",
+        "required": [
+          "revision_id",
+          "published"
+        ],
+        "properties": {
+          "published": {
+            "type": "boolean",
+            "description": "`false`: it waits for review."
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "LibraryUsedIn": {
+        "type": "object",
+        "description": "A song that links to a chapter.",
+        "required": [
+          "song_id",
+          "slug",
+          "title",
+          "relation"
+        ],
+        "properties": {
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "relation": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string",
+            "description": "The song's page is `/{locale}/song/{slug}`."
+          },
+          "song_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "verse_from": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "verse_to": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "LibraryVerse": {
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "text"
+        ],
+        "properties": {
+          "from": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "text": {
+            "type": "string"
+          },
+          "to": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The same as `from`, except for verses printed together.",
+            "minimum": 0
+          }
+        }
+      },
+      "LibraryWaiting": {
+        "type": "object",
+        "required": [
+          "revision_id",
+          "work",
+          "trail",
+          "created_by_name",
+          "created_at",
+          "replaces",
+          "stale"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "replaces": {
+            "type": "boolean",
+            "description": "The chapter already has published text."
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "The published text changed after this was written: it can only be rejected."
+          },
+          "trail": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibrarySection"
+            },
+            "description": "The chapter and the sections above it."
+          },
+          "work": {
+            "$ref": "#/components/schemas/LibraryWork"
+          }
+        }
+      },
+      "LibraryWork": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "language",
+          "levels",
+          "hidden",
+          "version",
+          "chapters"
+        ],
+        "properties": {
+          "chapters": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Chapters the public can read."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "Hidden from everyone but moderators."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "language": {
+            "type": "string",
+            "description": "The language the work was composed in."
+          },
+          "levels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What each level is called, outermost first; the last is the chapter."
+          },
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "religion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": "string",
+            "description": "The work's page is `/{locale}/library/{slug}`."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name in English."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "LibraryWorkCreate": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "language": {
+            "type": "string",
+            "description": "The language the work was composed in: `sa`, `san`…"
+          },
+          "levels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What each level is called, outermost first, e.g. `[\"Chapter\"]` or `[\"Kanda\", \"Sarga\"]`."
+          },
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "religion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "The name in English; it makes the page address."
+          }
+        }
+      },
+      "LibraryWorkUpdate": {
+        "type": "object",
+        "description": "Fields left out are unchanged; `null` clears an optional one.",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Hide the work from everyone but moderators, or show it again."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "levels": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "religion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "LibraryWorkView": {
+        "type": "object",
+        "required": [
+          "work",
+          "sections",
+          "access"
+        ],
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/LibraryAccess"
+          },
+          "edition": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LibraryEdition"
+              }
+            ]
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibrarySection"
+            },
+            "description": "In reading order, each section followed by its parts."
+          },
+          "work": {
+            "$ref": "#/components/schemas/LibraryWork"
+          }
+        }
+      },
+      "LibraryWorks": {
+        "type": "object",
+        "required": [
+          "items",
+          "access"
+        ],
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/LibraryAccess"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryWork"
+            }
+          }
+        }
+      },
       "LimitsDoc": {
         "type": "object",
         "required": [
@@ -14861,7 +17332,9 @@
           "translations",
           "aliases",
           "legal_notices",
-          "legal_appeals"
+          "legal_appeals",
+          "library",
+          "library_links"
         ],
         "properties": {
           "aliases": {
@@ -14888,6 +17361,16 @@
           "legal_notices": {
             "type": "integer",
             "format": "int64"
+          },
+          "library": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Library chapter text waiting for review."
+          },
+          "library_links": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Links from songs to Library passages that no longer lead where they did."
           },
           "lyrics": {
             "type": "integer",
@@ -15440,6 +17923,40 @@
           }
         }
       },
+      "PassageLink": {
+        "type": "object",
+        "description": "A song's link to a passage, as it is sent.",
+        "required": [
+          "section_id"
+        ],
+        "properties": {
+          "relation": {
+            "type": "string",
+            "description": "`uses`, `based_on` or `retells`."
+          },
+          "section_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The chapter."
+          },
+          "verse_from": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Leave out both verse numbers for the whole chapter."
+          },
+          "verse_to": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The same as `verse_from` when left out."
+          }
+        }
+      },
       "PasswordChange": {
         "type": "object",
         "required": [
@@ -15883,6 +18400,7 @@
           "title",
           "tags",
           "occasions",
+          "passages",
           "browse",
           "related",
           "credits",
@@ -15995,6 +18513,13 @@
               "null"
             ],
             "description": "Song only: its name in its own language."
+          },
+          "passages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryPassage"
+            },
+            "description": "Song only: the Library passages it links to that can be read."
           },
           "raga": {
             "type": [
@@ -17359,6 +19884,13 @@
             ],
             "description": "The song's name in its own language. Required unless that language is English."
           },
+          "passages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PassageLink"
+            },
+            "description": "Links to passages of the Library, at most 20."
+          },
           "raga": {
             "type": [
               "string",
@@ -17419,7 +19951,9 @@
             "type": "object",
             "required": [
               "credits",
-              "can_edit"
+              "can_edit",
+              "passages",
+              "passages_open"
             ],
             "properties": {
               "album": {
@@ -17442,6 +19976,17 @@
                   "$ref": "#/components/schemas/Credit"
                 },
                 "description": "Singers, music directors (`composer`) and lyricists."
+              },
+              "passages": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LibraryPassage"
+                },
+                "description": "Links to the Library. Someone who may not edit sees only those that can be read."
+              },
+              "passages_open": {
+                "type": "boolean",
+                "description": "Whether the caller may give the song its links: it has none, or the caller may change them."
               }
             }
           }
@@ -17674,6 +20219,16 @@
               "string",
               "null"
             ]
+          },
+          "passages": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PassageLink"
+            },
+            "description": "Links to passages of the Library; the list replaces the old one."
           },
           "raga": {
             "type": [

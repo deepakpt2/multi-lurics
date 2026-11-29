@@ -1217,6 +1217,246 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["library_works"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["library_access"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["library_broken_links"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["library_queue"];
+        put?: never;
+        post: operations["library_decide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/revisions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["library_revision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/sections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["library_delete_section"];
+        options?: never;
+        head?: never;
+        patch: operations["library_update_section"];
+        trace?: never;
+    };
+    "/api/v1/library/sections/{id}/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["library_editor"];
+        put?: never;
+        post: operations["library_submit_text"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/sections/{id}/unpublish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["library_unpublish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/sitemap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["library_sitemap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/works": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["library_create_work"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/works/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["library_work"];
+        put?: never;
+        post?: never;
+        delete: operations["library_delete_work"];
+        options?: never;
+        head?: never;
+        patch: operations["library_update_work"];
+        trace?: never;
+    };
+    "/api/v1/library/works/{key}/edition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["library_save_edition"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/works/{key}/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["library_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/works/{key}/section": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["library_section"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/works/{key}/sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["library_create_section"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/localizations/{id}": {
         parameters: {
             query?: never;
@@ -3137,6 +3377,389 @@ export interface components {
             min: number;
             name: string;
         };
+        /** @description What the caller may do in the Library. */
+        LibraryAccess: {
+            /** @description Works, sections, editions, import and review. */
+            can_manage: boolean;
+            /** @description Sending chapter text. */
+            can_submit: boolean;
+        };
+        /** @enum {string} */
+        LibraryAction: "publish" | "reject";
+        /** @description A link that no longer leads where it did. */
+        LibraryBrokenLink: {
+            passage: components["schemas"]["LibraryPassage"];
+            slug: string;
+            /** Format: uuid */
+            song_id: string;
+            title: string;
+        };
+        LibraryBrokenLinks: {
+            /** @description By song name; the first 200. */
+            items: components["schemas"]["LibraryBrokenLink"][];
+            /** Format: int64 */
+            total: number;
+        };
+        LibraryDecide: {
+            action: components["schemas"]["LibraryAction"];
+            note?: string | null;
+            /** @description At most 200. */
+            revision_ids: string[];
+        };
+        LibraryDecided: {
+            results: components["schemas"]["LibraryDecision"][];
+        };
+        LibraryDecision: {
+            outcome: components["schemas"]["LibraryOutcome"];
+            /** Format: uuid */
+            revision_id: string;
+        };
+        /** @description Which text of the work this is, and where it came from. */
+        LibraryEdition: {
+            dir: string;
+            /** Format: uuid */
+            id: string;
+            language: string;
+            licence: string;
+            name: string;
+            script: string;
+            source: string;
+            /** @description `original`, `translation` or `transliteration`. */
+            type: string;
+        };
+        LibraryEditionSave: {
+            /** @default  */
+            language: string;
+            /**
+             * @description The terms it may be used on. Required and shown with the text.
+             * @default
+             */
+            licence: string;
+            /** @default  */
+            name: string;
+            /**
+             * @description The language's usual script when blank.
+             * @default
+             */
+            script: string;
+            /**
+             * @description Where the text was taken from. Required and shown with the text.
+             * @default
+             */
+            source: string;
+            /**
+             * @description `original`, `translation` or `transliteration`.
+             * @default
+             */
+            type: string;
+        };
+        /** @description What is needed to write a chapter's text. */
+        LibraryEditor: {
+            access: components["schemas"]["LibraryAccess"];
+            edition?: null | components["schemas"]["LibraryEdition"];
+            /** @description Newest first, without text. Moderators see everyone's; others their own and the published one. */
+            history: components["schemas"]["LibraryRevision"][];
+            mine_pending?: null | components["schemas"]["LibraryRevision"];
+            published?: null | components["schemas"]["LibraryRevision"];
+            trail: components["schemas"]["LibrarySection"][];
+            work: components["schemas"]["LibraryWork"];
+        };
+        LibraryImport: {
+            /** @description At most 100 per request, outer sections before their parts. */
+            chapters: components["schemas"]["LibraryImportEntry"][];
+            /** @description Check everything and report, but write nothing. */
+            dry_run?: boolean;
+            /** @description Publish at once (where the policy lets the caller) instead of leaving the text for review. */
+            publish?: boolean;
+        };
+        LibraryImportEntry: {
+            original_title?: string | null;
+            /** @description Section numbers from the outermost level down. */
+            path: number[];
+            /** @description Lines before the first verse. */
+            preamble?: string | null;
+            title?: string | null;
+            /** @description Empty to only name a section. */
+            verses?: components["schemas"]["LibraryImportVerse"][];
+        };
+        LibraryImportProblem: {
+            /** @description A stable code the web app turns into a message. */
+            code: string;
+            /** @description The verse as the file numbers it. */
+            verse?: string | null;
+        };
+        LibraryImportResult: {
+            path: number[];
+            problems: components["schemas"]["LibraryImportProblem"][];
+            status: components["schemas"]["LibraryImportStatus"];
+            verses: number;
+        };
+        /** @enum {string} */
+        LibraryImportStatus: "would_create" | "would_update" | "published" | "pending" | "named" | "unchanged" | "failed";
+        LibraryImportVerse: {
+            /** @description `12`, or `3-4` for verses printed together. */
+            number: string;
+            text: string;
+        };
+        LibraryImported: {
+            dry_run: boolean;
+            results: components["schemas"]["LibraryImportResult"][];
+        };
+        /** @enum {string} */
+        LibraryOutcome: "done" | "stale" | "not_pending" | "not_found";
+        /** @description A song's link to a passage, with where it leads. */
+        LibraryPassage: {
+            /** @description `uses`, `based_on` or `retells`. */
+            relation: string;
+            /** Format: uuid */
+            section_id: string;
+            /**
+             * @description `ok`; `verses_missing` when a linked verse number is gone (the link then leads to the chapter);
+             *     `unavailable` when the chapter cannot be read (only the song's editors are told of it).
+             */
+            status: string;
+            /** @description The chapter and the sections above it, outermost first. */
+            trail: components["schemas"]["LibrarySection"][];
+            /** Format: int32 */
+            verse_from?: number | null;
+            /** Format: int32 */
+            verse_to?: number | null;
+            work: components["schemas"]["LibraryWork"];
+        };
+        LibraryQueue: {
+            /** @description By work, then reading order; at most 500. */
+            items: components["schemas"]["LibraryWaiting"][];
+            /** Format: int64 */
+            total: number;
+        };
+        LibraryRevision: {
+            /**
+             * Format: uuid
+             * @description The published revision it was written against.
+             */
+            base_revision_id?: string | null;
+            /** @description The text; left out of history entries. */
+            body?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            created_by_name: string;
+            decision_note?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description This is what the public reads now. */
+            is_current: boolean;
+            note?: string | null;
+            status: components["schemas"]["LibraryRevisionStatus"];
+        };
+        /** @enum {string} */
+        LibraryRevisionStatus: "pending" | "published" | "rejected" | "superseded";
+        LibraryRevisionView: {
+            /** @description From the published text to this one, line by line. */
+            changes: components["schemas"]["DiffHunk"][];
+            current?: null | components["schemas"]["LibraryRevision"];
+            revision: components["schemas"]["LibraryRevision"];
+        };
+        LibrarySection: {
+            /**
+             * Format: int32
+             * @description 1 for the outermost level; the number of levels for a chapter.
+             */
+            depth: number;
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            number: number;
+            original_title?: string | null;
+            /** Format: uuid */
+            parent_id?: string | null;
+            /** @description Its page is `/{locale}/library/{work}/{path}`. */
+            path: string;
+            /**
+             * Format: int64
+             * @description Revisions waiting for review; zero unless the caller is a moderator.
+             */
+            pending: number;
+            /** @description A chapter whose text the public can read. */
+            published: boolean;
+            /** Format: date-time */
+            published_at?: string | null;
+            title?: string | null;
+        };
+        LibrarySectionCreate: {
+            /**
+             * Format: int32
+             * @description The next free number when left out.
+             */
+            number?: number | null;
+            original_title?: string | null;
+            /**
+             * Format: uuid
+             * @description The section this one is part of; none for the outermost level.
+             */
+            parent_id?: string | null;
+            title?: string | null;
+        };
+        /** @description Fields left out are unchanged; `null` clears a title. The address stays. */
+        LibrarySectionUpdate: {
+            /** Format: int32 */
+            number?: number | null;
+            original_title?: string | null;
+            title?: string | null;
+        };
+        LibrarySectionView: {
+            access: components["schemas"]["LibraryAccess"];
+            /** @description Its parts; empty for a chapter. */
+            children: components["schemas"]["LibrarySection"][];
+            edition?: null | components["schemas"]["LibraryEdition"];
+            /** @description The chapter after, as its trail. */
+            next?: components["schemas"]["LibrarySection"][] | null;
+            /** @description The chapter before, as its trail. */
+            previous?: components["schemas"]["LibrarySection"][] | null;
+            text?: null | components["schemas"]["LibraryText"];
+            /** @description The sections above this one, outermost first, then this one. */
+            trail: components["schemas"]["LibrarySection"][];
+            /** @description Songs that link to this chapter, by verse; the first 200. */
+            used_in: components["schemas"]["LibraryUsedIn"][];
+            work: components["schemas"]["LibraryWork"];
+        };
+        LibrarySitemap: {
+            items: components["schemas"]["LibrarySitemapItem"][];
+            /** Format: int64 */
+            page_size: number;
+            /** Format: int64 */
+            pages: number;
+            /** Format: int64 */
+            total: number;
+        };
+        LibrarySitemapItem: {
+            /** Format: date-time */
+            lastmod: string;
+            /** @description The page is `/{locale}/library/{path}`. */
+            path: string;
+        };
+        LibraryText: {
+            /** @description Lines before the first verse. */
+            preamble?: string | null;
+            /** Format: date-time */
+            published_at?: string | null;
+            /** Format: uuid */
+            revision_id: string;
+            verses: components["schemas"]["LibraryVerse"][];
+        };
+        LibraryTextSubmit: {
+            /**
+             * Format: uuid
+             * @description The published revision this was written against; `null` for a chapter with none.
+             */
+            base_revision_id?: string | null;
+            /** @description The whole chapter. A line starting `[12]` or `[3-4]` begins a verse. */
+            body?: string;
+            note?: string | null;
+        };
+        LibraryTextSubmitted: {
+            /** @description `false`: it waits for review. */
+            published: boolean;
+            /** Format: uuid */
+            revision_id: string;
+        };
+        /** @description A song that links to a chapter. */
+        LibraryUsedIn: {
+            original_title?: string | null;
+            relation: string;
+            /** @description The song's page is `/{locale}/song/{slug}`. */
+            slug: string;
+            /** Format: uuid */
+            song_id: string;
+            title: string;
+            /** Format: int32 */
+            verse_from?: number | null;
+            /** Format: int32 */
+            verse_to?: number | null;
+        };
+        LibraryVerse: {
+            /** Format: int32 */
+            from: number;
+            text: string;
+            /**
+             * Format: int32
+             * @description The same as `from`, except for verses printed together.
+             */
+            to: number;
+        };
+        LibraryWaiting: {
+            /** Format: date-time */
+            created_at: string;
+            created_by_name: string;
+            note?: string | null;
+            /** @description The chapter already has published text. */
+            replaces: boolean;
+            /** Format: uuid */
+            revision_id: string;
+            /** @description The published text changed after this was written: it can only be rejected. */
+            stale: boolean;
+            /** @description The chapter and the sections above it. */
+            trail: components["schemas"]["LibrarySection"][];
+            work: components["schemas"]["LibraryWork"];
+        };
+        LibraryWork: {
+            /**
+             * Format: int64
+             * @description Chapters the public can read.
+             */
+            chapters: number;
+            description?: string | null;
+            /** @description Hidden from everyone but moderators. */
+            hidden: boolean;
+            /** Format: uuid */
+            id: string;
+            /** @description The language the work was composed in. */
+            language: string;
+            /** @description What each level is called, outermost first; the last is the chapter. */
+            levels: string[];
+            original_title?: string | null;
+            religion?: string | null;
+            /** @description The work's page is `/{locale}/library/{slug}`. */
+            slug: string;
+            /** @description The name in English. */
+            title: string;
+            /** Format: int32 */
+            version: number;
+        };
+        LibraryWorkCreate: {
+            description?: string | null;
+            /** @description The language the work was composed in: `sa`, `san`… */
+            language?: string;
+            /** @description What each level is called, outermost first, e.g. `["Chapter"]` or `["Kanda", "Sarga"]`. */
+            levels?: string[];
+            original_title?: string | null;
+            religion?: string | null;
+            /** @description The name in English; it makes the page address. */
+            title?: string;
+        };
+        /** @description Fields left out are unchanged; `null` clears an optional one. */
+        LibraryWorkUpdate: {
+            description?: string | null;
+            /** Format: int32 */
+            expected_version: number;
+            /** @description Hide the work from everyone but moderators, or show it again. */
+            hidden?: boolean | null;
+            language?: string | null;
+            levels?: string[] | null;
+            original_title?: string | null;
+            religion?: string | null;
+            title?: string | null;
+        };
+        LibraryWorkView: {
+            access: components["schemas"]["LibraryAccess"];
+            edition?: null | components["schemas"]["LibraryEdition"];
+            /** @description In reading order, each section followed by its parts. */
+            sections: components["schemas"]["LibrarySection"][];
+            work: components["schemas"]["LibraryWork"];
+        };
+        LibraryWorks: {
+            access: components["schemas"]["LibraryAccess"];
+            items: components["schemas"]["LibraryWork"][];
+        };
         LimitsDoc: {
             appeal_chars: number;
             bio_chars: number;
@@ -3396,6 +4019,16 @@ export interface components {
             legal_appeals: number;
             /** Format: int64 */
             legal_notices: number;
+            /**
+             * Format: int64
+             * @description Library chapter text waiting for review.
+             */
+            library: number;
+            /**
+             * Format: int64
+             * @description Links from songs to Library passages that no longer lead where they did.
+             */
+            library_links: number;
             /** Format: int64 */
             lyrics: number;
             /** Format: int64 */
@@ -3576,6 +4209,26 @@ export interface components {
             song_id: string;
             song_title: string;
             type: string;
+        };
+        /** @description A song's link to a passage, as it is sent. */
+        PassageLink: {
+            /** @description `uses`, `based_on` or `retells`. */
+            relation?: string;
+            /**
+             * Format: uuid
+             * @description The chapter.
+             */
+            section_id: string;
+            /**
+             * Format: int32
+             * @description Leave out both verse numbers for the whole chapter.
+             */
+            verse_from?: number | null;
+            /**
+             * Format: int32
+             * @description The same as `verse_from` when left out.
+             */
+            verse_to?: number | null;
         };
         PasswordChange: {
             /** @description Required unless an administrator requires the change (`must_change_password`). */
@@ -3762,6 +4415,8 @@ export interface components {
             occasions: string[];
             /** @description Song only: its name in its own language. */
             original_title?: string | null;
+            /** @description Song only: the Library passages it links to that can be read. */
+            passages: components["schemas"]["LibraryPassage"][];
             /** @description Song only. */
             raga?: string | null;
             /** @description Song only: songs that share an album, singer, deity, raga, composer, tag or form with this one. */
@@ -4174,6 +4829,8 @@ export interface components {
             occasions?: string[];
             /** @description The song's name in its own language. Required unless that language is English. */
             original_title?: string | null;
+            /** @description Links to passages of the Library, at most 20. */
+            passages?: components["schemas"]["PassageLink"][];
             raga?: string | null;
             /** @description Required for a devotional song, and refused for the other types (as are the next four). */
             religion?: string | null;
@@ -4196,6 +4853,10 @@ export interface components {
             can_edit: boolean;
             /** @description Singers, music directors (`composer`) and lyricists. */
             credits: components["schemas"]["Credit"][];
+            /** @description Links to the Library. Someone who may not edit sees only those that can be read. */
+            passages: components["schemas"]["LibraryPassage"][];
+            /** @description Whether the caller may give the song its links: it has none, or the caller may change them. */
+            passages_open: boolean;
         };
         /** @description One lyric of a song as the caller may see it. */
         SongLyric: {
@@ -4268,6 +4929,8 @@ export interface components {
             lyrics?: components["schemas"]["LyricBlock"][];
             occasions?: string[] | null;
             original_title?: string | null;
+            /** @description Links to passages of the Library; the list replaces the old one. */
+            passages?: components["schemas"]["PassageLink"][] | null;
             raga?: string | null;
             religion?: string | null;
             singers?: components["schemas"]["NameRef"][] | null;
@@ -8832,6 +9495,881 @@ export interface operations {
             };
             /** @description `nothing_to_appeal` or `appeal_pending` */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_works: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Works with something to read, by title. Those who may send text also see empty works; moderators also hidden ones. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryWorks"];
+                };
+            };
+        };
+    };
+    library_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryAccess"];
+                };
+            };
+        };
+    };
+    library_broken_links: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Song links whose chapter or verses can no longer be read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryBrokenLinks"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_queue: {
+        parameters: {
+            query?: {
+                /** @description Only this work. */
+                work?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryQueue"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_decide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryDecide"];
+            };
+        };
+        responses: {
+            /** @description One outcome per revision; one that fails does not stop the others. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryDecided"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_revision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryRevisionView"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Also for someone else's revision, unless a moderator asks. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_delete_section: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `section_in_use` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_update_section: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibrarySectionUpdate"];
+            };
+        };
+        responses: {
+            /** @description `path` holds the section's own step only. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibrarySection"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_editor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryEditor"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller may not send text. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not a chapter. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_submit_text: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryTextSubmit"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryTextSubmitted"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `stale_revision` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description For `body`: `no_verses`, `verse_order`, `empty_verse`, `verse_out_of_range`, `unchanged`… */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_unpublish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The chapter's text is no longer public; its history stays. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `no_published_text` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_sitemap: {
+        parameters: {
+            query?: {
+                /** @description Zero-based page of `page_size` entries. */
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every public work and section page, in a stable order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibrarySitemap"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_create_work: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryWorkCreate"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryWork"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_work: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The work's slug. */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryWorkView"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_delete_work: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The work's id. */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `has_text`: hide it instead. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_update_work: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The work's id. */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryWorkUpdate"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryWork"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `version_conflict` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_save_edition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The work's id. */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryEditionSave"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryEdition"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The work's id. */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryImport"];
+            };
+        };
+        responses: {
+            /** @description One result per entry, in order. A failed one does not stop the others. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryImported"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Moderators and admins only. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Including `edition`: `required`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_section: {
+        parameters: {
+            query: {
+                /** @description Slugs from the outermost section down, joined with `/`. */
+                path: string;
+            };
+            header?: never;
+            path: {
+                /** @description The work's slug. */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibrarySectionView"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_create_section: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The work's id. */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibrarySectionCreate"];
+            };
+        };
+        responses: {
+            /** @description `path` holds the new section's own step only. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibrarySection"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

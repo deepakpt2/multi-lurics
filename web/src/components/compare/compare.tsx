@@ -8,6 +8,7 @@ import { Picker, Verbatim } from "../catalogue/common";
 import { EmptyState, LoadingState, ProblemAlert } from "../states";
 import { languageName } from "../localization/localized";
 import { MAX_PANELS } from "@/lib/compare-ids";
+import { withoutMarkers } from "@/lib/lyric-pages";
 
 type S = components["schemas"];
 type Item = S["ContributionSummary"];
@@ -154,7 +155,7 @@ function PanelView({ panel, onRemove, onChange, index }: { panel: Panel; onRemov
           </header>
           {/* The text's own language and direction, never the interface's. */}
           <pre className="lyrics" lang={c.language} dir={c.dir} translate="no" data-testid={`panel-body-${index}`}>
-            {c.body}
+            {withoutMarkers(c.body)}
           </pre>
         </>
       ) : (

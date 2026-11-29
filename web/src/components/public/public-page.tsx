@@ -14,6 +14,7 @@ import { SongMemberActions } from "../song/member-actions";
 import { SongComments } from "../song/song-comments";
 import { SongPicture, type PictureSource } from "../song/song-picture";
 import { SongSections, type Section } from "../song/song-sections";
+import { SongPassages } from "../library/passages";
 import { SongEmpty, SongHero, SongInfo, SongName, type InfoRow } from "../song/song-view";
 import { LyricPanes } from "./lyric-panes";
 import { RecordTools } from "../moderation/record-tools";
@@ -165,6 +166,7 @@ async function SongBody({ page: p, locale }: { page: PublicPage; locale: string 
         </SongInfo>
       ),
     },
+    ...(p.passages.length > 0 ? [{ key: "passages", tab: "info" as const, node: <SongPassages passages={p.passages} /> }] : []),
     p.lyrics.length > 0
       ? {
           key: "lyrics",

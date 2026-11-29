@@ -2,7 +2,8 @@
 
 import { BookOpen, ChevronLeft, ChevronRight, CirclePlay, Info, MessageSquare } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { pageFromHash } from "@/lib/lyric-pages";
 
 export const TABS = ["info", "lyrics", "video", "comments"] as const;
 export type Tab = (typeof TABS)[number];
@@ -41,6 +42,13 @@ export function SongSections({ sections }: { sections: Section[] }) {
   const bar = useRef<HTMLElement>(null);
   const from = useRef<{ x: number; y: number } | null>(null);
   const at = TABS.indexOf(active);
+
+  // An address naming a page of the lyrics opens on the lyrics.
+  useEffect(() => {
+    if (pageFromHash(window.location.hash) === null) return;
+    setActive("lyrics");
+    setOpened((o) => new Set(o).add("lyrics"));
+  }, []);
 
   const show = (tab: Tab) => {
     setActive(tab);

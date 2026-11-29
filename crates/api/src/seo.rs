@@ -137,6 +137,8 @@ pub struct PublicPage {
     pub occasions: Vec<String>,
     /// Song only: the YouTube video id. The page builds the embed address from it.
     pub youtube_id: Option<String>,
+    /// Song only: the Library passages it links to that can be read.
+    pub passages: Vec<crate::library::LibraryPassage>,
     /// Song only: the browse page of each metadata value it has (album, raga, deity, tags, year,
     /// occasions, source and language).
     pub browse: Vec<PageValue>,
@@ -178,6 +180,7 @@ impl From<uc::Page> for PublicPage {
             source_work: p.source_work,
             occasions: p.occasions,
             youtube_id: p.youtube_id,
+            passages: p.passages.into_iter().map(Into::into).collect(),
             browse: p
                 .browse
                 .into_iter()

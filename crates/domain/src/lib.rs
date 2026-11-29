@@ -3,6 +3,7 @@
 pub mod catalogue;
 pub mod community;
 pub mod identity;
+pub mod library;
 pub mod localization;
 pub mod lyrics;
 pub mod slug;

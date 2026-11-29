@@ -20,6 +20,7 @@ const routes = (extra: Record<string, () => Response> = {}) => ({
   "GET /api/v1/scripts": () => json(200, { items: [{ id: "s1", iso15924: "Mlym", name_en: "Malayalam", is_rtl: false }], next_cursor: null }),
   "GET /api/v1/search": () => json(200, { groups: [{ type: "songs", items: [{ id: "s9", slug: "kannum-existing", type: "song", display: disp("Kannum Kannum Existing"), match: { text: "x", via: "name" }, year: 1989 }] }] }),
   "GET /api/v1/entities/suggest": () => json(200, { items: [suggestion("al1", "Kireedam")] }),
+  "GET /api/v1/library": () => json(200, { items: [], access: { can_manage: false, can_submit: false } }),
   ...extra,
 });
 
@@ -159,7 +160,7 @@ const song = (over: Record<string, unknown> = {}) => ({
   album_id: null, album_title: null, album: null, year: null, raga: "Mohanam", religion: null, deity: null, devotional_form: null,
   source_work: null, occasions: [], tags: [], youtube_id: null, version: 4, created_by: "u1", created_at: T, updated_at: T,
   credits: [{ artist_id: "a1", artist_name: "Chithra", artist_display: disp("Chithra"), role: "singer", role_id: "r", role_category: "performance", role_display: disp("Singer") }],
-  can_edit: true, ...over,
+  can_edit: true, passages: [], passages_open: true, ...over,
 });
 const lyric = {
   contribution: { id: "c1", song_id: "s1", type: "original", language: "ml", script: "Mlym", dir: "ltr", status: "published", is_primary: true, created_by: "u1", created_at: T, updated_at: T, source_contribution_id: null },
@@ -246,5 +247,81 @@ describe("editing a song", () => {
     expect(await screen.findByText("Someone else changed this")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Load latest version" }));
     expect(await screen.findByLabelText("Year")).toHaveValue(null);
+  });
+});
+
+const gita = { id: "w1", slug: "gita", title: "Bhagavad Gita", original_title: null, language: "ml", levels: ["Chapter"], hidden: false, version: 1, chapters: 1 };
+const two = { id: "c2", parent_id: null, depth: 1, number: 2, path: "2", title: "Sankhya", published: true, pending: 0 };
+const libraryAccess = { can_manage: false, can_submit: false };
+const chapterRoutes = {
+  "GET /api/v1/library": () => json(200, { items: [gita], access: libraryAccess }),
+  "GET /api/v1/library/works/gita": () => json(200, { work: gita, edition: null, sections: [two], access: libraryAccess }),
+  "GET /api/v1/library/works/gita/section": () =>
+    json(200, {
+      work: gita,
+      edition: { id: "e1", type: "original", language: "ml", script: "Mlym", dir: "ltr", name: "Text", source: "s", licence: "l" },
+      trail: [two],
+      children: [],
+      text: { revision_id: "r", preamble: null, verses: [{ from: 46, to: 46, text: "a" }, { from: 47, to: 48, text: "karma" }, { from: 49, to: 49, text: "yoga" }, { from: 50, to: 50, text: "z" }] },
+      used_in: [],
+      access: libraryAccess,
+    }),
+};
+
+describe("links to the Library", () => {
+  it("are not mentioned while there is nothing to link to", async () => {
+    mockFetch(routes());
+    renderIntl(<SongForm prefill={parsePrefill({})} />);
+    await screen.findByLabelText("Type");
+    expect(screen.queryByRole("group", { name: "From the Library" })).not.toBeInTheDocument();
+  });
+
+  it("chooses verses, copies them into the lyrics and sends the link", async () => {
+    const { calls } = mockFetch(routes({ ...chapterRoutes, "POST /api/v1/songs": () => json(201, { id: "s1", slug: "t", statuses: ["published"], kept_titles: [] }) }));
+    renderIntl(<SongForm prefill={parsePrefill({})} />);
+    await userEvent.selectOptions(await screen.findByLabelText("Type"), "non_film");
+    await pickLanguage(screen, "eng", /English/);
+    await userEvent.type(screen.getByLabelText("Name in English"), "T");
+    const box = await screen.findByRole("group", { name: "From the Library" });
+    await userEvent.selectOptions(within(box).getByLabelText("Work"), "gita");
+    await userEvent.selectOptions(await within(box).findByLabelText("Chapter"), "2");
+    await userEvent.selectOptions(await within(box).findByLabelText("First verse"), "47");
+    await userEvent.selectOptions(within(box).getByLabelText("Last verse"), "49");
+    await userEvent.selectOptions(within(box).getByLabelText("How the song uses it"), "based_on");
+    await userEvent.click(within(box).getByRole("button", { name: "Add link" }));
+    await userEvent.click(within(box).getByRole("button", { name: "Copy Bhagavad Gita 2.47–49 into the lyrics" }));
+    // The verses fill the empty first set, in the passage's language.
+    await waitFor(() => expect(screen.getByLabelText("Lyrics")).toHaveValue("karma\n\nyoga"));
+    await submit();
+    await screen.findByText("Your song is published.");
+    expect(await sentBody(calls, "POST")).toMatchObject({
+      passages: [{ section_id: "c2", verse_from: 47, verse_to: 49, relation: "based_on" }],
+      lyrics: [{ type: "original", language: "mal", script: "Mlym", body: "karma\n\nyoga" }],
+    });
+  });
+
+  const linked = { section_id: "c2", verse_from: 47, verse_to: 47, relation: "uses", status: "ok", work: gita, trail: [two] };
+
+  it("removes a link on the edit page, and sends nothing about links left alone", async () => {
+    const { calls } = mockFetch(
+      editRoutes({ passages: [linked] }, { ...chapterRoutes, "PATCH /api/v1/songs/s1": () => json(200, { id: "s1", slug: "kaatrin-mozhi", statuses: [], kept_titles: [] }) }),
+    );
+    renderIntl(<SongEdit songKey="s1" />);
+    await userEvent.type(await screen.findByLabelText("Year"), "2007");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    expect(await sentBody(calls, "PATCH")).not.toHaveProperty("passages");
+    await userEvent.click(screen.getByRole("button", { name: "Remove the link to Bhagavad Gita 2.47" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(async () => expect((await sentBody(calls, "PATCH")).passages).toEqual([]));
+  });
+
+  it("are fixed for someone who may not change them", async () => {
+    mockFetch(editRoutes({ can_edit: false, passages: [linked], passages_open: false }, chapterRoutes));
+    renderIntl(<SongEdit songKey="s1" />);
+    const box = await screen.findByRole("group", { name: "From the Library" });
+    expect(within(box).getByText("Bhagavad Gita 2.47")).toBeInTheDocument();
+    expect(within(box).queryByRole("button", { name: /Remove the link/ })).not.toBeInTheDocument();
+    expect(within(box).queryByLabelText("Work")).not.toBeInTheDocument();
   });
 });

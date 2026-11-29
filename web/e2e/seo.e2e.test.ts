@@ -156,6 +156,77 @@ describe.runIf(BASE && MAILBOX && DB)("public pages (live stack)", () => {
     expect((await get(`/en/song/${slug}`)).status).toBe(404);
   });
 
+  it("a Library work: import, a page per chapter with its breadcrumbs, the sitemap, and taking it down", async () => {
+    const stamp = Date.now();
+    const moderator = await signUp(`e2e-lib-mod-${stamp}@example.com`, "moderator");
+    const work = await call(
+      moderator.POST("/api/v1/library/works", { body: { title: `E2e Gita ${stamp}`, original_title: "गीता", language: "sa", levels: ["Chapter"] } }),
+    );
+    const path = { key: work.id };
+    await call(
+      moderator.PUT("/api/v1/library/works/{key}/edition", {
+        params: { path },
+        body: { type: "original", language: "sa", script: "", name: "Sanskrit text", source: "A test file", licence: "Test only" },
+      }),
+    );
+    // Nothing to read yet: no page.
+    expect((await get(`/en/library/${work.slug}`)).status).toBe(404);
+    const chapters = [1, 2].map((n) => ({ path: [n], title: `Part ${n}`, verses: [{ number: "1", text: `पहला ${n}` }, { number: "2-3", text: "दूसरा" }] }));
+    const done = await call(moderator.POST("/api/v1/library/works/{key}/import", { params: { path }, body: { chapters, dry_run: false, publish: true } }));
+    expect(done.results.map((r) => r.status)).toEqual(["published", "published"]);
+
+    const res = await get(`/en/library/${work.slug}/1`);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("पहला 1");
+    expect(html).toContain('id="v3"');
+    expect(html).toContain('aria-label="Breadcrumb"');
+    expect(html).toContain('"@type":"BreadcrumbList"');
+    expect(html).toContain(`<link rel="canonical" href="${BASE}/en/library/${work.slug}/1"`);
+    expect(html).toContain(`href="/en/library/${work.slug}/2"`);
+    expect(html).toContain("A test file");
+    expect(await (await get(`/en/library/${work.slug}`)).text()).toContain(`href="/en/library/${work.slug}/1"`);
+    expect(await (await get("/en/library")).text()).toContain(`href="/en/library/${work.slug}"`);
+    expect((await get(`/en/library/${work.slug}/9`)).status).toBe(404);
+    expect((await get("/en/library/no-such-work")).status).toBe(404);
+
+    expect(await (await get("/sitemap.xml")).text()).toContain(`${BASE}/sitemaps/library-0.xml`);
+    const map = await until(async () => (await get("/sitemaps/library-0.xml")).text(), (t) => t.includes(`/en/library/${work.slug}/2`), "library sitemap entry");
+    expect(map).toContain(`/ml/library/${work.slug}/1`);
+
+    // A long song linked to a verse: its page leads there, holds every page of the lyrics, and the chapter lists it.
+    const view = await call(moderator.GET("/api/v1/library/works/{key}", { params: { path: { key: work.slug } } }));
+    const title = `Long Song ${stamp}`;
+    const slug = `long-song-${stamp}`;
+    const song = await call(
+      moderator.POST("/api/v1/songs", {
+        body: newSong({
+          title,
+          passages: [{ sectionId: view.sections[0].id, work: work.slug, path: "1", verseFrom: 2, verseTo: null, relation: "uses", label: "" }],
+          blocks: [{ key: "1", type: "original", language: "mal", script: "Mlym", title: "", body: "== ഒന്നാം ഭാഗം ==\nആദ്യം\n\n== രണ്ടാം ഭാഗം ==\nഒടുക്കം" }],
+        }),
+      }),
+    );
+    expect(song.statuses).toEqual(["published"]);
+    const page = await until(async () => (await get(`/en/song/${slug}`)).text(), (t) => t.includes('id="passages-title"'), "linked song page");
+    expect(page).toContain(`href="/en/library/${work.slug}/1#v2"`);
+    expect(page).toContain("ആദ്യം");
+    expect(page).toContain("ഒടുക്കം");
+    expect(page).toMatch(/class="lyric-page" hidden=""/);
+    expect(page).toContain("1 of 2 · ഒന്നാം ഭാഗം");
+    // Search engines are given the words, not the page lines.
+    expect(page).not.toMatch(/<meta name="description" content="[^"]*==/);
+    const chapter = await (await get(`/en/library/${work.slug}/1`)).text();
+    expect(chapter).toContain('id="used-in"');
+    expect(chapter).toContain(`href="/en/song/${slug}"`);
+    expect(chapter).toContain('class="verse-songs"');
+
+    // Taken down: gone at once, and the song's page follows.
+    await call(moderator.POST("/api/v1/library/sections/{id}/unpublish", { params: { path: { id: view.sections[0].id } } }));
+    expect((await get(`/en/library/${work.slug}/1`)).status).toBe(404);
+    await until(async () => (await get(`/en/song/${slug}`)).text(), (t) => !t.includes('id="passages-title"'), "link removed from the song page");
+  });
+
   it("the revalidate endpoint refuses anyone without the secret", async () => {
     const res = await fetch(`${BASE}/api/revalidate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tags: ["x"] }) });
     expect(res.status).toBe(401);

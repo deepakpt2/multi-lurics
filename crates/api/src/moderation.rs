@@ -163,6 +163,10 @@ pub struct ModerationSummary {
     pub legal_notices: i64,
     /// Zero unless the caller is an administrator.
     pub legal_appeals: i64,
+    /// Library chapter text waiting for review.
+    pub library: i64,
+    /// Links from songs to Library passages that no longer lead where they did.
+    pub library_links: i64,
 }
 
 #[utoipa::path(get, path = "/api/v1/moderation/summary", tag = "moderation", operation_id = "moderation_summary",
@@ -186,6 +190,8 @@ pub async fn summary(
         aliases: s.aliases,
         legal_notices: s.legal_notices,
         legal_appeals: s.legal_appeals,
+        library: s.library,
+        library_links: s.library_links,
     }))
 }
 

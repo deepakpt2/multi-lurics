@@ -48,7 +48,8 @@ export const parseIds = (v: string | string[] | undefined) =>
 export const SIZES = [0.9, 1.05, 1.2, 1.4, 1.7, 2.1, 2.6] as const;
 export const THEMES = ["light", "sepia", "dark"] as const;
 export type Theme = (typeof THEMES)[number];
-export type Reading = { size: number; theme: Theme };
+/** `all`: long lyrics shown whole instead of a page at a time. */
+export type Reading = { size: number; theme: Theme; all?: boolean };
 export const READING_KEY = "lyrics.reading.v1";
 export const DEFAULT_READING: Reading = { size: 2, theme: "light" };
 
@@ -58,6 +59,7 @@ export function loadReading(): Reading {
     return {
       size: Number.isInteger(v?.size) && v!.size! >= 0 && v!.size! < SIZES.length ? v!.size! : DEFAULT_READING.size,
       theme: (THEMES as readonly string[]).includes(v?.theme ?? "") ? (v!.theme as Theme) : DEFAULT_READING.theme,
+      ...(v?.all === true ? { all: true } : {}),
     };
   } catch {
     return DEFAULT_READING;

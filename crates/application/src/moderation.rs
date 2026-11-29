@@ -27,6 +27,10 @@ pub struct Summary {
     pub legal_notices: i64,
     /// Only administrators decide these; zero for anyone else.
     pub legal_appeals: i64,
+    /// Library chapter text waiting for review.
+    pub library: i64,
+    /// Links from songs to Library passages that no longer lead where they did.
+    pub library_links: i64,
 }
 
 pub async fn summary(app: &App, p: &Principal) -> Result<Summary, AppError> {
@@ -43,7 +47,11 @@ pub async fn summary(app: &App, p: &Principal) -> Result<Summary, AppError> {
             (SELECT count(*) FROM entity_localizations WHERE verification_state = 'pending') AS translations,
             (SELECT count(*) FROM entity_aliases WHERE verification_state = 'pending') AS aliases,
             (SELECT count(*) FROM legal_notices WHERE status = 'open') AS legal_notices,
-            (SELECT count(*) FROM takedown_appeals WHERE status = 'open' AND $1) AS legal_appeals",
+            (SELECT count(*) FROM takedown_appeals WHERE status = 'open' AND $1) AS legal_appeals,
+            (SELECT count(*) FROM library_revisions r
+             WHERE NOT EXISTS (SELECT 1 FROM library_decisions d WHERE d.revision_id = r.id)) AS library,
+            (SELECT count(*) FROM song_passage_states p JOIN songs s ON s.id = p.song_id
+             WHERE p.status <> 'ok' AND s.hidden_at IS NULL) AS library_links",
     )
     .bind(p.has_role(Role::Admin))
     .fetch_one(&app.pool)
@@ -181,6 +189,13 @@ async fn move_song(conn: &mut PgConnection, p: &Principal, from: Uuid, into: Uui
         "INSERT INTO song_tags (song_id, tag_id, position)
          SELECT $2, tag_id, position + coalesce((SELECT max(position) + 1 FROM song_tags WHERE song_id = $2), 0)
          FROM song_tags WHERE song_id = $1
+         ON CONFLICT DO NOTHING",
+        "INSERT INTO song_passages
+             (song_id, section_id, verse_from, verse_to, relation, position, created_by, created_at)
+         SELECT $2, section_id, verse_from, verse_to, relation,
+                position + coalesce((SELECT max(position) + 1 FROM song_passages WHERE song_id = $2), 0),
+                created_by, created_at
+         FROM song_passages WHERE song_id = $1
          ON CONFLICT DO NOTHING",
         // Only empty details are filled. Devotional details apply to devotional songs, and the name in the
         // song's language only to a song in the same language.

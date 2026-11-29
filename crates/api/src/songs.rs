@@ -3,6 +3,7 @@
 
 use crate::catalogue::{credits_out, present, AlbumKind, Credit};
 use crate::extract::{ApiJson, ApiPath, ApiQuery, MaybeUser, Meta, RequireUser};
+use crate::library::{LibraryPassage, PassageLink};
 use crate::localization::{Display, LangQuery};
 use crate::lyrics::{status_of, summary, ContributionStatus, ContributionSummary};
 use crate::problem::{ApiResult, Problem};
@@ -136,6 +137,9 @@ pub struct SongCreate {
     pub tags: Vec<String>,
     /// A YouTube link in any form, or a video id.
     pub youtube: Option<String>,
+    /// Links to passages of the Library, at most 20.
+    #[serde(default)]
+    pub passages: Vec<PassageLink>,
     /// At least one block with text.
     #[serde(default)]
     pub lyrics: Vec<LyricBlock>,
@@ -166,6 +170,7 @@ impl SongCreate {
             occasions: Some(self.occasions),
             tags: Some(self.tags),
             youtube: Some(self.youtube),
+            passages: Some(self.passages.into_iter().map(Into::into).collect()),
         };
         let blocks = self.lyrics.into_iter().map(Into::into).collect();
         (input, blocks, self.allow_duplicate)
@@ -217,6 +222,8 @@ pub struct SongPatch {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
     pub youtube: Option<Option<String>>,
+    /// Links to passages of the Library; the list replaces the old one.
+    pub passages: Option<Vec<PassageLink>>,
     /// New lyrics and new revisions, saved together with the details.
     #[serde(default)]
     pub lyrics: Vec<LyricBlock>,
@@ -320,6 +327,10 @@ pub struct SongDetail {
     /// Whether the caller may change what is already filled in (creator or moderator). Anyone signed in
     /// may fill what is blank.
     pub can_edit: bool,
+    /// Links to the Library. Someone who may not edit sees only those that can be read.
+    pub passages: Vec<LibraryPassage>,
+    /// Whether the caller may give the song its links: it has none, or the caller may change them.
+    pub passages_open: bool,
 }
 
 impl From<uc::SongDetail> for SongDetail {
@@ -338,6 +349,8 @@ impl From<uc::SongDetail> for SongDetail {
             song: Song::of(d.song, &n),
             album,
             can_edit: d.can_edit,
+            passages: d.passages.into_iter().map(Into::into).collect(),
+            passages_open: d.passages_open,
         }
     }
 }
@@ -453,6 +466,7 @@ pub async fn update_song(
         occasions: b.occasions,
         tags: b.tags,
         youtube: b.youtube,
+        passages: b.passages.map(|l| l.into_iter().map(Into::into).collect()),
     };
     let blocks = b.lyrics.into_iter().map(Into::into).collect();
     let s = uc::update(&app, &p, &meta, id, b.expected_version, input, blocks).await?;
