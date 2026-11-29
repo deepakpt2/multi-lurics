@@ -26,27 +26,20 @@ import {
   type Reading,
   type Theme,
 } from "@/lib/lyric-panes";
+import { languageName, scriptName } from "@/lib/language-name";
 
 function useNames() {
   const ui = useLocale();
-  return useMemo(() => {
-    const make = (type: "language" | "script") => {
-      try {
-        return new Intl.DisplayNames([ui], { type, fallback: "code" });
-      } catch {
-        return null;
-      }
-    };
-    const lang = make("language");
-    const script = make("script");
-    return {
+  return useMemo(
+    () => ({
       /** "Malayalam"; a transliteration also says which script it is written in. */
       label: (l: Lyric) => {
-        const name = lang?.of(l.language) ?? l.language;
-        return l.type === "transliteration" ? `${name} · ${script?.of(l.script) ?? l.script}` : name;
+        const name = languageName(l.language, ui);
+        return l.type === "transliteration" ? `${name} · ${scriptName(l.script, ui)}` : name;
       },
-    };
-  }, [ui]);
+    }),
+    [ui],
+  );
 }
 
 /**
