@@ -6,12 +6,14 @@ import { useLocale, useTranslations } from "next-intl";
 import { api, call } from "@/api/client";
 import type { components } from "@/api/schema";
 import { Link, useRouter } from "@/i18n/navigation";
+import { songPath } from "@/lib/song-path";
 import { Loaded, usePaged, useLoad, Verbatim } from "../catalogue/common";
 import { useFieldError, useSubmit } from "../form";
 import { Name, languageName } from "../localization/localized";
 import { LanguagePicker } from "../localization/language-picker";
 import { SelectBox, listScripts, scriptLabel } from "../localization/names";
 import { PhotoSlots } from "../media/photo-slots";
+import { useSession } from "../session";
 import { EmptyState, ErrorState, LoadingState, ProblemAlert } from "../states";
 import { ModeratorNotes } from "../moderation/notes";
 import { RemoveButton } from "../moderation/remove-button";
@@ -74,7 +76,7 @@ const loadDetail = (id: string) => call(api.GET("/api/v1/contributions/{id}", { 
 
 // ---------- song page: published lyrics ----------
 
-export function LyricsSection({ songId }: { songId: string }) {
+export function LyricsSection({ songId, slug }: { songId: string; slug: string }) {
   const t = useTranslations("lyrics");
   const load = useLoad(songId, () =>
     call(api.GET("/api/v1/songs/{id}/contributions", { params: { path: { id: songId }, query: { limit: 100 } } })),
@@ -98,7 +100,7 @@ export function LyricsSection({ songId }: { songId: string }) {
         }
       </Loaded>
       <p className="actions">
-        <Link className="button" href={`/songs/${songId}/lyrics/new`}>
+        <Link className="button" href={`${songPath(slug)}/lyrics/new`}>
           {t("add")}
         </Link>
       </p>
@@ -106,7 +108,38 @@ export function LyricsSection({ songId }: { songId: string }) {
   );
 }
 
+/** Lyrics of this song that the viewer may read but the public cannot yet: their own, or all for moderators. */
+export function WaitingLyrics({ songId }: { songId: string }) {
+  const { user } = useSession();
+  return user ? <Waiting songId={songId} /> : null;
+}
+
+function Waiting({ songId }: { songId: string }) {
+  const t = useTranslations("lyrics");
+  const load = useLoad(songId, () => call(api.GET("/api/v1/songs/{id}/lyrics", { params: { path: { id: songId } } })));
+  const items = load.state.status === "ready" ? load.state.data.items.map((l) => l.contribution).filter((c) => c.status !== "published") : [];
+  if (items.length === 0) return null;
+  return (
+    <section className="waiting-lyrics" aria-labelledby="waiting-title">
+      <h3 id="waiting-title">{t("waiting")}</h3>
+      <ul className="entity-list">
+        {items.map((c) => (
+          <li key={c.id}>
+            <Link href={`/contributions/${c.id}`}>{t(`types.${c.type}`)}</Link> <Badges c={c} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 // ---------- create ----------
+
+/** "Add lyrics" under a song's address. */
+export function NewLyrics({ songKey, query }: { songKey: string; query: Record<string, string> }) {
+  const load = useLoad(songKey, () => call(api.GET("/api/v1/songs/{id}", { params: { path: { id: songKey } } })));
+  return <Loaded load={load}>{(song) => <ContributionNew songId={song.id} query={query} />}</Loaded>;
+}
 
 function BodyField({ rtl, lang, fieldErrors, defaultValue }: { rtl: boolean; lang?: string; fieldErrors: { field: string; code: string }[]; defaultValue?: string }) {
   const t = useTranslations();
@@ -286,7 +319,7 @@ export function ContributionDetail({ id }: { id: string }) {
         return (
           <article>
             <h1>
-              <Link href={`/songs/${c.song_id}`}>
+              <Link href={songPath(c.song_slug)}>
                 <Name display={song.display} />
               </Link>
             </h1>
@@ -326,7 +359,7 @@ export function ContributionDetail({ id }: { id: string }) {
               </Link>
               <Link
                 className="button"
-                href={`/songs/${c.song_id}/lyrics/new?type=${c.type}&language=${c.language}&script=${c.script}`}
+                href={`${songPath(c.song_slug)}/lyrics/new?type=${c.type}&language=${c.language}&script=${c.script}`}
               >
                 {t("addAlternative")}
               </Link>
@@ -410,7 +443,7 @@ export function ContributionEdit({ id }: { id: string }) {
       {(c) =>
         c.current_revision_id == null ? (
           <EmptyState title={t("cannotEdit")}>
-            <Link href={`/songs/${c.song_id}/lyrics/new?type=${c.type}&language=${c.language}&script=${c.script}`}>{t("addAlternative")}</Link>
+            <Link href={`${songPath(c.song_slug)}/lyrics/new?type=${c.type}&language=${c.language}&script=${c.script}`}>{t("addAlternative")}</Link>
           </EmptyState>
         ) : (
           // Keyed by the head: loading the latest version replaces the editor's text.

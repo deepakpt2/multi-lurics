@@ -597,6 +597,7 @@ progress { inline-size: min(100%, 20rem); vertical-align: middle; }
 
 /* A song page: headings and lists sit in the middle; the lyrics below use the full width. */
 .song-page > p, .song-page > h2, .song-page .entity-list { text-align: center; }
+.song-page .waiting-lyrics .entity-list { text-align: start; }
 .song-page .page-actions { justify-content: center; }
 .song-page .entity-list { list-style: none; padding: 0; }
 .song-page .lyric-panes-wrap, .song-page .lyric-pane-position { text-align: start; }

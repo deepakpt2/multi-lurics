@@ -46,6 +46,8 @@ pub enum ContributionStatus {
 pub struct ContributionSummary {
     pub id: Uuid,
     pub song_id: Uuid,
+    /// The song's page address.
+    pub song_slug: String,
     /// The song's English name.
     pub song_title: String,
     #[serde(rename = "type")]
@@ -89,6 +91,7 @@ pub(crate) fn summary(r: ContributionRow, public: bool) -> ContributionSummary {
     ContributionSummary {
         id: r.id,
         song_id: r.song_id,
+        song_slug: r.song_slug,
         song_title: r.song_title,
         kind: kind_of(&r.kind),
         language: r.language,

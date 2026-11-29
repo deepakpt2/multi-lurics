@@ -2169,6 +2169,8 @@ export interface components {
             display: components["schemas"]["Display"];
             /** Format: uuid */
             id: string;
+            /** @description The song's page address. */
+            slug: string;
             title: string;
         };
         /** @description A verified alternate spelling or name. Always carries its source. */
@@ -2347,6 +2349,8 @@ export interface components {
             role_id: string;
             /** Format: uuid */
             song_id: string;
+            /** @description The song's page address. */
+            song_slug: string;
             title: string;
             title_display: components["schemas"]["Display"];
         };
@@ -2669,6 +2673,8 @@ export interface components {
             script: string;
             /** Format: uuid */
             song_id: string;
+            /** @description The song's page address. */
+            song_slug: string;
             /** @description The song's English name. */
             song_title: string;
             /**
@@ -4015,6 +4021,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             match: components["schemas"]["Matched"];
+            /** @description A song's page address: `/{locale}/song/{slug}`. */
+            slug?: string | null;
             /** @description Song type, artist kind or album kind. */
             sub_kind?: string | null;
             /** @description `song`, `artist` or `album`. */
@@ -4068,6 +4076,8 @@ export interface components {
             original_title?: string | null;
             raga?: string | null;
             religion?: string | null;
+            /** @description The words of its page address, from the English name: `/{locale}/song/{slug}`. */
+            slug: string;
             source_work?: string | null;
             tags: string[];
             /** @description The name in English. */
@@ -4218,6 +4228,8 @@ export interface components {
             id: string;
             /** @description Languages whose song name was already recorded differently, so the earlier one was kept. */
             kept_titles: string[];
+            /** @description The song's page address. */
+            slug: string;
             /** @description `published` or `pending` (waiting for review), one per lyric that was written, in order. */
             statuses: string[];
         };
@@ -11122,6 +11134,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The song's id, or its page address */
                 id: string;
             };
             cookie?: never;

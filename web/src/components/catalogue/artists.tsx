@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { api, call } from "@/api/client";
+import { songPath } from "@/lib/song-path";
 import { Link, useRouter } from "@/i18n/navigation";
 import { Name } from "../localization/localized";
 import { NamesLink } from "../localization/names";
@@ -87,7 +88,7 @@ export function ArtistDetail({ id }: { id: string }) {
                 <ul className="credits">
                   {group.map((c) => (
                     <li key={`${c.song_id}-${c.role}`}>
-                      <Link href={`/songs/${c.song_id}`}>
+                      <Link href={songPath(c.song_slug)}>
                         <Name display={c.title_display} />
                       </Link>
                       <span className="muted">

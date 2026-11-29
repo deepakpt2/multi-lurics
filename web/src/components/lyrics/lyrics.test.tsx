@@ -26,7 +26,7 @@ const rev = (id: string, no: number, body: string, over: Record<string, unknown>
   restored_from_revision_id: null, created_by: "u1", created_at: T, published: false, ...over,
 });
 const contribution = (over: Record<string, unknown> = {}) => ({
-  id: "c1", song_id: "s1", type: "translation", language: "ar", script: "Arab", dir: "rtl", is_primary: true,
+  id: "c1", song_id: "s1", song_slug: "take", type: "translation", language: "ar", script: "Arab", dir: "rtl", is_primary: true,
   status: "published", source_contribution_id: null, created_by: "u1", created_at: T, updated_at: T,
   published: rev("r1", 1, "كلمات\nالأغنية", { published: true }), head: null, current_revision_id: null,
   has_unpublished_changes: false, review_note: null, ...over,
@@ -166,7 +166,7 @@ describe("edit conflict", () => {
     mockFetch({ "GET /api/v1/contributions/c1": () => json(200, contribution()) });
     renderIntl(<ContributionEdit id="c1" />);
     expect(await screen.findByText(/You can edit only your own contributions/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add an alternative version" })).toHaveAttribute("href", expect.stringContaining("/songs/s1/lyrics/new?type=translation&language=ar"));
+    expect(screen.getByRole("link", { name: "Add an alternative version" })).toHaveAttribute("href", expect.stringContaining("/song/take/lyrics/new?type=translation&language=ar"));
     expect(screen.queryByLabelText("Lyrics")).not.toBeInTheDocument();
   });
 });
@@ -216,9 +216,9 @@ describe("revision history", () => {
 describe("lists and queues", () => {
   it("a song page lists published lyrics, with an empty state", async () => {
     mockFetch({ "GET /api/v1/songs/s1/contributions": () => json(200, { items: [], next_cursor: null }) });
-    renderIntl(<LyricsSection songId="s1" />);
-    expect(await screen.findByText("No lyrics have been added yet.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add lyrics" })).toHaveAttribute("href", "/songs/s1/lyrics/new");
+    renderIntl(<LyricsSection songId="s1" slug="take" />);
+    expect(await screen.findByText("No lyrics have been published yet.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add lyrics" })).toHaveAttribute("href", "/song/take/lyrics/new");
   });
 
   it("moderation queue: loading, items with a review link, empty and forbidden states", async () => {

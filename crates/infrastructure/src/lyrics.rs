@@ -9,7 +9,7 @@ use uuid::Uuid;
 type Res<T> = Result<T, sqlx::Error>;
 type After = Option<(DateTime<Utc>, Uuid)>;
 
-const CONTRIBUTION: &str = "SELECT c.id, c.song_id,
+const CONTRIBUTION: &str = "SELECT c.id, c.song_id, song_address(c.song_id) AS song_slug,
         (SELECT title FROM songs WHERE songs.id = c.song_id) AS song_title, c.type AS kind, c.language_id,
         coalesce(l.iso639_1, l.iso639_3) AS language,
         c.script_id, s.iso15924 AS script, s.is_rtl AS script_rtl,
@@ -23,6 +23,7 @@ const CONTRIBUTION: &str = "SELECT c.id, c.song_id,
 pub struct ContributionRow {
     pub id: Uuid,
     pub song_id: Uuid,
+    pub song_slug: String,
     pub song_title: String,
     pub kind: String,
     pub language_id: Uuid,

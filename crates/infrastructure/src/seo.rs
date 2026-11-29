@@ -1,5 +1,6 @@
 //! SQL for public pages: localized slugs (generation, history, resolution), page data and the
-//! sitemap. A page exists only for published content (`seo_is_public`, migration 0008).
+//! sitemap. A page exists only for published content (`seo_is_public`, migration 0008). A song has an
+//! address from the moment it is saved; an artist gets one with their page.
 
 use domain::slug::SlugPolicy;
 use serde::Deserialize;
@@ -164,10 +165,11 @@ pub struct SlugRow {
 const SLUG_COLS: &str = "entity_type, entity_id, language_id, slug, is_current";
 
 /// Brings the entity's slugs up to date and returns every slug it has ever had (for cache tags).
-/// Idempotent. Creates nothing for unpublished content, so a draft never gets a URL. A changed
+/// Idempotent. Every song gets one, published or not; an artist only once public. A changed
 /// title retires the old slug (kept as history) and makes a new one current. Collisions are
 /// resolved the same way every time: the plain slug if free, otherwise the slug plus the first
-/// eight hex digits of the id. Must run inside a transaction.
+/// eight hex digits of the id. A song's Latin address names one song in every language.
+/// Must run inside a transaction.
 pub async fn sync(conn: &mut PgConnection, entity_type: &str, id: Uuid) -> Res<Vec<SlugRow>> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
         .bind(format!("slug:{entity_type}:{id}"))
@@ -176,7 +178,8 @@ pub async fn sync(conn: &mut PgConnection, entity_type: &str, id: Uuid) -> Res<V
     let cfg = load_config(conn).await?;
     let langs = locale_languages(conn, &cfg).await?;
     if let Some((title, default_language)) = base(conn, entity_type, id).await? {
-        if is_public(conn, entity_type, id).await? {
+        let song = entity_type == "song";
+        if song || is_public(conn, entity_type, id).await? {
             let id8 = id.simple().to_string()[..8].to_owned();
             // Addresses are in Latin letters: made from the English title (the main title, or a verified
             // English one), the same in every language. An operator can allow native-script addresses instead.
@@ -211,20 +214,23 @@ pub async fn sync(conn: &mut PgConnection, entity_type: &str, id: Uuid) -> Res<V
                 .bind(loc.language_id)
                 .fetch_optional(&mut *conn)
                 .await?;
-                let plain_owner: Option<Uuid> = sqlx::query_scalar(
-                    "SELECT entity_id FROM localized_slugs WHERE entity_type = $1 AND language_id = $2 AND slug = $3",
+                // Two entities asking for the same words take turns, so one of them sees the other.
+                sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+                    .bind(format!("slugtext:{entity_type}:{plain}"))
+                    .execute(&mut *conn)
+                    .await?;
+                let taken: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM localized_slugs
+                        WHERE entity_type = $1 AND ($2 OR language_id = $3) AND slug = $4 AND entity_id <> $5)",
                 )
                 .bind(entity_type)
+                .bind(song && latin)
                 .bind(loc.language_id)
                 .bind(&plain)
-                .fetch_optional(&mut *conn)
+                .bind(id)
+                .fetch_one(&mut *conn)
                 .await?;
-                let free = |o: Option<Uuid>| o.is_none() || o == Some(id);
-                let chosen = if free(plain_owner) && !reserved {
-                    plain
-                } else {
-                    suffixed
-                };
+                let chosen = if !taken && !reserved { plain } else { suffixed };
                 if current.as_deref() == Some(chosen.as_str()) {
                     continue;
                 }
@@ -256,6 +262,22 @@ pub async fn sync(conn: &mut PgConnection, entity_type: &str, id: Uuid) -> Res<V
         }
     }
     all_slugs(conn, entity_type, &[id]).await
+}
+
+/// The address to link one song by (`song_address`).
+pub async fn song_address(conn: &mut PgConnection, id: Uuid) -> Res<String> {
+    sqlx::query_scalar("SELECT song_address($1)")
+        .bind(id)
+        .fetch_one(conn)
+        .await
+}
+
+/// The address to link each song by (`song_address`).
+pub async fn song_addresses(conn: &mut PgConnection, ids: &[Uuid]) -> Res<Vec<(Uuid, String)>> {
+    sqlx::query_as("SELECT id, song_address(id) FROM unnest($1::uuid[]) AS id")
+        .bind(ids)
+        .fetch_all(conn)
+        .await
 }
 
 pub async fn all_slugs(conn: &mut PgConnection, entity_type: &str, ids: &[Uuid]) -> Res<Vec<SlugRow>> {

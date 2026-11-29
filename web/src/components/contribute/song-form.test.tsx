@@ -18,7 +18,7 @@ const routes = (extra: Record<string, () => Response> = {}) => ({
   "GET /api/v1/me": () => json(200, me),
   "GET /api/v1/languages": () => json(200, { items: languages, next_cursor: null }),
   "GET /api/v1/scripts": () => json(200, { items: [{ id: "s1", iso15924: "Mlym", name_en: "Malayalam", is_rtl: false }], next_cursor: null }),
-  "GET /api/v1/search": () => json(200, { groups: [{ type: "songs", items: [{ id: "s9", type: "song", display: disp("Kannum Kannum Existing"), match: { text: "x", via: "name" }, year: 1989 }] }] }),
+  "GET /api/v1/search": () => json(200, { groups: [{ type: "songs", items: [{ id: "s9", slug: "kannum-existing", type: "song", display: disp("Kannum Kannum Existing"), match: { text: "x", via: "name" }, year: 1989 }] }] }),
   "GET /api/v1/entities/suggest": () => json(200, { items: [suggestion("al1", "Kireedam")] }),
   ...extra,
 });
@@ -56,7 +56,7 @@ describe("a new song", () => {
   });
 
   it("saves the details, people, album and lyrics typed on the page, in one request", async () => {
-    const { calls } = mockFetch(routes({ "POST /api/v1/songs": () => json(201, { id: "s1", statuses: ["pending", "pending"], kept_titles: [] }) }));
+    const { calls } = mockFetch(routes({ "POST /api/v1/songs": () => json(201, { id: "s1", slug: "kannum-kannum", statuses: ["pending", "pending"], kept_titles: [] }) }));
     renderIntl(<SongForm prefill={parsePrefill({})} />);
     await userEvent.selectOptions(await screen.findByLabelText("Type"), "film");
     expect(screen.getByLabelText("Film")).toBeInTheDocument();
@@ -64,7 +64,7 @@ describe("a new song", () => {
     // The first lyrics are in the song's language without choosing it again.
     await waitFor(() => expect(screen.getByLabelText("Language of this text")).toHaveValue("മലയാളം (Malayalam)"));
     await userEvent.type(screen.getByLabelText("Name in English"), "Kannum Kannum");
-    expect(await screen.findByRole("link", { name: "Kannum Kannum Existing" })).toHaveAttribute("href", "/songs/s9");
+    expect(await screen.findByRole("link", { name: "Kannum Kannum Existing" })).toHaveAttribute("href", "/song/kannum-existing");
     await userEvent.type(screen.getByLabelText(/^Name in മലയാളം/), "കണ്ണും");
     await userEvent.type(screen.getByLabelText("Singers"), "Somebody New{Enter}");
     await userEvent.type(screen.getByLabelText("Film"), "Kire");
@@ -82,7 +82,7 @@ describe("a new song", () => {
     await submit();
 
     expect(await screen.findByText("Thank you!")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open the song" })).toHaveAttribute("href", "/songs/s1");
+    expect(screen.getByRole("link", { name: "Open the song" })).toHaveAttribute("href", "/song/kannum-kannum");
     expect(await sentBody(calls, "POST")).toMatchObject({
       category: "film",
       language: "mal",
@@ -155,7 +155,7 @@ describe("a new song", () => {
 });
 
 const song = (over: Record<string, unknown> = {}) => ({
-  id: "s1", display: disp("Kaatrin Mozhi"), title: "Kaatrin Mozhi", original_title: "കാറ്റിൻ മൊഴി", category: "film", language: "ml",
+  id: "s1", slug: "kaatrin-mozhi", display: disp("Kaatrin Mozhi"), title: "Kaatrin Mozhi", original_title: "കാറ്റിൻ മൊഴി", category: "film", language: "ml",
   album_id: null, album_title: null, album: null, year: null, raga: "Mohanam", religion: null, deity: null, devotional_form: null,
   source_work: null, occasions: [], tags: [], youtube_id: null, version: 4, created_by: "u1", created_at: T, updated_at: T,
   credits: [{ artist_id: "a1", artist_name: "Chithra", artist_display: disp("Chithra"), role: "singer", role_id: "r", role_category: "performance", role_display: disp("Singer") }],
@@ -196,8 +196,8 @@ describe("changing a chosen language", () => {
 
 describe("editing a song", () => {
   it("shows the same form filled in and sends only what changed", async () => {
-    const { calls } = mockFetch(editRoutes({}, { "PATCH /api/v1/songs/s1": () => json(200, { id: "s1", statuses: ["published"], kept_titles: [] }) }));
-    renderIntl(<SongEdit id="s1" />);
+    const { calls } = mockFetch(editRoutes({}, { "PATCH /api/v1/songs/s1": () => json(200, { id: "s1", slug: "kaatrin-mozhi", statuses: ["published"], kept_titles: [] }) }));
+    renderIntl(<SongEdit songKey="s1" />);
     expect(await screen.findByLabelText("Name in English")).toHaveValue("Kaatrin Mozhi");
     expect(screen.getByLabelText("Type")).toHaveValue("film");
     expect(screen.getByText("Chithra")).toBeInTheDocument();
@@ -211,7 +211,7 @@ describe("editing a song", () => {
     await userEvent.type(screen.getByLabelText("Year"), "2007");
     await userEvent.type(screen.getByLabelText("Lyrics"), " 2");
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/songs/s1"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/song/kaatrin-mozhi"));
     const sent = await sentBody(calls, "PATCH");
     expect(Object.keys(sent).sort()).toEqual(["expected_version", "lyrics", "year"]);
     expect(sent).toMatchObject({ expected_version: 4, year: 2007, lyrics: [{ contribution_id: "c1", expected_parent_revision_id: "r1", body: "ആദ്യ വരി 2" }] });
@@ -219,7 +219,7 @@ describe("editing a song", () => {
 
   it("someone who did not create the song can only fill what is empty", async () => {
     mockFetch(editRoutes({ can_edit: false }));
-    renderIntl(<SongEdit id="s1" />);
+    renderIntl(<SongEdit songKey="s1" />);
     expect(await screen.findByLabelText("Name in English")).toBeDisabled();
     expect(screen.getByLabelText("Type")).toBeDisabled();
     expect(await screen.findByLabelText(/^Name in മലയാളം/)).toBeDisabled();
@@ -231,7 +231,7 @@ describe("editing a song", () => {
 
   it("adding to a song whose lyrics someone else wrote starts a translation, not a second original", async () => {
     mockFetch(editRoutes({ can_edit: false }, { "GET /api/v1/songs/s1/lyrics": () => json(200, { items: [{ ...lyric, revision_id: null }] }) }));
-    renderIntl(<SongEdit id="s1" />);
+    renderIntl(<SongEdit songKey="s1" />);
     await userEvent.click(await screen.findByRole("button", { name: "Add a translation or transliteration" }));
     const added = screen.getByRole("group", { name: "Lyrics 1" });
     expect(within(added).getByRole("radio", { name: "Translation" })).toBeChecked();
@@ -240,7 +240,7 @@ describe("editing a song", () => {
 
   it("a stale version shows the conflict and reloads", async () => {
     mockFetch(editRoutes({}, { "PATCH /api/v1/songs/s1": () => problem(409, "version_conflict", { current_version: 5 }) }));
-    renderIntl(<SongEdit id="s1" />);
+    renderIntl(<SongEdit songKey="s1" />);
     await userEvent.type(await screen.findByLabelText("Year"), "2007");
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("Someone else changed this")).toBeInTheDocument();

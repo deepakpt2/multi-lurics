@@ -251,6 +251,8 @@ pub struct SongAlbum {
 #[derive(Serialize, ToSchema)]
 pub struct Song {
     pub id: Uuid,
+    /// The words of its page address, from the English name: `/{locale}/song/{slug}`.
+    pub slug: String,
     /// Name resolved for the requested `lang` (see `fallback`).
     pub display: Display,
     /// The name in English.
@@ -284,6 +286,7 @@ impl Song {
         Self {
             display: n.get(EntityType::Song, r.id, &r.title).into(),
             id: r.id,
+            slug: r.slug,
             title: r.title,
             original_title: r.original_title,
             category: r.category,
@@ -348,6 +351,8 @@ pub struct SongPage {
 #[derive(Serialize, ToSchema)]
 pub struct SongSaved {
     pub id: Uuid,
+    /// The song's page address.
+    pub slug: String,
     /// `published` or `pending` (waiting for review), one per lyric that was written, in order.
     pub statuses: Vec<String>,
     /// Languages whose song name was already recorded differently, so the earlier one was kept.
@@ -358,6 +363,7 @@ impl From<uc::Saved> for SongSaved {
     fn from(s: uc::Saved) -> Self {
         Self {
             id: s.id,
+            slug: s.slug,
             statuses: s.statuses,
             kept_titles: s.kept_titles,
         }
@@ -454,15 +460,16 @@ pub async fn update_song(
 }
 
 #[utoipa::path(get, path = "/api/v1/songs/{id}", operation_id = "get_song", tag = "songs",
-    params(("id" = Uuid, Path), LangQuery), responses(
+    params(("id" = String, Path, description = "The song's id, or its page address"), LangQuery), responses(
     (status = 200, body = SongDetail),
     (status = 404, body = Problem, content_type = "application/problem+json")))]
 pub async fn get_song(
     State(app): State<App>,
     MaybeUser(viewer): MaybeUser,
-    ApiPath(id): ApiPath<Uuid>,
+    ApiPath(key): ApiPath<String>,
     ApiQuery(l): ApiQuery<LangQuery>,
 ) -> ApiResult<Json<SongDetail>> {
+    let id = uc::id_of(&app, &key).await?;
     Ok(Json(
         uc::get(&app, viewer.as_ref(), id, l.lang.as_deref()).await?.into(),
     ))

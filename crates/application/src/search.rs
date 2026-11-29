@@ -253,6 +253,8 @@ pub struct Matched {
 pub struct Item {
     pub entity: SearchType,
     pub id: Uuid,
+    /// A song's page address.
+    pub slug: Option<String>,
     pub display: Display,
     pub matched: Matched,
     /// Song type, artist kind, album kind.
@@ -340,6 +342,11 @@ async fn describe(app: &App, hits: &[Hit], lang: Option<&str>) -> Result<Vec<Ite
         .map(|((t, id), f)| (t.entity(), *id, f.title.clone()))
         .collect();
     let shown = names(&mut conn, &req, &refs).await?;
+    let songs: Vec<Uuid> = facts.keys().filter(|k| k.0 == SearchType::Song).map(|k| k.1).collect();
+    let addresses: HashMap<Uuid, String> = infrastructure::seo::song_addresses(&mut conn, &songs)
+        .await?
+        .into_iter()
+        .collect();
     Ok(hits
         .iter()
         .filter_map(|h| {
@@ -347,6 +354,9 @@ async fn describe(app: &App, hits: &[Hit], lang: Option<&str>) -> Result<Vec<Ite
             Some(Item {
                 entity: h.entity,
                 id: h.id,
+                slug: (h.entity == SearchType::Song)
+                    .then(|| addresses.get(&h.id).cloned())
+                    .flatten(),
                 display: shown.get(h.entity.entity(), h.id, &f.title),
                 matched: Matched {
                     text: h.text.clone(),

@@ -228,10 +228,10 @@ async fn a_published_song_gets_a_readable_title_url_that_resolves_to_its_stable_
 }
 
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
-async fn unpublished_content_has_no_url_and_a_404_is_never_cacheable(pool: PgPool) {
+async fn unpublished_content_has_no_public_page_and_a_404_is_never_cacheable(pool: PgPool) {
     let w = world(&pool).await;
     let c = song(&w, &pool, "Hidden Draft", json!({})).await;
-    // A member's lyric is pending: no page, no slug.
+    // A member's lyric is pending: the song has its address, but no public page yet.
     let draft = post(
         &w.r,
         &format!("/api/v1/songs/{}/contributions", id(&c)),
@@ -241,7 +241,7 @@ async fn unpublished_content_has_no_url_and_a_404_is_never_cacheable(pool: PgPoo
     .await;
     assert_eq!(draft.body["status"], "pending");
     index(&pool).await;
-    assert_eq!(count(&pool, "SELECT count(*) FROM localized_slugs").await, 0);
+    assert_eq!(slug_of(&pool, &id(&c), "en").await.as_deref(), Some("hidden-draft"));
     let res = page(&w, "song", "en", "hidden-draft").await;
     res.assert_problem(StatusCode::NOT_FOUND, "not_found");
     assert_eq!(res.headers[header::CACHE_CONTROL], "no-store");
@@ -277,6 +277,93 @@ async fn unpublished_content_has_no_url_and_a_404_is_never_cacheable(pool: PgPoo
         count(&pool, "SELECT count(*) FROM localized_slugs").await > 0,
         "history is kept"
     );
+}
+
+#[sqlx::test(migrator = "infrastructure::MIGRATOR")]
+async fn a_song_has_its_address_as_soon_as_it_is_saved(pool: PgPool) {
+    let w = world(&pool).await;
+    let body = |title: &str| {
+        json!({
+            "title": title, "original_title": "സന്ധ്യ", "category": "non_film", "language": "ml", "allow_duplicate": true,
+            "singers": [{ "name": "Address Singer", "create_new": true }],
+            "album": { "name": "Address Album" },
+            "lyrics": [{ "type": "original", "script": "Mlym", "body": "വരി" }],
+        })
+    };
+    // No worker runs in this test: the address comes with the save.
+    let first = post(&w.r, "/api/v1/songs", body("Evening Prayer"), Some(&w.member)).await;
+    assert_eq!(first.status, StatusCode::CREATED, "{}", first.body);
+    assert_eq!(first.body["slug"], "evening-prayer");
+    let first_id = id(&first.body);
+
+    let get_song = |key: String, who: Option<String>| {
+        let r = w.r.clone();
+        async move { get(&r, &format!("/api/v1/songs/{}", enc(&key)), who.as_deref()).await }
+    };
+    let found = get_song("evening-prayer".into(), Some(w.member.clone())).await;
+    assert_eq!(found.status, StatusCode::OK, "{}", found.body);
+    assert_eq!(
+        (id(&found.body), found.body["slug"].clone()),
+        (first_id.clone(), json!("evening-prayer"))
+    );
+    assert_eq!(
+        get_song(first_id.clone(), Some(w.member.clone())).await.body["slug"],
+        "evening-prayer"
+    );
+    // Waiting for review: signed-out readers cannot open it by its address either.
+    get_song("evening-prayer".into(), None)
+        .await
+        .assert_problem(StatusCode::NOT_FOUND, "not_found");
+    get_song("no-such-song".into(), Some(w.member.clone()))
+        .await
+        .assert_problem(StatusCode::NOT_FOUND, "not_found");
+
+    // Lists link by the address.
+    let list = get(&w.r, "/api/v1/songs", Some(&w.member)).await;
+    assert_eq!(list.body["items"][0]["slug"], "evening-prayer", "{}", list.body);
+    let album = found.body["album"]["id"].as_str().unwrap();
+    let album = get(&w.r, &format!("/api/v1/albums/{album}"), Some(&w.member)).await;
+    assert_eq!(album.body["songs"][0]["slug"], "evening-prayer", "{}", album.body);
+    let singer = found.body["credits"][0]["artist_id"].as_str().unwrap();
+    let singer = get(&w.r, &format!("/api/v1/artists/{singer}"), Some(&w.member)).await;
+    assert_eq!(
+        singer.body["credits"][0]["song_slug"], "evening-prayer",
+        "{}",
+        singer.body
+    );
+    let mine = get(&w.r, "/api/v1/me/contributions", Some(&w.member)).await;
+    assert_eq!(mine.body["items"][0]["song_slug"], "evening-prayer", "{}", mine.body);
+
+    // The same name again, twice at once: each song still has an address of its own.
+    let (a, b) = tokio::join!(
+        post(&w.r, "/api/v1/songs", body("Evening Prayer"), Some(&w.member)),
+        post(&w.r, "/api/v1/songs", body("Evening Prayer"), Some(&w.member)),
+    );
+    for res in [&a, &b] {
+        assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
+        let suffix = id(&res.body).replace('-', "")[..8].to_owned();
+        assert_eq!(res.body["slug"], format!("evening-prayer-{suffix}"));
+    }
+
+    // A new English name moves the address at once; the earlier one still finds the song.
+    let renamed = send(
+        &w.r,
+        Method::PATCH,
+        &format!("/api/v1/songs/{first_id}"),
+        Some(json!({ "title": "Morning Prayer", "expected_version": 1 })),
+        Some(&w.member),
+    )
+    .await;
+    assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.body);
+    assert_eq!(renamed.body["slug"], "morning-prayer");
+    for key in ["morning-prayer", "evening-prayer", "Evening-Prayer"] {
+        let res = get_song(key.into(), Some(w.member.clone())).await;
+        assert_eq!(
+            (id(&res.body), res.body["slug"].clone()),
+            (first_id.clone(), json!("morning-prayer")),
+            "{key}"
+        );
+    }
 }
 
 #[sqlx::test(migrator = "infrastructure::MIGRATOR")]
@@ -347,7 +434,7 @@ async fn collisions_are_resolved_the_same_way_every_time(pool: PgPool) {
         slug_of(&pool, &id(&a), "en").await.unwrap(),
         slug_of(&pool, &id(&b), "en").await.unwrap(),
     );
-    assert_eq!(sa, "moonlight", "the first to be published keeps the plain slug");
+    assert_eq!(sa, "moonlight", "the first to be saved keeps the plain slug");
     assert_eq!(sb, format!("moonlight-{}", &id(&b).replace('-', "")[..8]));
     // Re-running the sync (redelivery, another worker) never flips them.
     for _ in 0..3 {
@@ -361,40 +448,6 @@ async fn collisions_are_resolved_the_same_way_every_time(pool: PgPool) {
     // Reserved words never take a bare route name.
     let s = published_song(&w, &pool, "Search", json!({})).await;
     assert!(slug_of(&pool, &id(&s), "en").await.unwrap().starts_with("search-"));
-
-    // Two syncs of equal titles racing each other: exactly one plain slug, no error, no duplicate.
-    let x = song(&w, &pool, "Racing Title", json!({})).await;
-    let y = song(&w, &pool, "Racing Title", json!({})).await;
-    for c in [&x, &y] {
-        publish(&w, c, "വരി").await;
-    }
-    let sync = |e: String| {
-        let pool = pool.clone();
-        async move {
-            let mut tx = pool.begin().await.unwrap();
-            infrastructure::seo::sync(&mut tx, "song", Uuid::parse_str(&e).unwrap()).await?;
-            tx.commit().await
-        }
-    };
-    // The loser waits on the unique index, then either fails (and would be retried by the outbox) or
-    // takes the suffixed slug: never two plain slugs, never a hang.
-    let (rx, ry) = tokio::join!(sync(id(&x)), sync(id(&y)));
-    assert!(rx.is_ok() || ry.is_ok());
-    index(&pool).await;
-    let racing = count(
-        &pool,
-        "SELECT count(*) FROM localized_slugs WHERE slug = 'racing-title'",
-    )
-    .await;
-    assert_eq!(racing, 1);
-    assert_eq!(
-        count(
-            &pool,
-            "SELECT count(*) FROM localized_slugs WHERE slug LIKE 'racing-title-%'"
-        )
-        .await,
-        1
-    );
 }
 
 // ---------- locales, canonical, hreflang ----------

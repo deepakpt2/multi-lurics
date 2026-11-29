@@ -14,15 +14,15 @@ const refs = {
 describe("contribute button", () => {
   it("asks a signed-out visitor to sign in", async () => {
     mockFetch({ "GET /api/v1/me": () => problem(401, "unauthenticated") });
-    renderIntl(<ContributeButton target={{ kind: "song", id: "c1" }} />);
+    renderIntl(<ContributeButton target={{ kind: "song", id: "c1", slug: "kannum" }} />);
     expect(await screen.findByRole("link", { name: "Sign in to contribute" })).toHaveAttribute("href", "/login");
   });
 
   it("a song's menu adds lyrics in a window on the same page, through the songs API", async () => {
     const { calls } = mockFetch({ "GET /api/v1/me": () => json(200, me), ...refs, "POST /api/v1/songs/c1/lyrics": () => json(201, { id: "c1", statuses: ["pending"], kept_titles: [] }) });
-    renderIntl(<ContributeButton target={{ kind: "song", id: "c1", title: "Kannum" }} />);
+    renderIntl(<ContributeButton target={{ kind: "song", id: "c1", slug: "kannum", title: "Kannum" }} />);
     await userEvent.click(await screen.findByRole("button", { name: "Contribute" }));
-    expect(screen.getByRole("menuitem", { name: "Add missing details" })).toHaveAttribute("href", "/songs/c1/complete");
+    expect(screen.getByRole("menuitem", { name: "Add missing details" })).toHaveAttribute("href", "/song/kannum/complete");
     await userEvent.click(screen.getByRole("menuitem", { name: "Add a transliteration" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Add lyrics: Kannum" });

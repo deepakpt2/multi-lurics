@@ -1,14 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { api, call } from "@/api/client";
-import { Link } from "@/i18n/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 import { DEVOTIONAL_FORMS, RELIGIONS, SONG_TYPES, parsePrefill, type SongType } from "@/lib/contribute";
+import { songPath } from "@/lib/song-path";
 import { SongForm } from "../contribute/song-form";
 import { Name, languageName } from "../localization/localized";
 import { NamesLink } from "../localization/names";
-import { LyricsSection } from "../lyrics/lyrics";
+import { LyricsSection, WaitingLyrics } from "../lyrics/lyrics";
 import { ContributeButton } from "../public/contribute";
 import { VideoEmbed } from "../public/video-embed";
 import { useSession } from "../session";
@@ -78,7 +79,7 @@ export function SongList({ query }: { query: Query }) {
         onFilter={(fd) => setFilter((f) => ({ ...f, prefix: str(fd, "prefix") }))}
         renderItem={(s) => (
           <>
-            <Link href={`/songs/${s.id}`}>
+            <Link href={songPath(s.slug)}>
               <Name display={s.display} />
             </Link>
             <span className="muted small">
@@ -93,7 +94,8 @@ export function SongList({ query }: { query: Query }) {
   );
 }
 
-const loadSong = (id: string) => call(api.GET("/api/v1/songs/{id}", { params: { path: { id } } }));
+/** By id or by address: the server takes either. */
+const loadSong = (key: string) => call(api.GET("/api/v1/songs/{id}", { params: { path: { id: key } } }));
 
 /** Every detail the song form holds. */
 function SongInformation({ song }: { song: S["SongDetail"] }) {
@@ -166,21 +168,39 @@ function SongInformation({ song }: { song: S["SongDetail"] }) {
       hint={tv("hint")}
     >
       <p className="page-actions">
-        <Link className="button" href={`/songs/${song.id}/edit`}>
+        <Link className="button" href={`${songPath(song.slug)}/edit`}>
           {t("edit")}
         </Link>
         <NamesLink entityType="song" entityId={song.id} />
-        <ContributeButton target={{ kind: "song", id: song.id, title: song.title }} />
+        <ContributeButton target={{ kind: "song", id: song.id, slug: song.slug, title: song.title }} />
       </p>
     </SongInfo>
   );
 }
 
-export function SongDetail({ id }: { id: string }) {
+/** Moves an id on to the song's address. */
+export function SongById({ id }: { id: string }) {
+  const router = useRouter();
+  const load = useLoad(id, () => loadSong(id));
+  const slug = load.state.status === "ready" ? load.state.data.slug : undefined;
+  useEffect(() => {
+    if (slug) router.replace(songPath(slug));
+  }, [slug, router]);
+  return <Loaded load={load}>{(song) => <Link href={songPath(song.slug)}>{song.title}</Link>}</Loaded>;
+}
+
+/** The song as signed-in people work on it, at its address, before it has a public page. */
+export function SongDetail({ songKey }: { songKey: string }) {
   const t = useTranslations("catalogue");
   const tv = useTranslations("songView");
   const tp = useTranslations("public.video");
-  const load = useLoad(id, () => loadSong(id));
+  const load = useLoad(songKey, () => loadSong(songKey));
+  const router = useRouter();
+  // An earlier name's address moves on to the current one.
+  const slug = load.state.status === "ready" ? load.state.data.slug : undefined;
+  useEffect(() => {
+    if (slug && slug !== songKey) router.replace(songPath(slug));
+  }, [slug, songKey, router]);
   return (
     <Loaded load={load}>
       {(song) => {
@@ -194,7 +214,16 @@ export function SongDetail({ id }: { id: string }) {
             <SongSections
               sections={[
                 { key: "info", tab: "info", node: <SongInformation song={song} /> },
-                { key: "lyrics", tab: "lyrics", node: <LyricsSection songId={song.id} /> },
+                {
+                  key: "lyrics",
+                  tab: "lyrics",
+                  node: (
+                    <>
+                      <LyricsSection songId={song.id} slug={song.slug} />
+                      <WaitingLyrics songId={song.id} />
+                    </>
+                  ),
+                },
                 song.youtube_id
                   ? { key: "video", tab: "video", node: <VideoEmbed id={song.youtube_id} title={song.title} /> }
                   : {
@@ -206,7 +235,7 @@ export function SongDetail({ id }: { id: string }) {
                           heading={tp("title")}
                           text={tv("noVideo")}
                           action={
-                            <Link className="button" href={`/songs/${song.id}/edit`}>
+                            <Link className="button" href={`${songPath(song.slug)}/edit`}>
                               {tv("addVideo")}
                             </Link>
                           }
@@ -229,9 +258,10 @@ export function SongNew({ query }: { query: Query }) {
   return <SongForm prefill={parsePrefill(query)} />;
 }
 
-function SongEditor({ id }: { id: string }) {
-  const load = useLoad(id, async () => {
-    const [song, lyrics] = await Promise.all([loadSong(id), call(api.GET("/api/v1/songs/{id}/lyrics", { params: { path: { id } } }))]);
+function SongEditor({ songKey }: { songKey: string }) {
+  const load = useLoad(songKey, async () => {
+    const song = await loadSong(songKey);
+    const lyrics = await call(api.GET("/api/v1/songs/{id}/lyrics", { params: { path: { id: song.id } } }));
     return { song, lyrics: lyrics.items };
   });
   return (
@@ -242,8 +272,8 @@ function SongEditor({ id }: { id: string }) {
 }
 
 /** The edit page: the same form, filled in. Signed out, the form asks to sign in. */
-export function SongEdit({ id }: { id: string }) {
+export function SongEdit({ songKey }: { songKey: string }) {
   const { user } = useSession();
   if (user === undefined) return null;
-  return user === null ? <SongForm /> : <SongEditor id={id} />;
+  return user === null ? <SongForm /> : <SongEditor songKey={songKey} />;
 }

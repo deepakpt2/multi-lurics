@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { api, call } from "@/api/client";
+import { songPath } from "@/lib/song-path";
 import { Link, useRouter } from "@/i18n/navigation";
 import { Name } from "../localization/localized";
 import { NamesLink } from "../localization/names";
@@ -90,7 +91,7 @@ export function AlbumDetail({ id }: { id: string }) {
             <ul className="entity-list">
               {a.songs.map((song) => (
                 <li key={song.id}>
-                  <Link href={`/songs/${song.id}`}>
+                  <Link href={songPath(song.slug)}>
                     <Name display={song.display} />
                   </Link>
                 </li>

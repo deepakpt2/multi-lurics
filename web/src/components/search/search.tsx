@@ -5,14 +5,15 @@ import { useTranslations } from "next-intl";
 import { api, call } from "@/api/client";
 import type { components } from "@/api/schema";
 import { Link, useRouter } from "@/i18n/navigation";
+import { songPath } from "@/lib/song-path";
 import { Name } from "../localization/localized";
 import { EmptyState, LoadingState, ProblemAlert } from "../states";
 
 export type SearchItem = components["schemas"]["SearchItem"];
 type Group = components["schemas"]["SearchGroup"];
 
-export const entityHref = (i: Pick<SearchItem, "type" | "id">) =>
-  ({ song: "/songs", artist: "/artists", album: "/albums" })[i.type as string] + `/${i.id}`;
+export const entityHref = (i: Pick<SearchItem, "type" | "id" | "slug">) =>
+  i.type === "song" && i.slug ? songPath(i.slug) : `/${i.type}s/${i.id}`;
 
 /** One result: where it goes, what it is, and — when it was not the shown name — what matched. */
 function Result({ item, onChoose }: { item: SearchItem; onChoose?: () => void }) {

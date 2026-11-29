@@ -79,6 +79,8 @@ pub struct SearchItem {
     #[serde(rename = "type")]
     pub kind: String,
     pub id: Uuid,
+    /// A song's page address: `/{locale}/song/{slug}`.
+    pub slug: Option<String>,
     pub display: Display,
     #[serde(rename = "match")]
     pub matched: Matched,
@@ -94,6 +96,7 @@ impl From<Item> for SearchItem {
         Self {
             kind: i.entity.as_str().into(),
             id: i.id,
+            slug: i.slug,
             display: i.display.into(),
             matched: Matched {
                 text: i.matched.text,

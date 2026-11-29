@@ -119,11 +119,17 @@ describe.runIf(BASE && MAILBOX)("frontend → protected endpoint (live stack)", 
     const denied = await problemOf(call(anon.POST("/api/v1/songs", { body: newSong() })));
     expect([denied?.status, denied?.code]).toEqual([401, "unauthenticated"]);
 
-    for (const path of [`/ar/songs/${created.id}`, `/ar/songs/${created.id}/edit`, "/ar/contribute"]) {
+    // The song's address is its English name, from the moment it is saved.
+    expect(created.slug).toBe(`work-${stamp}`);
+    const byAddress = await call(api.GET("/api/v1/songs/{id}", { params: { path: { id: created.slug } } }));
+    expect(byAddress.id).toBe(created.id);
+    for (const path of [`/ar/song/${created.slug}/edit`, `/ar/song/${created.slug}/complete`, `/ar/song/${created.slug}/lyrics/new`, `/ar/songs/${created.id}`, "/ar/contribute"]) {
       const res = await fetch(`${BASE}${path}`);
-      expect(res.status).toBe(200);
+      expect([path, res.status]).toEqual([path, 200]);
       expect(await res.text()).toMatch(/<html lang="ar" dir="rtl"/);
     }
+    // Nothing is published, so to the public the address itself is not there yet.
+    expect((await fetch(`${BASE}/ar/song/${created.slug}`)).status).toBe(404);
   });
 
   it("localized names through the Next proxy: submit, moderate, then resolve with fallback labels", async () => {

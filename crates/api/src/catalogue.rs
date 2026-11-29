@@ -160,6 +160,8 @@ impl Artist {
 #[derive(Serialize, ToSchema)]
 pub struct ArtistCredit {
     pub song_id: Uuid,
+    /// The song's page address.
+    pub song_slug: String,
     pub title: String,
     pub title_display: Display,
     pub role_id: Uuid,
@@ -191,6 +193,7 @@ impl From<uc::ArtistDetail> for ArtistDetail {
                     role_category: RoleCategory::from_code(&c.role_category),
                     role_id: c.role_id,
                     song_id: c.song_id,
+                    song_slug: c.song_slug,
                     title: c.title,
                     role: c.role,
                 })
@@ -377,6 +380,8 @@ impl Album {
 #[derive(Serialize, ToSchema)]
 pub struct AlbumSong {
     pub id: Uuid,
+    /// The song's page address.
+    pub slug: String,
     pub title: String,
     pub display: Display,
 }
@@ -400,6 +405,7 @@ impl From<uc::AlbumDetail> for AlbumDetail {
                 .map(|s| AlbumSong {
                     display: n.get(EntityType::Song, s.id, &s.title).into(),
                     id: s.id,
+                    slug: s.slug,
                     title: s.title,
                 })
                 .collect(),

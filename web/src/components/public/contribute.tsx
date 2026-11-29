@@ -6,10 +6,11 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Link } from "@/i18n/navigation";
 import type { LyricType } from "@/lib/contribute";
+import { songPath } from "@/lib/song-path";
 import { AddLyricsDialog } from "../contribute/add-lyrics";
 import { useSession } from "../session";
 
-type Target = { kind: "song"; id: string; title?: string } | { kind: "artist" | "album"; id: string };
+type Target = { kind: "song"; id: string; slug: string; title?: string } | { kind: "artist" | "album"; id: string };
 
 function MenuLink({ href, icon: I, children }: { href: string; icon: typeof Type; children: React.ReactNode }) {
   return (
@@ -47,7 +48,7 @@ export function ContributeButton({ target }: { target: Target }) {
         <LogIn size={16} aria-hidden="true" /> {t("signIn")}
       </Link>
     );
-  const details = target.kind === "song" ? `/songs/${target.id}/complete` : target.kind === "artist" ? `/artists/${target.id}/complete` : `/albums/${target.id}/complete`;
+  const details = target.kind === "song" ? `${songPath(target.slug)}/complete` : `/${target.kind}s/${target.id}/complete`;
   return (
     <>
       <Dropdown.Root>

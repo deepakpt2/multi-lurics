@@ -9,7 +9,7 @@ const disp = (text: string, over: Record<string, unknown> = {}) => ({
   text, description: null, language: null, script: null, dir: "ltr", fallback: false, resolution: "base", ...over,
 });
 const item = (type: string, id: string, text: string, over: Record<string, unknown> = {}) => ({
-  type, id, display: disp(text), match: { text, kind: "exact", via: "name" }, sub_kind: null, detail: null, year: null, ...over,
+  type, id, slug: type === "song" ? "kaatrin-mozhi" : null, display: disp(text), match: { text, kind: "exact", via: "name" }, sub_kind: null, detail: null, year: null, ...over,
 });
 
 describe("results page", () => {
@@ -32,7 +32,7 @@ describe("results page", () => {
     renderIntl(<SearchResults initialQuery="mozhi" />);
     expect(screen.getByRole("status")).toHaveTextContent("Loading…");
     const songs = (await screen.findByRole("heading", { name: "Songs" })).closest("section")!;
-    expect(within(songs).getByRole("link", { name: "Kaatrin Mozhi" })).toHaveAttribute("href", "/songs/s1");
+    expect(within(songs).getByRole("link", { name: "Kaatrin Mozhi" })).toHaveAttribute("href", "/song/kaatrin-mozhi");
     expect(screen.queryByRole("heading", { name: "Albums" })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Load more" }));

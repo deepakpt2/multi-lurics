@@ -7,6 +7,8 @@ import { decodeSlug, describe, fetchPage, jsonLd, pagePath, pageUrl, safeJson, s
 import { languageName } from "@/lib/language-name";
 import { Name } from "../localization/localized";
 import { ContributeButton } from "./contribute";
+import { WaitingLyrics } from "../lyrics/lyrics";
+import { SongMemberActions } from "../song/member-actions";
 import { SongComments } from "../song/song-comments";
 import { SongPicture, type PictureSource } from "../song/song-picture";
 import { SongSections, type Section } from "../song/song-sections";
@@ -14,6 +16,7 @@ import { SongEmpty, SongHero, SongInfo, SongName, type InfoRow } from "../song/s
 import { LyricPanes } from "./lyric-panes";
 import { RecordTools } from "../moderation/record-tools";
 import { parseIds } from "@/lib/lyric-panes";
+import { songPath } from "@/lib/song-path";
 import { PageStats } from "./page-stats";
 import { VideoEmbed } from "./video-embed";
 
@@ -80,7 +83,7 @@ async function SongBody({ page: p, locale }: { page: PublicPage; locale: string 
   const tv = await getTranslations("songView");
   const tr = await getTranslations("catalogue");
   const tf = await getTranslations("fields");
-  const songPath = `/song/${encodeURIComponent(p.canonical.slug)}`;
+  const here = songPath(p.canonical.slug);
   const by = (role: string) => p.credits.filter((c) => c.role === role);
   const explore = (href: string, text: string, key = text) => (
     <Link key={key} href={href} dir="auto">
@@ -145,7 +148,8 @@ async function SongBody({ page: p, locale }: { page: PublicPage; locale: string 
         >
           <PageStats kind="song" id={p.id} lyricIds={p.lyrics.map((l) => l.id)} />
           <p className="page-actions">
-            <ContributeButton target={{ kind: "song", id: p.id, title: p.title.text }} />
+            <SongMemberActions songId={p.id} slug={p.canonical.slug} />
+            <ContributeButton target={{ kind: "song", id: p.id, slug: p.canonical.slug, title: p.title.text }} />
           </p>
         </SongInfo>
       ),
@@ -157,7 +161,8 @@ async function SongBody({ page: p, locale }: { page: PublicPage; locale: string 
           node: (
             <section aria-labelledby="lyrics-title">
               <h2 id="lyrics-title">{t("lyrics")}</h2>
-              <LyricPanes lyrics={p.lyrics} songPath={songPath} pageLocale={p.locale} songId={p.id} title={p.title.text} />
+              <LyricPanes lyrics={p.lyrics} songPath={here} pageLocale={p.locale} songId={p.id} title={p.title.text} />
+              <WaitingLyrics songId={p.id} />
             </section>
           ),
         }
@@ -170,7 +175,7 @@ async function SongBody({ page: p, locale }: { page: PublicPage; locale: string 
               heading={t("lyrics")}
               text={tv("noLyrics")}
               action={
-                <Link className="button" href={`/songs/${p.id}/lyrics/new`}>
+                <Link className="button" href={`${here}/lyrics/new`}>
                   {tv("addLyrics")}
                 </Link>
               }
@@ -188,7 +193,7 @@ async function SongBody({ page: p, locale }: { page: PublicPage; locale: string 
               heading={t("video.title")}
               text={tv("noVideo")}
               action={
-                <Link className="button" href={`/songs/${p.id}/edit`}>
+                <Link className="button" href={`${here}/edit`}>
                   {tv("addVideo")}
                 </Link>
               }
@@ -319,11 +324,11 @@ export function publicLyricsPage(scope: "song") {
     setRequestLocale(locale);
     const t = await getTranslations("public");
     if (p.lyrics.length === 0) notFound();
-    const songPath = `/${scope}/${encodeURIComponent(p.canonical.slug)}`;
+    const here = songPath(p.canonical.slug);
     return (
       <article className="full-lyrics">
         <p>
-          <Link href={songPath} locale={p.locale as never}>
+          <Link href={here} locale={p.locale as never}>
             {t("panes.backToSong")}
           </Link>
         </p>
@@ -332,7 +337,7 @@ export function publicLyricsPage(scope: "song") {
         </h1>
         <LyricPanes
           lyrics={p.lyrics}
-          songPath={songPath}
+          songPath={here}
           pageLocale={p.locale}
           songId={p.id}
           title={p.title.text}

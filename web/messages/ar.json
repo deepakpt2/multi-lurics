@@ -514,6 +514,7 @@
     "aliasQueueEmpty": "No alternative names are waiting."
   },
   "lyrics": {
+    "waiting": "Waiting for review or not public",
     "title": "كلمات الأغنية",
     "none": "لم تُضف كلمات بعد.",
     "add": "إضافة كلمات",

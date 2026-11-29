@@ -285,6 +285,8 @@ pub struct SongData {
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct SongRow {
     pub id: Uuid,
+    /// The words of its page address.
+    pub slug: String,
     pub title: String,
     pub original_title: Option<String>,
     pub category: String,
@@ -330,7 +332,8 @@ impl SongRow {
 }
 
 /// A song's raga, deity and tags are catalogue entities; reads show their canonical names.
-const SONG: &str = "songs.id, songs.title, songs.original_title, songs.category, songs.language_id,
+const SONG: &str =
+    "songs.id, song_address(songs.id) AS slug, songs.title, songs.original_title, songs.category, songs.language_id,
     (SELECT coalesce(l.iso639_1, l.iso639_3) FROM languages l WHERE l.id = songs.language_id) AS language,
     songs.album_id, (SELECT al.title FROM albums al WHERE al.id = songs.album_id) AS album_title, songs.year,
     (SELECT r.name FROM ragas r WHERE r.id = songs.raga_id) AS raga, songs.religion,
@@ -623,6 +626,7 @@ pub async fn replace_credits(conn: &mut PgConnection, song_id: Uuid, credits: &[
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ArtistCreditRow {
     pub song_id: Uuid,
+    pub song_slug: String,
     pub title: String,
     pub role: String,
     pub role_id: Uuid,
@@ -638,7 +642,7 @@ pub async fn artist_credits(
     cap: i64,
 ) -> Res<Vec<ArtistCreditRow>> {
     sqlx::query_as(
-        "SELECT s.id AS song_id, s.title, k.role, cr.id AS role_id, cr.category AS role_category, cr.label_en AS role_label
+        "SELECT s.id AS song_id, song_address(s.id) AS song_slug, s.title, k.role, cr.id AS role_id, cr.category AS role_category, cr.label_en AS role_label
          FROM song_credits k
          JOIN credit_roles cr ON cr.code = k.role
          JOIN songs s ON s.id = k.song_id
@@ -756,13 +760,14 @@ pub async fn list_albums(conn: &mut PgConnection, f: &AlbumFilter, after: After,
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct AlbumSongRow {
     pub id: Uuid,
+    pub slug: String,
     pub title: String,
 }
 
 /// The songs on an album, in the order they were added, capped.
 pub async fn album_songs(conn: &mut PgConnection, album_id: Uuid, v: Viewer, cap: i64) -> Res<Vec<AlbumSongRow>> {
     sqlx::query_as(
-        "SELECT id, title FROM songs WHERE album_id = $1 AND hidden_at IS NULL
+        "SELECT id, song_address(id) AS slug, title FROM songs WHERE album_id = $1 AND hidden_at IS NULL
            AND ($3 OR created_by = $4 OR entity_is_listed('song', id))
          ORDER BY created_at, id LIMIT $2",
     )

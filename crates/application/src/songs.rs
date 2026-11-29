@@ -106,6 +106,8 @@ pub struct SongDetail {
 #[derive(Debug, Clone)]
 pub struct Saved {
     pub id: Uuid,
+    /// The song's page address.
+    pub slug: String,
     /// `published` or `pending` (waiting for review), one per lyric that was written, in order.
     pub statuses: Vec<String>,
     /// Languages whose song name was already recorded differently, so the earlier one was kept.
@@ -682,6 +684,13 @@ async fn write_lyrics(
     Ok(())
 }
 
+/// Brings the song's page address up to date with its English name, in the same transaction as the
+/// change, so the link handed back works at once.
+async fn address(conn: &mut PgConnection, id: Uuid) -> Result<String, AppError> {
+    infrastructure::seo::sync(conn, "song", id).await?;
+    Ok(infrastructure::seo::song_address(conn, id).await?)
+}
+
 // ---------- create ----------
 
 /// Checks a whole new song without writing anything (the bulk import's dry run).
@@ -750,10 +759,12 @@ pub async fn save_new(
             }
             let mut saved = Saved {
                 id: row.id,
+                slug: String::new(),
                 statuses: Vec::new(),
                 kept_titles: Vec::new(),
             };
             write_lyrics(&mut tx, p, meta, row.id, row.language_id, blocks, &mut saved).await?;
+            saved.slug = address(&mut tx, row.id).await?;
             tx.commit().await?;
             Ok(saved)
         }
@@ -913,10 +924,12 @@ pub async fn update(
             }
             let mut saved = Saved {
                 id,
+                slug: String::new(),
                 statuses: Vec::new(),
                 kept_titles: Vec::new(),
             };
             write_lyrics(&mut tx, p, meta, id, d.language_id, &blocks, &mut saved).await?;
+            saved.slug = address(&mut tx, id).await?;
             tx.commit().await?;
             Ok(saved)
         }
@@ -947,6 +960,7 @@ pub async fn add_lyrics(
             v.finish()?;
             let mut saved = Saved {
                 id,
+                slug: String::new(),
                 statuses: Vec::new(),
                 kept_titles: Vec::new(),
             };
@@ -960,6 +974,7 @@ pub async fn add_lyrics(
                 &mut saved,
             )
             .await?;
+            saved.slug = address(&mut tx, id).await?;
             tx.commit().await?;
             Ok(saved)
         }
@@ -968,6 +983,21 @@ pub async fn add_lyrics(
 }
 
 // ---------- reads ----------
+
+/// The song meant by an id or by a page address, current or earlier. Whether the caller may see it is
+/// for [`get`] to say.
+pub async fn id_of(app: &App, key: &str) -> Result<Uuid, AppError> {
+    if let Ok(id) = Uuid::parse_str(key) {
+        return Ok(id);
+    }
+    if key.is_empty() || key.chars().count() > 200 || key.contains('\0') {
+        return Err(not_found("song"));
+    }
+    let mut conn = app.pool.acquire().await?;
+    let wanted = domain::slug::normalize_incoming(key);
+    let found = infrastructure::seo::find_slug_any(&mut conn, "song", &wanted).await?;
+    Ok(found.ok_or(not_found("song"))?.entity_id)
+}
 
 pub async fn get(app: &App, viewer: Option<&Principal>, id: Uuid, lang: Option<&str>) -> Result<SongDetail, AppError> {
     let mut conn = app.pool.acquire().await?;

@@ -106,7 +106,7 @@ describe("artist detail", () => {
     mockFetch({
       "GET /api/v1/artists/a1": () =>
         json(200, artist({ credits: [{
-          song_id: "s1", title: "Kaatrin Mozhi", title_display: disp("Kaatrin Mozhi"),
+          song_id: "s1", song_slug: "kaatrin-mozhi", title: "Kaatrin Mozhi", title_display: disp("Kaatrin Mozhi"),
           role: "composer", role_id: "role1", role_category: "original_songwriter",
           role_display: disp("ملحّن", { language: "ar", dir: "rtl" }),
         }] })),
@@ -115,7 +115,7 @@ describe("artist detail", () => {
     const heading = await screen.findByRole("heading", { level: 1 });
     expect(within(heading).getByText("فيروز")).toHaveAttribute("translate", "no");
     expect(screen.getByText("شخص")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Kaatrin Mozhi" })).toHaveAttribute("href", "/songs/s1");
+    expect(screen.getByRole("link", { name: "Kaatrin Mozhi" })).toHaveAttribute("href", "/song/kaatrin-mozhi");
     expect(screen.getByText("ملحّن", { exact: false })).toBeInTheDocument();
   });
 

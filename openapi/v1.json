@@ -10265,10 +10265,10 @@
           {
             "name": "id",
             "in": "path",
+            "description": "The song's id, or its page address",
             "required": true,
             "schema": {
-              "type": "string",
-              "format": "uuid"
+              "type": "string"
             }
           },
           {
@@ -11127,6 +11127,7 @@
         "type": "object",
         "required": [
           "id",
+          "slug",
           "title",
           "display"
         ],
@@ -11137,6 +11138,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "slug": {
+            "type": "string",
+            "description": "The song's page address."
           },
           "title": {
             "type": "string"
@@ -11708,6 +11713,7 @@
         "description": "One song the artist is credited on, in one role.",
         "required": [
           "song_id",
+          "song_slug",
           "title",
           "title_display",
           "role_id",
@@ -11732,6 +11738,10 @@
           "song_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "song_slug": {
+            "type": "string",
+            "description": "The song's page address."
           },
           "title": {
             "type": "string"
@@ -12742,6 +12752,7 @@
         "required": [
           "id",
           "song_id",
+          "song_slug",
           "song_title",
           "type",
           "language",
@@ -12784,6 +12795,10 @@
           "song_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "song_slug": {
+            "type": "string",
+            "description": "The song's page address."
           },
           "song_title": {
             "type": "string",
@@ -16773,6 +16788,13 @@
           "match": {
             "$ref": "#/components/schemas/Matched"
           },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A song's page address: `/{locale}/song/{slug}`."
+          },
           "sub_kind": {
             "type": [
               "string",
@@ -16875,6 +16897,7 @@
         "type": "object",
         "required": [
           "id",
+          "slug",
           "display",
           "title",
           "category",
@@ -16959,6 +16982,10 @@
               "string",
               "null"
             ]
+          },
+          "slug": {
+            "type": "string",
+            "description": "The words of its page address, from the English name: `/{locale}/song/{slug}`."
           },
           "source_work": {
             "type": [
@@ -17488,6 +17515,7 @@
         "type": "object",
         "required": [
           "id",
+          "slug",
           "statuses",
           "kept_titles"
         ],
@@ -17502,6 +17530,10 @@
               "type": "string"
             },
             "description": "Languages whose song name was already recorded differently, so the earlier one was kept."
+          },
+          "slug": {
+            "type": "string",
+            "description": "The song's page address."
           },
           "statuses": {
             "type": "array",

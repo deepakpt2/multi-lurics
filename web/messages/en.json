@@ -514,8 +514,9 @@
     "aliasQueueEmpty": "No alternative names are waiting."
   },
   "lyrics": {
+    "waiting": "Waiting for review or not public",
     "title": "Lyrics",
-    "none": "No lyrics have been added yet.",
+    "none": "No lyrics have been published yet.",
     "add": "Add lyrics",
     "addAlternative": "Add an alternative version",
     "newTitle": "Add lyrics",

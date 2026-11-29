@@ -22,6 +22,7 @@ import {
   type Gap,
   type Prefill,
 } from "@/lib/contribute";
+import { songPath } from "@/lib/song-path";
 import { youtubeId } from "@/lib/youtube";
 import { useLoad } from "../catalogue/common";
 import { DEBOUNCE_MS } from "../entities/entity-picker";
@@ -54,7 +55,7 @@ type NameField = (typeof PEOPLE)[number] | "album";
 function SimilarSongs({ title }: { title: string }) {
   const t = useTranslations("contribute");
   const q = title.trim();
-  const [found, setFound] = useState<{ q: string; items: { id: string; text: string; detail?: string }[] } | null>(null);
+  const [found, setFound] = useState<{ q: string; items: { id: string; slug?: string | null; text: string; detail?: string }[] } | null>(null);
   useEffect(() => {
     if (q.length < 2) return;
     const ctl = new AbortController();
@@ -62,7 +63,7 @@ function SimilarSongs({ title }: { title: string }) {
       call(api.GET("/api/v1/search", { params: { query: { q, type: "songs", limit: 5 } }, signal: ctl.signal }))
         .then((r) => {
           if (ctl.signal.aborted) return;
-          const items = (r.groups.find((g) => g.type === "songs")?.items ?? []).map((i) => ({ id: i.id, text: i.display.text, detail: i.year ? String(i.year) : undefined }));
+          const items = (r.groups.find((g) => g.type === "songs")?.items ?? []).map((i) => ({ id: i.id, slug: i.slug, text: i.display.text, detail: i.year ? String(i.year) : undefined }));
           setFound({ q, items });
         })
         .catch(() => undefined);
@@ -79,7 +80,7 @@ function SimilarSongs({ title }: { title: string }) {
       <ul>
         {found.items.map((i) => (
           <li key={i.id}>
-            <Link href={`/songs/${i.id}`} target="_blank">
+            <Link href={songPath(i.slug ?? i.id)} target="_blank">
               <span dir="auto">{i.text}</span>
             </Link>
             {i.detail && <small className="muted"> {i.detail}</small>}
@@ -210,7 +211,7 @@ export function SongForm({ prefill, saved, onReload }: { prefill?: Prefill; save
       return;
     }
     const result = await call(api.PATCH("/api/v1/songs/{id}", { params: { path: { id: saved.song.id } }, body: patch }));
-    if (result.statuses.every((x) => x === "published") && result.kept_titles.length === 0) router.push(`/songs/${result.id}`);
+    if (result.statuses.every((x) => x === "published") && result.kept_titles.length === 0) router.push(songPath(result.slug));
     else setDone(result);
   });
 
@@ -230,7 +231,7 @@ export function SongForm({ prefill, saved, onReload }: { prefill?: Prefill; save
         <p>{waiting ? t("done.pending") : saved ? t("done.saved") : t("done.published")}</p>
         {done.kept_titles.length > 0 && <p>{t("done.keptTitles", { languages: done.kept_titles.map((l) => languageName(l, locale)).join(", ") })}</p>}
         <p className="actions">
-          <Link className="button primary" href={`/songs/${done.id}`}>
+          <Link className="button primary" href={songPath(done.slug)}>
             {t("done.view")}
           </Link>
           {!saved && (
@@ -523,7 +524,7 @@ export function SongForm({ prefill, saved, onReload }: { prefill?: Prefill; save
           {s.submitting ? t("submitting") : saved ? t("saveChanges") : t("submit")}
         </button>
         {saved && (
-          <Link className="button" href={`/songs/${saved.song.id}`}>
+          <Link className="button" href={songPath(saved.song.slug)}>
             {tc("cancel")}
           </Link>
         )}
