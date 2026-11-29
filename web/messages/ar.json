@@ -604,7 +604,8 @@
       "script": "نظام كتابة",
       "raga": "راغا",
       "deity": "معبود",
-      "tag": "وسم"
+      "tag": "وسم",
+      "library_work": "Library work"
     },
     "separator": "، ",
     "searching": "جارٍ البحث…",
@@ -656,21 +657,28 @@
     "types": {
       "song": "أغنية",
       "artist": "فنان",
-      "album": "ألبوم"
+      "album": "ألبوم",
+      "work": "Library work",
+      "chapter": "Chapter"
     },
     "matched": {
       "localization": "لغة أخرى",
       "transliteration": "كتابة صوتية",
       "alias": "يُعرف أيضًا بـ",
       "metadata": "راغا أو معبود أو وسم",
-      "lyrics": "In the lyrics"
+      "lyrics": "In the lyrics",
+      "text": "In the text",
+      "workMetadata": "Author, deity or tag"
     },
     "groups": {
       "songs": "الأغاني",
       "artists": "الفنانون",
       "albums": "الألبومات",
-      "contributors": "الكتّاب والمترجمون"
-    }
+      "contributors": "الكتّاب والمترجمون",
+      "works": "Library works",
+      "passages": "Library chapters"
+    },
+    "verse": "Verse {number}"
   },
   "songView": {
     "sections": "أقسام الأغنية",
@@ -1201,7 +1209,8 @@
       "form": "Form",
       "year": "Year",
       "occasion": "Occasion",
-      "source": "Source"
+      "source": "Source",
+      "work": "Library"
     },
     "facets": {
       "album": "الألبومات",
@@ -1238,7 +1247,8 @@
       "unresolved": "غير موجود",
       "kindLabel": "{kind}:",
       "words": "Words",
-      "byWords": "Show songs with “{query}”"
+      "byWords": "Show songs with “{query}”",
+      "opensWork": "Opens the work"
     },
     "results": {
       "count": "{count, plural, one {# أغنية} other {# أغنيات}}",
@@ -1911,7 +1921,31 @@
       "loading": "Loading…",
       "missing": "Not in this text",
       "verse": "Verse {number}"
-    }
+    },
+    "facts": {
+      "author": "Author",
+      "category": "Kind of work",
+      "language": "Original language",
+      "religion": "Religion",
+      "deity": "Deity",
+      "tags": "Tags"
+    },
+    "categories": {
+      "scripture": "Scripture",
+      "epic": "Epic",
+      "purana": "Purana",
+      "hymns": "Hymns",
+      "poetry": "Poetry",
+      "commentary": "Commentary",
+      "other": "Other"
+    },
+    "cover": {
+      "add": "Add a cover for {name}",
+      "change": "Suggest a different cover for {name}"
+    },
+    "inLibrary": "In the Library",
+    "translator": "Translator: <value></value>",
+    "year": "Published {year}"
   },
   "libraryManage": {
     "title": "Manage the Library",
@@ -1941,7 +1975,20 @@
       "hide": "Hide from readers",
       "show": "Show to readers",
       "delete": "Delete work",
-      "deleteExplain": "Only a work that never had any text can be deleted. Otherwise hide it."
+      "deleteExplain": "Only a work that never had any text can be deleted. Otherwise hide it.",
+      "author": "Author",
+      "authorHint": "Who it is by, or is traditionally said to be by.",
+      "category": "Kind of work",
+      "noCategory": "Not said",
+      "deity": "Deity",
+      "tags": "Tags",
+      "names": "Names in other languages",
+      "namesHint": "Readers using the site in one of these languages see this name.",
+      "nameRow": "Name {n}",
+      "nameLanguage": "Language of this name",
+      "nameText": "Name",
+      "addName": "Add a name",
+      "removeName": "Remove name {n}"
     },
     "edition": {
       "title": "Texts: original, translations and transliterations",
@@ -1961,7 +2008,10 @@
       "create": "Add",
       "delete": "Remove this text",
       "deleteExplain": "Remove {name}? It has no chapters.",
-      "chapters": "{count, plural, one {# chapter} other {# chapters}}"
+      "chapters": "{count, plural, one {# chapter} other {# chapters}}",
+      "translator": "Translator or editor",
+      "translatorHint": "Optional. Readers see this with the text.",
+      "year": "Year published"
     },
     "section": {
       "list": "Sections",

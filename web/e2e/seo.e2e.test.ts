@@ -160,13 +160,25 @@ describe.runIf(BASE && MAILBOX && DB)("public pages (live stack)", () => {
     const stamp = Date.now();
     const moderator = await signUp(`e2e-lib-mod-${stamp}@example.com`, "moderator");
     const work = await call(
-      moderator.POST("/api/v1/library/works", { body: { title: `E2e Gita ${stamp}`, original_title: "गीता", language: "sa", levels: ["Chapter"] } }),
+      moderator.POST("/api/v1/library/works", {
+        body: {
+          title: `E2e Gita ${stamp}`,
+          original_title: "गीता",
+          language: "sa",
+          levels: ["Chapter"],
+          author: "E2e Author",
+          category: "scripture",
+          deity: `E2e Deity ${stamp}`,
+          tags: [],
+          names: [{ language: "ml", name: "ഇ2ഇ ഗീത" }],
+        },
+      }),
     );
     const path = { key: work.id };
     const sanskrit = await call(
       moderator.POST("/api/v1/library/works/{key}/editions", {
         params: { path },
-        body: { type: "original", language: "sa", script: "", name: "Sanskrit text", source: "A test file", licence: "Test only" },
+        body: { type: "original", language: "sa", script: "", name: "Sanskrit text", source: "A test file", licence: "Test only", translator: "", year: null },
       }),
     );
     // Nothing to read yet: no page.
@@ -194,7 +206,7 @@ describe.runIf(BASE && MAILBOX && DB)("public pages (live stack)", () => {
     const translation = await call(
       moderator.POST("/api/v1/library/works/{key}/editions", {
         params: { path },
-        body: { type: "translation", language: "en", script: "", name: "English meaning", source: "Another test file", licence: "Test only" },
+        body: { type: "translation", language: "en", script: "", name: "English meaning", source: "Another test file", licence: "Test only", translator: "", year: null },
       }),
     );
     await call(
@@ -212,6 +224,27 @@ describe.runIf(BASE && MAILBOX && DB)("public pages (live stack)", () => {
     expect(await (await get("/sitemap.xml")).text()).toContain(`${BASE}/sitemaps/library-0.xml`);
     const map = await until(async () => (await get("/sitemaps/library-0.xml")).text(), (t) => t.includes(`/en/library/${work.slug}/2`), "library sitemap entry");
     expect(map).toContain(`/ml/library/${work.slug}/1`);
+
+    // What the work is: on its page, under its Malayalam name there, and on its deity's Browse page.
+    const about = await (await get(`/en/library/${work.slug}`)).text();
+    expect(about).toContain("E2e Author");
+    expect(about).toContain(`href="/en/browse/deity/${work.deity!.slug}"`);
+    expect(await (await get(`/ml/library/${work.slug}`)).text()).toContain("<title>ഇ2ഇ ഗീത");
+    const deity = await (await get(`/en/browse/deity/${work.deity!.slug}`)).text();
+    expect(deity).toContain('id="library-works"');
+    expect(deity).toContain(`href="/en/library/${work.slug}"`);
+
+    // Search finds the work by name and the chapter by its words, and the words lead to the verse.
+    const named = await call(moderator.GET("/api/v1/search", { params: { query: { q: work.title, type: "works" } } }));
+    expect(named.groups[0].items.map((i) => i.slug)).toContain(work.slug);
+    const words = await call(moderator.GET("/api/v1/search", { params: { query: { q: "second line", type: "passages" } } }));
+    const found = words.groups[0].items.find((i) => i.slug === work.slug)!;
+    expect([found.path, found.verses, found.edition]).toEqual(["1", { from: 2, to: 2 }, translation.id]);
+    const opened = await get(`/en/library/${found.slug}/${found.path}?e=${found.edition}`);
+    expect(opened.status).toBe(200);
+    const openedHtml = await opened.text();
+    expect(openedHtml).toContain("The second line");
+    expect(openedHtml).toContain(`id="v${found.verses!.from}"`);
 
     // A long song linked to a verse: its page leads there, holds every page of the lyrics, and the chapter lists it.
     const view = await call(moderator.GET("/api/v1/library/works/{key}", { params: { path: { key: work.slug } } }));

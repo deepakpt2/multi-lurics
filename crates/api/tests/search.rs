@@ -348,7 +348,10 @@ async fn results_are_typed_groups_with_contributors_and_cursors(pool: PgPool) {
         .iter()
         .map(|g| g["type"].as_str().unwrap())
         .collect();
-    assert_eq!(kinds, ["songs", "artists", "albums", "contributors"]);
+    assert_eq!(
+        kinds,
+        ["songs", "artists", "albums", "works", "passages", "contributors"]
+    );
     let songs = group(&b, "songs");
     assert_eq!(songs[0]["id"], made["id"]);
     assert_eq!(
@@ -812,6 +815,8 @@ impl SearchService for Fake {
                 text: "Fake Hit".into(),
                 kind: MatchKind::Exact,
                 via: MatchVia::Alias,
+                verses: None,
+                edition: None,
                 position: Position(1, id),
             })
             .collect())

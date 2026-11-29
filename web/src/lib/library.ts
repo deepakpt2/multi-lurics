@@ -64,6 +64,11 @@ export async function fetchLibrary<T>(path: string): Promise<Loaded<T>> {
   }
 }
 
+/** The work's name as a reader of `locale` knows it; the English name when none is given for it. */
+export const workName = (w: Pick<Work, "title" | "names">, locale: string) => w.names.find((n) => n.language === locale)?.name ?? w.title;
+
+export const WORK_CATEGORIES = ["scripture", "epic", "purana", "hymns", "poetry", "commentary", "other"] as const;
+
 export const fetchWork = (work: string) => fetchLibrary<WorkView>(`/works/${encodeURIComponent(work)}`);
 /** `editions`: ids joined with ",", to read those texts instead of the usual one. */
 export const fetchSection = (work: string, path: string, editions?: string) =>

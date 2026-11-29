@@ -26,12 +26,15 @@ export function EditionForm({ work, edition, type, onSaved }: { work: Work; edit
     name: edition?.name ?? "",
     source: edition?.source ?? "",
     licence: edition?.licence ?? "",
+    translator: edition?.translator ?? "",
+    year: edition?.year != null ? String(edition.year) : "",
   });
   const put = (k: keyof typeof form) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
   const save = useSubmit(async () => {
+    const body = { ...form, year: form.year.trim() ? Number(form.year) : null };
     const saved = edition
-      ? await call(api.PATCH("/api/v1/library/editions/{id}", { params: { path: { id: edition.id } }, body: form }))
-      : await call(api.POST("/api/v1/library/works/{key}/editions", { params: { path: { key: work.id } }, body: form }));
+      ? await call(api.PATCH("/api/v1/library/editions/{id}", { params: { path: { id: edition.id } }, body }))
+      : await call(api.POST("/api/v1/library/works/{key}/editions", { params: { path: { key: work.id } }, body }));
     onSaved(saved);
   });
   const errors = save.fieldErrors;
@@ -66,6 +69,8 @@ export function EditionForm({ work, edition, type, onSaved }: { work: Work; edit
         )}
       </Row>
       <Input name="script" label={t("edition.script")} hint={t("edition.scriptHint")} errors={errors} value={form.script} onChange={put("script")} />
+      <Input name="translator" label={t("edition.translator")} hint={t("edition.translatorHint")} errors={errors} value={form.translator} onChange={put("translator")} />
+      <Input name="year" type="number" label={t("edition.year")} errors={errors} value={form.year} onChange={put("year")} />
       <Input name="source" label={t("edition.source")} hint={t("edition.sourceHint")} errors={errors} value={form.source} onChange={put("source")} />
       <Input name="licence" label={t("edition.licence")} hint={t("edition.licenceHint")} errors={errors} value={form.licence} onChange={put("licence")} />
       {save.error !== undefined && <ProblemAlert error={save.error} />}

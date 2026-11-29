@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { MetadataPage } from "@/components/browse/metadata-page";
+import { WorkList } from "@/components/library/contents";
 import { browseHref, fetchBrowse, isFacet, isNarrowed, itemHref, parseState, toQuery, type BrowseState, type FacetKey, type SongsResponse } from "@/lib/browse";
+import { fetchLibrary, type Work } from "@/lib/library";
 import { breadcrumbLd, localeAlternates, safeJson } from "@/lib/seo";
 
 type Props = {
@@ -33,6 +35,14 @@ function extraState(facet: FacetKey, slug: string, search: Record<string, string
   return { ...state, filters: state.filters.filter((f) => f.facet !== facet || f.slug !== slug) };
 }
 
+/** The Library's works that carry this value: those of a deity, a tag or a religion. */
+async function worksOf(facet: FacetKey, slug: string): Promise<Work[]> {
+  if (facet !== "deity" && facet !== "tag" && facet !== "religion") return [];
+  const r = await fetchLibrary<{ items: Work[] }>("");
+  if (!r.ok) return [];
+  return r.data.items.filter((w) => (facet === "religion" ? w.religion === slug : facet === "deity" ? w.deity?.slug === slug : w.tags.some((t) => t.slug === slug)));
+}
+
 /** Songs of one value and any further filters, grouped by album; the page size is the largest the API allows. */
 async function load(locale: string, facet: FacetKey, slug: string, state: BrowseState) {
   const query = toQuery({ filters: [{ facet, slug }, ...state.filters], texts: state.texts, sort: "album", pageSize: 50, page: state.page });
@@ -52,8 +62,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     title,
     description: t("item.pageDescription", { title, count: r.data.total }),
     alternates: localeAlternates(locale, itemHref(facet, f.slug)),
-    // The value's plain page is the one to index, once it has songs.
-    robots: { index: !narrowed && r.data.total > 0, follow: true },
+    // The value's plain page is the one to index, once it has something to read.
+    robots: { index: !narrowed && (r.data.total > 0 || (await worksOf(facet, f.slug)).length > 0), follow: true },
   };
 }
 
@@ -71,7 +81,8 @@ export default async function Page({ params, searchParams }: Props) {
     if (f.slug !== slug) permanentRedirect(`/${locale}${browseHref(state, itemHref(facet, f.slug))}`);
   }
   const f = result.ok ? result.data.filters[0] : undefined;
-  const [t, tc] = await Promise.all([getTranslations("browse.facets"), getTranslations("breadcrumbs")]);
+  const [t, tc, tl] = await Promise.all([getTranslations("browse.facets"), getTranslations("breadcrumbs"), getTranslations("library")]);
+  const works = f ? await worksOf(facet, f.slug) : [];
   const trail =
     f &&
     breadcrumbLd(locale, [
@@ -83,7 +94,20 @@ export default async function Page({ params, searchParams }: Props) {
   return (
     <>
       {trail && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJson(trail) }} />}
-      <MetadataPage facet={facet} slug={slug} state={state} result={result} />
+      <MetadataPage
+        facet={facet}
+        slug={slug}
+        state={state}
+        result={result}
+        library={
+          works.length > 0 && (
+            <section aria-labelledby="library-works">
+              <h2 id="library-works">{tl("inLibrary")}</h2>
+              <WorkList works={works} />
+            </section>
+          )
+        }
+      />
     </>
   );
 }

@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { api, call } from "@/api/client";
 import type { components } from "@/api/schema";
 import { Link, useRouter } from "@/i18n/navigation";
+import { sectionPath, verseRange, workPath } from "@/lib/library";
 import { songPath } from "@/lib/song-path";
 import { Name } from "../localization/localized";
 import { EmptyState, LoadingState, ProblemAlert } from "../states";
@@ -12,24 +13,48 @@ import { EmptyState, LoadingState, ProblemAlert } from "../states";
 export type SearchItem = components["schemas"]["SearchItem"];
 type Group = components["schemas"]["SearchGroup"];
 
-export const entityHref = (i: Pick<SearchItem, "type" | "id" | "slug">) =>
-  i.type === "song" && i.slug ? songPath(i.slug) : `/${i.type}s/${i.id}`;
+/** Where a result leads: a chapter opens in the text that holds the words, at their first verse. */
+export function entityHref(i: Pick<SearchItem, "type" | "id" | "slug" | "path" | "edition" | "verses">) {
+  if (i.type === "song" && i.slug) return songPath(i.slug);
+  if (i.type === "work" && i.slug) return workPath(i.slug);
+  if (i.type === "chapter" && i.slug && i.path) {
+    const text = i.edition ? `?e=${i.edition}` : "";
+    return `${sectionPath(i.slug, i.path)}${text}${i.verses ? `#v${i.verses.from}` : ""}`;
+  }
+  return `/${i.type}s/${i.id}`;
+}
 
 /** One result: where it goes, what it is, and — when it was not the shown name — what matched. */
 function Result({ item, onChoose }: { item: SearchItem; onChoose?: () => void }) {
   const t = useTranslations("search");
   const tr = useTranslations();
   const kind =
-    item.sub_kind && (item.type === "artist" || item.type === "album") ? tr(`catalogue.${item.type}Kinds.${item.sub_kind}`) : undefined;
+    item.sub_kind && (item.type === "artist" || item.type === "album")
+      ? tr(`catalogue.${item.type}Kinds.${item.sub_kind}`)
+      : item.sub_kind && item.type === "work"
+        ? tr(`library.categories.${item.sub_kind as "epic"}`)
+        : undefined;
   const via = item.match.via;
+  const chapter = item.type === "chapter";
+  // For a work, "metadata" is its author, deity or tag.
+  const badge = via === "metadata" && item.type === "work" ? "workMetadata" : via;
+  const verse = item.verses ? t("verse", { number: verseRange(item.verses.from, item.verses.to) }) : undefined;
   return (
     <>
       <span className="entity-title">
         <Link href={entityHref(item)} onClick={onChoose}>
-          <Name display={item.display} />
+          {/* A Library name is the work's own: never labelled as standing in for one in another language. */}
+          <Name display={item.type === "work" || chapter ? { ...item.display, fallback: false } : item.display} />
+          {/* A chapter is named by its work and its place in it. */}
+          {chapter && item.detail && (
+            <>
+              {t("separator")}
+              <bdi translate="no">{item.detail}</bdi>
+            </>
+          )}
         </Link>
         <small className="badge">{t(`types.${item.type}`)}</small>
-        {via !== "name" && <small className="badge">{t(`matched.${via}`)}</small>}
+        {badge !== "name" && <small className="badge">{t(`matched.${badge}`)}</small>}
       </span>
       {via !== "name" && (
         <span className="muted small">
@@ -37,7 +62,7 @@ function Result({ item, onChoose }: { item: SearchItem; onChoose?: () => void })
         </span>
       )}
       <span className="muted small">
-        {[kind, item.detail, item.year]
+        {[kind, chapter ? undefined : item.detail, verse, item.year]
           .filter((x) => x != null && x !== "")
           .join(t("separator"))}
       </span>

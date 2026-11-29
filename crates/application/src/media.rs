@@ -100,7 +100,8 @@ pub enum MediaError {
 pub struct Processed {
     pub width: u32,
     pub height: u32,
-    /// `(size, jpeg bytes)`, ascending. Each is a centred square crop; sizes the source cannot fill are skipped.
+    /// `(size, jpeg bytes)`, ascending. Each is a centred square crop (a book cover keeps its shape, and the
+    /// size is its width); sizes the source cannot fill are skipped.
     pub variants: Vec<(u32, Vec<u8>)>,
 }
 

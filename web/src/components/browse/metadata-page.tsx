@@ -74,11 +74,14 @@ export function MetadataPage({
   slug,
   state,
   result,
+  library,
 }: {
   facet: FacetKey;
   slug: string;
   state: BrowseState;
   result: Loaded<SongsResponse>;
+  /** The long works that carry this value too, shown above the songs. */
+  library?: React.ReactNode;
 }) {
   const t = useTranslations("browse");
   const tc = useTranslations("catalogue");
@@ -153,6 +156,7 @@ export function MetadataPage({
           {t("results.unresolved", { name: f.slug })}
         </p>
       ))}
+      {!narrowed && library}
       {data && narrowed && data.items.length > 0 && <h2 className="results-title">{t("results.count", { count: data.total })}</h2>}
       {data && data.items.length === 0 && (
         <EmptyState title={narrowed ? t("results.noMatch") : t("item.empty")}>

@@ -8,7 +8,8 @@ import { Contents } from "@/components/library/contents";
 import { LibraryTools, ReadingArea } from "@/components/library/reader";
 import { UsedInList } from "@/components/library/used-in";
 import { Link } from "@/i18n/navigation";
-import { MAX_COLUMNS, fetchSection, fetchWork, isChapter, placeName, sectionName, sectionPath, workPath, type Section, type SectionView } from "@/lib/library";
+import { MAX_COLUMNS, fetchSection, fetchWork, isChapter, placeName, sectionName, sectionPath, workName, workPath, type Section, type SectionView } from "@/lib/library";
+import { shareCard } from "@/lib/library-share";
 import { parseIds } from "@/lib/lyric-panes";
 import { breadcrumbLd, localeAlternates, safeJson } from "@/lib/seo";
 
@@ -22,10 +23,10 @@ type Props = { params: Promise<{ locale: string; work: string; path: string[] }>
 const columnsOf = async (searchParams: Props["searchParams"]) => parseIds((await searchParams).e).slice(0, MAX_COLUMNS);
 
 /** "Chapter 2: Sankhya Yoga", with the sections above for a work that has them. */
-function pageTitle(view: SectionView) {
+function pageTitle(view: SectionView, locale: string) {
   const here = view.trail[view.trail.length - 1];
   const place = placeName(view.work.levels, view.trail);
-  return `${view.work.title}, ${here.title ? `${place}: ${here.title}` : place}`;
+  return `${workName(view.work, locale)}, ${here.title ? `${place}: ${here.title}` : place}`;
 }
 
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
@@ -35,12 +36,14 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const view = r.data;
   const here = view.trail[view.trail.length - 1];
   const t = await getTranslations({ locale, namespace: "library" });
-  const title = pageTitle(view);
+  const title = pageTitle(view, locale);
   const opening = view.texts[0]?.verses[0]?.text.replace(/\s+/g, " ").slice(0, 150);
+  const description = opening ?? t("sectionDescription", { title });
   return {
     title,
-    description: opening ?? t("sectionDescription", { title }),
+    description,
     alternates: localeAlternates(locale, sectionPath(view.work.slug, here.path)),
+    openGraph: shareCard(view.work, title, description),
   };
 }
 
@@ -66,11 +69,12 @@ export default async function Page({ params, searchParams }: Props) {
     return above ? [...trailOf(above), s] : [s];
   };
   const [t, tc] = await Promise.all([getTranslations("library"), getTranslations("breadcrumbs")]);
+  const name = workName(w, locale);
   const crumbs = trail.map((s) => ({ label: sectionName(w.levels, s), href: sectionPath(w.slug, s.path) }));
   const ld = breadcrumbLd(locale, [
     [tc("home"), ""],
     [t("title"), "/library"],
-    [w.title, workPath(w.slug)],
+    [name, workPath(w.slug)],
     ...crumbs.map((c) => [c.label, c.href] as [string, string]),
   ]);
   const step = (to: Section[] | null | undefined, rel: "prev" | "next") => {
@@ -108,7 +112,7 @@ export default async function Page({ params, searchParams }: Props) {
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJson(ld) }} />
-      <Breadcrumbs items={[{ label: t("title"), href: "/library" }, { label: <bdi translate="no">{w.title}</bdi>, href: workPath(w.slug) }, ...crumbs]} />
+      <Breadcrumbs items={[{ label: t("title"), href: "/library" }, { label: <bdi translate="no">{name}</bdi>, href: workPath(w.slug) }, ...crumbs]} />
       {chapter ? (
         <article className="reader">
           {heading}

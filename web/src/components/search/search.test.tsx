@@ -43,6 +43,43 @@ describe("results page", () => {
     expect(screen.getByRole("link", { name: "Mozhi Band" })).toBeInTheDocument();
   });
 
+  it("shows Library works and chapters; a match in the text opens that text at the verse", async () => {
+    const gita = { slug: "bhagavad-gita", detail: "Chapter 2: Sankhya Yoga", path: "2", edition: "e1" };
+    mockFetch({
+      "GET /api/v1/search": () =>
+        json(200, {
+          groups: [
+            {
+              type: "works",
+              items: [item("work", "w1", "Bhagavad Gita", { display: disp("Bhagavad Gita", { fallback: true }), slug: "bhagavad-gita", sub_kind: "scripture", detail: "Veda Vyasa", match: { text: "Vyasa", kind: "fuzzy", via: "metadata" } })],
+              next_cursor: null,
+            },
+            {
+              type: "passages",
+              items: [
+                item("chapter", "c1", "Bhagavad Gita", { ...gita, verses: { from: 2, to: 3 }, match: { text: "a line of the verse", kind: "prefix", via: "text" } }),
+                item("chapter", "c2", "Bhagavad Gita", { ...gita, path: "3", detail: "Chapter 3", verses: null, match: { text: "an opening line", kind: "fuzzy", via: "text" } }),
+              ],
+              next_cursor: null,
+            },
+          ],
+        }),
+    });
+    renderIntl(<SearchResults initialQuery="line" />);
+    const works = (await screen.findByRole("heading", { name: "Library works" })).closest("section")!;
+    expect(within(works).getByRole("link", { name: "Bhagavad Gita" })).toHaveAttribute("href", "/library/bhagavad-gita");
+    expect(within(works).getByText("Author, deity or tag")).toBeInTheDocument();
+    expect(within(works).getByText("Scripture · Veda Vyasa")).toBeInTheDocument();
+    expect(within(works).queryByText("Original name")).not.toBeInTheDocument();
+
+    const chapters = screen.getByRole("heading", { name: "Library chapters" }).closest("section")!;
+    expect(within(chapters).getByRole("link", { name: "Bhagavad Gita · Chapter 2: Sankhya Yoga" })).toHaveAttribute("href", "/library/bhagavad-gita/2?e=e1#v2");
+    expect(within(chapters).getByRole("link", { name: "Bhagavad Gita · Chapter 3" })).toHaveAttribute("href", "/library/bhagavad-gita/3?e=e1");
+    expect(within(chapters).getByText("Verse 2–3")).toBeInTheDocument();
+    expect(within(chapters).getByText("a line of the verse")).toBeInTheDocument();
+    expect(within(chapters).getAllByText("In the text")).toHaveLength(2);
+  });
+
   it("empty and failure states; the form searches again", async () => {
     let n = 0;
     mockFetch({
@@ -51,7 +88,7 @@ describe("results page", () => {
     renderIntl(<SearchResults initialQuery="zzz" />);
     await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Nothing found for “zzz”.")).toBeInTheDocument();
-    const field = screen.getByLabelText("Search lyrics, songs, artists and albums");
+    const field = screen.getByLabelText("Search lyrics, songs, artists, albums and the Library");
     await userEvent.clear(field);
     await userEvent.type(field, "new{Enter}");
     expect(push).toHaveBeenCalledWith("/search?q=new");

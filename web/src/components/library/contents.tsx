@@ -1,25 +1,35 @@
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
-import { isChapter, sectionName, sectionPath, workPath, type Section, type Work } from "@/lib/library";
+import { isChapter, sectionName, sectionPath, workName, workPath, type Section, type Work } from "@/lib/library";
+import { WorkCover } from "./cover";
 
 /** The works there are to read. */
 export function WorkList({ works }: { works: Work[] }) {
   const t = useTranslations("library");
+  const locale = useLocale();
   return (
     <ul className="work-list">
       {works.map((w) => (
         <li key={w.id}>
           <Link href={workPath(w.slug)} className="work-card">
-            <span className="work-title" translate="no">
-              <bdi>{w.title}</bdi>
+            <WorkCover cover={w.cover} small />
+            <span className="work-card-text">
+              <span className="work-title" translate="no">
+                <bdi>{workName(w, locale)}</bdi>
+              </span>
+              {w.original_title && (
+                <bdi lang={w.language} translate="no" className="work-original">
+                  {w.original_title}
+                </bdi>
+              )}
+              {w.author && (
+                <bdi className="muted" translate="no">
+                  {w.author}
+                </bdi>
+              )}
+              {w.description && <span className="muted work-description">{w.description}</span>}
+              <span className="badge">{t("chapters", { count: w.chapters })}</span>
             </span>
-            {w.original_title && (
-              <bdi lang={w.language} translate="no" className="work-original">
-                {w.original_title}
-              </bdi>
-            )}
-            {w.description && <span className="muted work-description">{w.description}</span>}
-            <span className="badge">{t("chapters", { count: w.chapters })}</span>
           </Link>
         </li>
       ))}

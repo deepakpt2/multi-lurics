@@ -405,6 +405,8 @@ pub async fn facet(
 #[serde(rename_all = "snake_case")]
 pub enum BrowseSuggestionKind {
     Song,
+    /// A work of the Library.
+    Work,
     Artist,
     Singer,
     Lyricist,
@@ -433,9 +435,9 @@ pub enum BrowseVia {
 
 #[derive(Serialize, ToSchema)]
 pub struct BrowseSuggestion {
-    /// What it is. `song` opens the song; every other kind is a filter to add.
+    /// What it is. `song` opens the song and `work` the Library work; every other kind is a filter to add.
     pub kind: BrowseSuggestionKind,
-    /// A song's page slug (with `locale`), or the filter value for the other kinds.
+    /// A song's page slug (with `locale`), a work's, or the filter value for the other kinds.
     pub slug: String,
     pub locale: Option<String>,
     pub label: Display,
@@ -472,6 +474,7 @@ pub async fn suggest(State(app): State<App>, headers: HeaderMap, RawQuery(raw): 
             .map(|s| BrowseSuggestion {
                 kind: match s.kind {
                     "song" => BrowseSuggestionKind::Song,
+                    "work" => BrowseSuggestionKind::Work,
                     "artist" => BrowseSuggestionKind::Artist,
                     "singer" => BrowseSuggestionKind::Singer,
                     "lyricist" => BrowseSuggestionKind::Lyricist,

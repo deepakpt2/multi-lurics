@@ -250,7 +250,7 @@ describe("editing a song", () => {
   });
 });
 
-const gita = { id: "w1", slug: "gita", title: "Bhagavad Gita", original_title: null, language: "ml", levels: ["Chapter"], hidden: false, version: 1, chapters: 1 };
+const gita = { id: "w1", slug: "gita", title: "Bhagavad Gita", original_title: null, language: "ml", levels: ["Chapter"], hidden: false, version: 1, chapters: 1, tags: [], names: [] };
 const two = { id: "c2", parent_id: null, depth: 1, number: 2, path: "2", title: "Sankhya", published: true, pending: 0 };
 const libraryAccess = { can_manage: false, can_submit: false };
 const chapterRoutes = {

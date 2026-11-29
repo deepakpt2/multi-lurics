@@ -89,6 +89,19 @@ describe("filter search", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("opens a chosen Library work instead of filtering", async () => {
+    mockFetch({ "GET /api/v1/browse/suggest": () => json(200, { items: [sugg("work", "bhagavad-gita", "Bhagavad Gita")] }), "POST /api/v1/search/suggest/accepted": () => new Response(null, { status: 204 }) });
+    const onChange = vi.fn();
+    renderIntl(<FilterSearch state={state("")} filters={[]} onChange={onChange} />);
+    await userEvent.type(screen.getByRole("combobox"), "gita");
+    const option = await screen.findByRole("option", { name: /Bhagavad Gita/ });
+    expect(within(option).getByText("Library")).toBeInTheDocument();
+    expect(within(option).getByText("Opens the work")).toBeInTheDocument();
+    await userEvent.click(option);
+    expect(push).toHaveBeenCalledWith("/library/bhagavad-gita");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("works from the keyboard: arrows, Enter, Escape, and Backspace on an empty box", async () => {
     mockFetch({ "GET /api/v1/browse/suggest": () => json(200, { items: yesu }), "POST /api/v1/search/suggest/accepted": () => new Response(null, { status: 204 }) });
     const onChange = vi.fn();
@@ -199,7 +212,7 @@ describe("searching as filtering", () => {
   it("in the header, choosing a suggestion opens browse with that filter, and Enter searches everything", async () => {
     mocks();
     renderIntl(<HeaderSearch />);
-    const box = screen.getByRole("combobox", { name: "Search lyrics, songs, artists and albums" });
+    const box = screen.getByRole("combobox", { name: "Search lyrics, songs, artists, albums and the Library" });
     await userEvent.type(box, "yesu");
     await userEvent.click(await screen.findByRole("option", { name: /Singer/ }));
     expect(push).toHaveBeenLastCalledWith("/browse/singer/yesudas");

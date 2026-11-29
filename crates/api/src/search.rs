@@ -21,7 +21,7 @@ pub struct SearchQuery {
     /// What to look for. Case, spacing, punctuation and diacritics are ignored, and small typos are tolerated.
     #[serde(default)]
     pub q: String,
-    /// `songs`, `artists`, `albums` or `contributors`. Required to use `cursor`.
+    /// `songs`, `artists`, `albums`, `works`, `passages` or `contributors`. Required to use `cursor`.
     #[serde(rename = "type")]
     #[param(rename = "type")]
     pub kind: Option<String>,
@@ -63,6 +63,8 @@ pub enum MatchVia {
     Metadata,
     /// The words of a published lyric; `text` is the line that holds them.
     Lyrics,
+    /// The words of a published Library chapter; `text` is the line that holds them.
+    Text,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -73,20 +75,34 @@ pub struct Matched {
     pub via: MatchVia,
 }
 
+/// Verses of a Library chapter; `to` differs from `from` for verses printed together.
+#[derive(Serialize, ToSchema)]
+pub struct VerseSpan {
+    pub from: i32,
+    pub to: i32,
+}
+
 #[derive(Serialize, ToSchema)]
 pub struct SearchItem {
-    /// `song`, `artist` or `album`.
+    /// `song`, `artist`, `album`, `work` (of the Library) or `chapter` (of a work).
     #[serde(rename = "type")]
     pub kind: String,
     pub id: Uuid,
-    /// A song's page address: `/{locale}/song/{slug}`.
+    /// A song's page address: `/{locale}/song/{slug}`. For a work or a chapter, the work's:
+    /// `/{locale}/library/{slug}`.
     pub slug: Option<String>,
+    /// A chapter's address below its work's: `/{locale}/library/{slug}/{path}`.
+    pub path: Option<String>,
+    /// The verses of a chapter that hold the words.
+    pub verses: Option<VerseSpan>,
+    /// The text of the chapter they were found in; `?e={edition}` on its page shows that text.
+    pub edition: Option<Uuid>,
     pub display: Display,
     #[serde(rename = "match")]
     pub matched: Matched,
-    /// Song type, artist kind or album kind.
+    /// Song type, artist kind, album kind or Library category.
     pub sub_kind: Option<String>,
-    /// Artist disambiguation, or the album a song is on.
+    /// Artist disambiguation, the album a song is on, a work's author, or a chapter's place in its work.
     pub detail: Option<String>,
     pub year: Option<i16>,
 }
@@ -97,6 +113,9 @@ impl From<Item> for SearchItem {
             kind: i.entity.as_str().into(),
             id: i.id,
             slug: i.slug,
+            path: i.path,
+            verses: i.verses.map(|(from, to)| VerseSpan { from, to }),
+            edition: i.edition,
             display: i.display.into(),
             matched: Matched {
                 text: i.matched.text,
@@ -113,6 +132,7 @@ impl From<Item> for SearchItem {
                     uc::MatchVia::Alias => MatchVia::Alias,
                     uc::MatchVia::Metadata => MatchVia::Metadata,
                     uc::MatchVia::Lyrics => MatchVia::Lyrics,
+                    uc::MatchVia::Text => MatchVia::Text,
                 },
             },
             sub_kind: i.sub_kind,
@@ -124,7 +144,7 @@ impl From<Item> for SearchItem {
 
 #[derive(Serialize, ToSchema)]
 pub struct SearchGroup {
-    /// `songs`, `artists`, `albums` or `contributors`.
+    /// `songs`, `artists`, `albums`, `works`, `passages` or `contributors`.
     #[serde(rename = "type")]
     pub kind: String,
     /// Best first.

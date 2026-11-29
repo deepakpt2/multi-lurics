@@ -1266,3 +1266,497 @@ async fn a_song_link_holds_while_any_text_has_its_verses_and_import_fills_an_edi
         "verses_missing"
     );
 }
+
+#[sqlx::test(migrator = "infrastructure::MIGRATOR")]
+async fn a_work_says_what_it_is_and_who_it_comes_from(pool: PgPool) {
+    let w = world(&pool).await;
+    let made = call(
+        &w,
+        Method::POST,
+        "/api/v1/library/works",
+        Some(json!({
+            "title": "Ramayana", "language": "sa", "levels": ["Kanda", "Sarga"], "religion": "hindu",
+            "author": " Valmiki ", "category": "epic", "deity": "Rama", "tags": ["Itihasa", "itihasa", "Poetry"],
+            "names": [{ "language": "ml", "name": "രാമായണം" }, { "language": "", "name": " " }],
+        })),
+        Some(&w.moderator),
+        201,
+    )
+    .await;
+    assert_eq!(made["author"], "Valmiki");
+    assert_eq!(made["category"], "epic");
+    assert_eq!(made["deity"], json!({ "name": "Rama", "slug": "rama" }));
+    assert_eq!(
+        made["tags"],
+        json!([{ "name": "Itihasa", "slug": "itihasa" }, { "name": "Poetry", "slug": "poetry" }])
+    );
+    assert_eq!(made["names"], json!([{ "language": "ml", "name": "രാമായണം" }]));
+    assert!(made["cover"].is_null());
+    let uri = format!("/api/v1/library/works/{}", s(&made["id"]));
+
+    // What is left out stays; null and empty lists clear.
+    let patched = call(
+        &w,
+        Method::PATCH,
+        &uri,
+        Some(json!({ "expected_version": 1, "title": "Valmiki Ramayana" })),
+        Some(&w.moderator),
+        200,
+    )
+    .await;
+    assert_eq!(patched["deity"]["name"], "Rama");
+    assert_eq!(patched["tags"].as_array().unwrap().len(), 2);
+    assert_eq!(patched["names"].as_array().unwrap().len(), 1);
+    let bad = call(
+        &w,
+        Method::PATCH,
+        &uri,
+        Some(json!({
+            "expected_version": 2, "category": "novel", "author": "a".repeat(201),
+            "names": [{ "language": "ml", "name": "ഒന്ന്" }, { "language": "mal", "name": "രണ്ട്" }, { "language": "zz", "name": "x" }, { "language": "en", "name": "" }],
+        })),
+        Some(&w.moderator),
+        422,
+    )
+    .await;
+    let found: Vec<(String, String)> = bad["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| (s(&e["field"]), s(&e["code"])))
+        .collect();
+    for want in [
+        ("author", "too_long"),
+        ("category", "invalid_value"),
+        ("names", "taken"),
+        ("names", "unknown_language"),
+        ("names", "required"),
+    ] {
+        assert!(found.contains(&(want.0.into(), want.1.into())), "{want:?} in {found:?}");
+    }
+
+    // A deity or tag that is merged away takes the work with it.
+    let (_, admin) = signed_in(&w.pool, &w.r, "admin@example.com", Some(Role::Admin)).await;
+    let shiva = call(
+        &w,
+        Method::POST,
+        "/api/v1/library/works",
+        Some(json!({ "title": "Other", "language": "sa", "levels": ["Chapter"], "deity": "Raghava", "tags": ["Kavya", "Poetry"] })),
+        Some(&w.moderator),
+        201,
+    )
+    .await;
+    for (kind, table, from, into) in [
+        ("deity", "deities", "Raghava", "Rama"),
+        ("tag", "tags", "Kavya", "Poetry"),
+    ] {
+        let id = |name: &'static str| {
+            let pool = w.pool.clone();
+            async move {
+                sqlx::query_as::<_, (uuid::Uuid, i32)>(&format!("SELECT id, version FROM {table} WHERE name = $1"))
+                    .bind(name)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap()
+            }
+        };
+        let (from, into) = (id(from).await, id(into).await);
+        call(
+            &w,
+            Method::POST,
+            "/api/v1/entities/merges",
+            Some(json!({ "entity_type": kind, "from_id": from.0, "into_id": into.0,
+                         "expected_from_version": from.1, "expected_into_version": into.1 })),
+            Some(&admin),
+            200,
+        )
+        .await;
+    }
+    let all = read(&w, "/api/v1/library", Some(&w.moderator)).await;
+    let other = all["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == shiva["id"])
+        .unwrap();
+    assert_eq!(other["deity"]["name"], "Rama");
+    assert_eq!(other["tags"], json!([{ "name": "Poetry", "slug": "poetry" }]));
+
+    // A text credits its translator and year.
+    let edition = |year: i32| {
+        json!({ "type": "translation", "language": "en", "name": "In English", "source": "A book", "licence": "Public domain",
+                "translator": "A Translator", "year": year })
+    };
+    let editions = format!("{uri}/editions");
+    let refused = call(&w, Method::POST, &editions, Some(edition(900)), Some(&w.moderator), 422).await;
+    assert_eq!(refused["errors"][0]["field"], "year");
+    let saved = call(
+        &w,
+        Method::POST,
+        &editions,
+        Some(edition(1893)),
+        Some(&w.moderator),
+        201,
+    )
+    .await;
+    assert_eq!(
+        (saved["translator"].as_str(), saved["year"].as_i64()),
+        (Some("A Translator"), Some(1893))
+    );
+
+    let cleared = call(
+        &w,
+        Method::PATCH,
+        &uri,
+        Some(
+            json!({ "expected_version": 2, "author": null, "category": null, "deity": null, "tags": [], "names": [] }),
+        ),
+        Some(&w.moderator),
+        200,
+    )
+    .await;
+    assert_eq!(
+        (
+            &cleared["author"],
+            &cleared["category"],
+            &cleared["deity"],
+            &cleared["tags"],
+            &cleared["names"]
+        ),
+        (&Value::Null, &Value::Null, &Value::Null, &json!([]), &json!([]))
+    );
+    // A work that goes takes its tags with it.
+    call(
+        &w,
+        Method::DELETE,
+        &format!("/api/v1/library/works/{}", s(&shiva["id"])),
+        None,
+        Some(&w.moderator),
+        204,
+    )
+    .await;
+}
+
+#[sqlx::test(migrator = "infrastructure::MIGRATOR")]
+async fn a_cover_keeps_its_shape_and_follows_who_may_add_to_the_library(pool: PgPool) {
+    let w = world(&pool).await;
+    let work = make_work(&w, "Bhagavad Gita", &["Chapter"]).await;
+    let picture = png(300, 450, 1);
+    let refused = upload(&w.r, Some(&w.member), &form(&picture, "library_work", &work)).await;
+    assert_eq!(refused.status.as_u16(), 403, "{}", refused.body);
+
+    let up = upload(&w.r, Some(&w.moderator), &form(&picture, "library_work", &work)).await;
+    assert_eq!(up.status.as_u16(), 201, "{}", up.body);
+    assert_eq!(up.body["status"], "approved");
+    let first = s(&up.body["id"]);
+    let list = read(&w, "/api/v1/library", Some(&w.moderator)).await;
+    assert_eq!(list["items"][0]["cover"], first.as_str());
+    let (status, _, _, bytes) = media(&w.r, &first, 240, None).await;
+    assert_eq!(status.as_u16(), 200);
+    let shown = image::load_from_memory(&bytes).unwrap();
+    // Not cut to a square, as other pictures are.
+    assert_eq!(shown.height() * 2, shown.width() * 3);
+
+    // Once members may add to the Library, their cover waits for a moderator.
+    open_to_members(&w).await;
+    let waiting = upload(&w.r, Some(&w.member), &form(&png(300, 450, 2), "library_work", &work)).await;
+    assert_eq!(waiting.status.as_u16(), 201, "{}", waiting.body);
+    assert_eq!(waiting.body["status"], "pending");
+    let queue = read(&w, "/api/v1/moderation/images", Some(&w.moderator)).await;
+    assert_eq!(queue["items"][0]["subject"], "Bhagavad Gita");
+    call(
+        &w,
+        Method::POST,
+        &format!("/api/v1/images/{}/approve", s(&waiting.body["id"])),
+        Some(json!({})),
+        Some(&w.moderator),
+        200,
+    )
+    .await;
+    let list = read(&w, "/api/v1/library", Some(&w.moderator)).await;
+    assert_eq!(list["items"][0]["cover"], waiting.body["id"]);
+
+    // Taken down like any other picture; and it goes with a work that is deleted.
+    let removals = call(
+        &w,
+        Method::POST,
+        &format!("/api/v1/images/{}/reject", s(&waiting.body["id"])),
+        Some(json!({ "note": "Not ours to show" })),
+        Some(&w.moderator),
+        200,
+    )
+    .await;
+    assert_eq!(removals["status"], "removed");
+    call(
+        &w,
+        Method::DELETE,
+        &format!("/api/v1/library/works/{work}"),
+        None,
+        Some(&w.moderator),
+        204,
+    )
+    .await;
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM entity_images WHERE entity_type = 'library_work'")
+        .fetch_one(&w.pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+// ---------- search ----------
+
+fn encoded(text: &str) -> String {
+    text.bytes()
+        .map(|b| match b {
+            b if b.is_ascii_alphanumeric() => (b as char).to_string(),
+            b => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// The `works` or `passages` group for a query.
+async fn found(w: &World, group: &str, q: &str, extra: &str) -> Vec<Value> {
+    let uri = format!("/api/v1/search?type={group}&q={}{extra}", encoded(q));
+    read(w, &uri, None).await["groups"][0]["items"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+fn places(items: &[Value]) -> Vec<String> {
+    items.iter().map(|i| s(&i["path"])).collect()
+}
+
+#[sqlx::test(migrator = "infrastructure::MIGRATOR")]
+async fn search_finds_works_and_chapters_by_what_they_are_called(pool: PgPool) {
+    let w = world(&pool).await;
+    let made = call(
+        &w,
+        Method::POST,
+        "/api/v1/library/works",
+        Some(json!({
+            "title": "Bhagavad Gita", "original_title": "भगवद्गीता", "language": "sa", "levels": ["Chapter"],
+            "author": "Veda Vyasa", "category": "scripture", "deity": "Krishna", "tags": ["Upadesha"],
+            "names": [{ "language": "ml", "name": "ഭഗവദ്ഗീത" }],
+        })),
+        Some(&w.moderator),
+        201,
+    )
+    .await;
+    let work = s(&made["id"]);
+    make_edition(&w, &work).await;
+    let one = make_section(&w, &work, json!({ "number": 1, "title": "Arjuna Vishada Yoga" })).await;
+    make_section(&w, &work, json!({ "number": 2, "title": "Sankhya Yoga" })).await;
+    // Nothing to read yet, nothing to find.
+    assert!(found(&w, "works", "Bhagavad Gita", "").await.is_empty());
+    assert!(found(&w, "passages", "Arjuna", "").await.is_empty());
+
+    send_text(&w, &one, "[1] a", Value::Null, &w.moderator, 201).await;
+    for (q, via) in [
+        ("Bhagavad Gita", "name"),
+        ("bhagavad", "name"),
+        ("gita", "name"),
+        ("भगवद्गीता", "name"),
+        ("Vyasa", "metadata"),
+        ("Krishna", "metadata"),
+        ("Upadesha", "metadata"),
+        ("ഭഗവദ്ഗീത", "localization"),
+    ] {
+        let hits = found(&w, "works", q, "").await;
+        assert_eq!(hits.len(), 1, "{q}: {hits:?}");
+        assert_eq!(hits[0]["id"], json!(work), "{q}");
+        assert_eq!(hits[0]["match"]["via"], via, "{q}: {hits:?}");
+    }
+    let hit = found(&w, "works", "gita", "").await.remove(0);
+    assert_eq!(
+        (&hit["type"], &hit["slug"], &hit["detail"], &hit["sub_kind"]),
+        (
+            &json!("work"),
+            &json!("bhagavad-gita"),
+            &json!("Veda Vyasa"),
+            &json!("scripture")
+        )
+    );
+    assert_eq!(hit["display"]["text"], "Bhagavad Gita");
+    assert!(hit["path"].is_null() && hit["verses"].is_null() && hit["edition"].is_null());
+    // Readers of a language the work has a name in see that name.
+    let ml = found(&w, "works", "Bhagavad", "&lang=ml").await.remove(0);
+    assert_eq!(
+        (&ml["display"]["text"], &ml["display"]["language"]),
+        (&json!("ഭഗവദ്ഗീത"), &json!("ml"))
+    );
+
+    // A chapter by its title, once it has something to read.
+    let chapters = found(&w, "passages", "Arjuna", "").await;
+    assert_eq!(chapters.len(), 1);
+    assert_eq!(
+        (&chapters[0]["type"], &chapters[0]["slug"], &chapters[0]["path"]),
+        (&json!("chapter"), &json!("bhagavad-gita"), &json!("1"))
+    );
+    assert_eq!(chapters[0]["detail"], "Chapter 1: Arjuna Vishada Yoga");
+    assert_eq!(chapters[0]["display"]["text"], "Bhagavad Gita");
+    assert!(found(&w, "passages", "Sankhya", "").await.is_empty());
+
+    // Typeahead carries them too.
+    let suggested = read(&w, "/api/v1/search/suggest?q=Bhagavad", None).await;
+    assert_eq!(suggested["items"][0]["type"], "work");
+
+    // Corrections show at once.
+    call(
+        &w,
+        Method::PATCH,
+        &format!("/api/v1/library/works/{work}"),
+        Some(json!({ "expected_version": 1, "title": "Gitopanishad", "author": null, "names": [], "tags": [] })),
+        Some(&w.moderator),
+        200,
+    )
+    .await;
+    call(
+        &w,
+        Method::PATCH,
+        &format!("/api/v1/library/sections/{one}"),
+        Some(json!({ "title": "The Despondency" })),
+        Some(&w.moderator),
+        200,
+    )
+    .await;
+    for gone in ["Vyasa", "Upadesha"] {
+        assert!(found(&w, "works", gone, "").await.is_empty(), "{gone}");
+    }
+    // Without a Malayalam name the original title still answers, by how it sounds.
+    assert_eq!(
+        found(&w, "works", "ഭഗവദ്ഗീത", "").await[0]["match"],
+        json!({ "text": "भगवद्गीता", "kind": "fuzzy", "via": "name" })
+    );
+    assert_eq!(found(&w, "works", "Gitopanishad", "").await.len(), 1);
+    assert!(found(&w, "passages", "Arjuna", "").await.is_empty());
+    assert_eq!(found(&w, "passages", "Despondency", "").await.len(), 1);
+
+    // A hidden work is not found by anything.
+    call(
+        &w,
+        Method::PATCH,
+        &format!("/api/v1/library/works/{work}"),
+        Some(json!({ "expected_version": 2, "hidden": true })),
+        Some(&w.moderator),
+        200,
+    )
+    .await;
+    assert!(found(&w, "works", "Gitopanishad", "").await.is_empty());
+    assert!(found(&w, "passages", "Despondency", "").await.is_empty());
+}
+
+#[sqlx::test(migrator = "infrastructure::MIGRATOR")]
+async fn search_finds_the_words_of_published_chapters(pool: PgPool) {
+    let w = world(&pool).await;
+    let work = make_work(&w, "Ramayana", &["Kanda", "Sarga"]).await;
+    make_edition(&w, &work).await;
+    let kanda = make_section(&w, &work, json!({ "number": 1, "title": "Bala Kanda" })).await;
+    let mut sargas = Vec::new();
+    for n in 1..=3 {
+        sargas.push(make_section(&w, &work, json!({ "number": n, "parent_id": kanda })).await);
+    }
+    let text = "अथ प्रथमः सर्गः\n\n[1]\nतपःस्वाध्यायनिरतं\nवाल्मीकिर्मुनिपुङ्गवम् ।\n\n[2-3] को न्वस्मिन्साम्प्रतं लोके\n\n  [4]\nधर्मज्ञश्च कृतज्ञश्च";
+    let first = send_text(&w, &sargas[0], text, Value::Null, &w.moderator, 201).await;
+    send_text(&w, &sargas[1], "[1] लोके विख्यातः", Value::Null, &w.moderator, 201).await;
+
+    // The outer section is found by its title because something under it can be read.
+    let outer = found(&w, "passages", "Bala", "").await;
+    assert_eq!(places(&outer), ["bala-kanda"]);
+    assert_eq!(outer[0]["detail"], "Kanda 1: Bala Kanda");
+
+    // A word at the start of a line: the line as written, its verse, and the text it is in.
+    let hit = found(&w, "passages", "वाल्मीकि", "").await;
+    assert_eq!(places(&hit), ["bala-kanda/1"]);
+    assert_eq!(hit[0]["detail"], "Kanda 1: Bala Kanda, Sarga 1");
+    assert_eq!(hit[0]["match"]["via"], "text");
+    assert_eq!(hit[0]["match"]["kind"], "prefix");
+    assert_eq!(hit[0]["match"]["text"], "वाल्मीकिर्मुनिपुङ्गवम् ।");
+    assert_eq!(hit[0]["verses"], json!({ "from": 1, "to": 1 }));
+    let edition = s(&read(&w, "/api/v1/library/works/ramayana", None).await["editions"][0]["id"]);
+    assert_eq!(hit[0]["edition"], json!(edition));
+    // Inside a line, over a line break, and in verses printed together (the marker is not text).
+    let inside = found(&w, "passages", "स्वाध्याय", "").await;
+    assert_eq!(inside[0]["match"]["kind"], "fuzzy");
+    let across = found(&w, "passages", "निरतं वाल्मीकि", "").await;
+    assert_eq!(across[0]["verses"], json!({ "from": 1, "to": 1 }));
+    let together = found(&w, "passages", "को न्वस्मिन्", "").await;
+    assert_eq!(together[0]["verses"], json!({ "from": 2, "to": 3 }));
+    assert_eq!(together[0]["match"]["text"], "को न्वस्मिन्साम्प्रतं लोके");
+    assert_eq!(
+        found(&w, "passages", "धर्मज्ञ", "").await[0]["verses"],
+        json!({ "from": 4, "to": 4 })
+    );
+    // The lines before the first verse have no verse number.
+    let opening = found(&w, "passages", "प्रथमः", "").await;
+    assert_eq!(places(&opening), ["bala-kanda/1"]);
+    assert!(opening[0]["verses"].is_null());
+    // Two characters are too few to look through text.
+    assert!(found(&w, "passages", "को", "").await.is_empty());
+    // Works are not found by their words; chapters are.
+    assert!(found(&w, "works", "वाल्मीकि", "").await.is_empty());
+
+    // One result a chapter, a line that starts with the words first, then in pages.
+    let both = found(&w, "passages", "लोके", "").await;
+    assert_eq!(places(&both), ["bala-kanda/2", "bala-kanda/1"]);
+    let page = read(
+        &w,
+        &format!("/api/v1/search?type=passages&limit=1&q={}", encoded("लोके")),
+        None,
+    )
+    .await;
+    let cursor = s(&page["groups"][0]["next_cursor"]);
+    let next = found(&w, "passages", "लोके", &format!("&limit=1&cursor={cursor}")).await;
+    assert_eq!(places(&next), ["bala-kanda/1"]);
+    // Chapters that match equally well keep their reading order.
+    send_text(&w, &sargas[2], "[1] लोके पूजितः", Value::Null, &w.moderator, 201).await;
+    assert_eq!(
+        places(&found(&w, "passages", "लोके", "").await),
+        ["bala-kanda/2", "bala-kanda/3", "bala-kanda/1"]
+    );
+
+    // A new text replaces the old words.
+    send_text(
+        &w,
+        &sargas[0],
+        "[1] नारदं परिपप्रच्छ",
+        first["revision_id"].clone(),
+        &w.moderator,
+        201,
+    )
+    .await;
+    assert!(found(&w, "passages", "वाल्मीकि", "").await.is_empty());
+    assert_eq!(places(&found(&w, "passages", "परिपप्रच्छ", "").await), ["bala-kanda/1"]);
+    // Taken down, the words are gone.
+    let down = format!("/api/v1/library/sections/{}/unpublish", sargas[0]);
+    call(&w, Method::POST, &down, None, Some(&w.moderator), 204).await;
+    assert!(found(&w, "passages", "परिपप्रच्छ", "").await.is_empty());
+
+    // Text waiting for review is not found.
+    open_to_members(&w).await;
+    let four = make_section(&w, &work, json!({ "number": 4, "parent_id": kanda })).await;
+    let sent = send_text(&w, &four, "[1] गोप्यं वचनम्", Value::Null, &w.member, 201).await;
+    assert_eq!(sent["published"], false);
+    assert!(found(&w, "passages", "गोप्यं", "").await.is_empty());
+}
+
+#[sqlx::test(migrator = "infrastructure::MIGRATOR")]
+async fn the_header_search_offers_readable_works_while_nothing_is_filtered(pool: PgPool) {
+    let w = world(&pool).await;
+    let (_, one, _) = linkable(&w).await;
+    let offered = read(&w, "/api/v1/browse/suggest?q=bhaga", None).await;
+    let work = &offered["items"][0];
+    assert_eq!(
+        (&work["kind"], &work["slug"], &work["label"]["text"]),
+        (&json!("work"), &json!("bhagavad-gita"), &json!("Bhagavad Gita"))
+    );
+    // With a filter chosen, only what narrows the songs is offered.
+    let narrowed = read(&w, "/api/v1/browse/suggest?q=bhaga&religion=hindu", None).await;
+    assert_eq!(narrowed["items"], json!([]));
+    let down = format!("/api/v1/library/sections/{one}/unpublish");
+    call(&w, Method::POST, &down, None, Some(&w.moderator), 204).await;
+    assert_eq!(
+        read(&w, "/api/v1/browse/suggest?q=bhaga", None).await["items"],
+        json!([])
+    );
+}

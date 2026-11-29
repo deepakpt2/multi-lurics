@@ -367,8 +367,28 @@ pub async fn merge_into(
             .bind(i)
             .execute(&mut *conn)
             .await?;
+            if kind == "deity" {
+                sqlx::query("UPDATE library_works SET deity_id = $2, updated_at = now() WHERE deity_id = $1")
+                    .bind(f)
+                    .bind(i)
+                    .execute(&mut *conn)
+                    .await?;
+            }
         }
         "tag" => {
+            sqlx::query(
+                "DELETE FROM library_work_tags d USING library_work_tags k
+                 WHERE d.tag_id = $1 AND k.tag_id = $2 AND k.work_id = d.work_id",
+            )
+            .bind(f)
+            .bind(i)
+            .execute(&mut *conn)
+            .await?;
+            sqlx::query("UPDATE library_work_tags SET tag_id = $2 WHERE tag_id = $1")
+                .bind(f)
+                .bind(i)
+                .execute(&mut *conn)
+                .await?;
             sqlx::query(
                 "DELETE FROM song_tags d USING song_tags k
                  WHERE d.tag_id = $1 AND k.tag_id = $2 AND k.song_id = d.song_id",

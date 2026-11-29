@@ -11371,7 +11371,7 @@
           {
             "name": "type",
             "in": "query",
-            "description": "`songs`, `artists`, `albums` or `contributors`. Required to use `cursor`.",
+            "description": "`songs`, `artists`, `albums`, `works`, `passages` or `contributors`. Required to use `cursor`.",
             "required": false,
             "schema": {
               "type": "string"
@@ -13882,7 +13882,7 @@
         "properties": {
           "kind": {
             "$ref": "#/components/schemas/BrowseSuggestionKind",
-            "description": "What it is. `song` opens the song; every other kind is a filter to add."
+            "description": "What it is. `song` opens the song and `work` the Library work; every other kind is a filter to add."
           },
           "label": {
             "$ref": "#/components/schemas/Display"
@@ -13899,7 +13899,7 @@
           },
           "slug": {
             "type": "string",
-            "description": "A song's page slug (with `locale`), or the filter value for the other kinds."
+            "description": "A song's page slug (with `locale`), a work's, or the filter value for the other kinds."
           },
           "via": {
             "$ref": "#/components/schemas/BrowseVia"
@@ -13910,6 +13910,7 @@
         "type": "string",
         "enum": [
           "song",
+          "work",
           "artist",
           "singer",
           "lyricist",
@@ -15745,9 +15746,24 @@
           "source": {
             "type": "string"
           },
+          "translator": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who translated or prepared this text."
+          },
           "type": {
             "type": "string",
             "description": "`original`, `translation` or `transliteration`."
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "When it was published."
           }
         }
       },
@@ -15777,10 +15793,24 @@
             "description": "Where the text was taken from. Required and shown with the text.",
             "default": ""
           },
+          "translator": {
+            "type": "string",
+            "description": "Who translated or prepared this text; blank when unsaid.",
+            "default": ""
+          },
           "type": {
             "type": "string",
             "description": "`original`, `translation` or `transliteration`.",
             "default": ""
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "When it was published, 1000 to 2100.",
+            "default": null
           }
         }
       },
@@ -16031,6 +16061,22 @@
             "items": {
               "$ref": "#/components/schemas/LibraryImportResult"
             }
+          }
+        }
+      },
+      "LibraryName": {
+        "type": "object",
+        "description": "A work's name in one language.",
+        "required": [
+          "language",
+          "name"
+        ],
+        "properties": {
+          "language": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -16461,6 +16507,25 @@
           }
         }
       },
+      "LibraryTerm": {
+        "type": "object",
+        "description": "A deity or tag, from the same lists songs use.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its Browse page is `/{locale}/browse/{deity|tag}/{slug}`."
+          }
+        }
+      },
       "LibraryText": {
         "type": "object",
         "required": [
@@ -16677,6 +16742,8 @@
           "id",
           "slug",
           "title",
+          "tags",
+          "names",
           "language",
           "levels",
           "hidden",
@@ -16684,10 +16751,42 @@
           "chapters"
         ],
         "properties": {
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who it is by, or is traditionally said to be by."
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`scripture`, `epic`, `purana`, `hymns`, `poetry`, `commentary` or `other`."
+          },
           "chapters": {
             "type": "integer",
             "format": "int64",
             "description": "Chapters the public can read."
+          },
+          "cover": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The cover picture, served from `/api/v1/media/{cover}/{width}` in its own proportions."
+          },
+          "deity": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LibraryTerm"
+              }
+            ]
           },
           "description": {
             "type": [
@@ -16714,6 +16813,13 @@
             },
             "description": "What each level is called, outermost first; the last is the chapter."
           },
+          "names": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryName"
+            },
+            "description": "Its names in other languages."
+          },
           "original_title": {
             "type": [
               "string",
@@ -16730,6 +16836,12 @@
             "type": "string",
             "description": "The work's page is `/{locale}/library/{slug}`."
           },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryTerm"
+            }
+          },
           "title": {
             "type": "string",
             "description": "The name in English."
@@ -16743,6 +16855,26 @@
       "LibraryWorkCreate": {
         "type": "object",
         "properties": {
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`scripture`, `epic`, `purana`, `hymns`, `poetry`, `commentary` or `other`."
+          },
+          "deity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A deity's name; an existing one is used when the text means it."
+          },
           "description": {
             "type": [
               "string",
@@ -16760,6 +16892,13 @@
             },
             "description": "What each level is called, outermost first, e.g. `[\"Chapter\"]` or `[\"Kanda\", \"Sarga\"]`."
           },
+          "names": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryName"
+            },
+            "description": "The work's names in other languages, each language once."
+          },
           "original_title": {
             "type": [
               "string",
@@ -16771,6 +16910,12 @@
               "string",
               "null"
             ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "title": {
             "type": "string",
@@ -16785,6 +16930,24 @@
           "expected_version"
         ],
         "properties": {
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "description": {
             "type": [
               "string",
@@ -16817,6 +16980,16 @@
               "type": "string"
             }
           },
+          "names": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LibraryName"
+            },
+            "description": "All of its names in other languages."
+          },
           "original_title": {
             "type": [
               "string",
@@ -16828,6 +17001,16 @@
               "string",
               "null"
             ]
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "All of the work's tags."
           },
           "title": {
             "type": [
@@ -17246,7 +17429,8 @@
           "transliteration",
           "alias",
           "metadata",
-          "lyrics"
+          "lyrics",
+          "text"
         ]
       },
       "Matched": {
@@ -19739,7 +19923,7 @@
           },
           "type": {
             "type": "string",
-            "description": "`songs`, `artists`, `albums` or `contributors`."
+            "description": "`songs`, `artists`, `albums`, `works`, `passages` or `contributors`."
           }
         }
       },
@@ -19757,10 +19941,18 @@
               "string",
               "null"
             ],
-            "description": "Artist disambiguation, or the album a song is on."
+            "description": "Artist disambiguation, the album a song is on, a work's author, or a chapter's place in its work."
           },
           "display": {
             "$ref": "#/components/schemas/Display"
+          },
+          "edition": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The text of the chapter they were found in; `?e={edition}` on its page shows that text."
           },
           "id": {
             "type": "string",
@@ -19769,23 +19961,41 @@
           "match": {
             "$ref": "#/components/schemas/Matched"
           },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A chapter's address below its work's: `/{locale}/library/{slug}/{path}`."
+          },
           "slug": {
             "type": [
               "string",
               "null"
             ],
-            "description": "A song's page address: `/{locale}/song/{slug}`."
+            "description": "A song's page address: `/{locale}/song/{slug}`. For a work or a chapter, the work's:\n`/{locale}/library/{slug}`."
           },
           "sub_kind": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Song type, artist kind or album kind."
+            "description": "Song type, artist kind, album kind or Library category."
           },
           "type": {
             "type": "string",
-            "description": "`song`, `artist` or `album`."
+            "description": "`song`, `artist`, `album`, `work` (of the Library) or `chapter` (of a work)."
+          },
+          "verses": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VerseSpan",
+                "description": "The verses of a chapter that hold the words."
+              }
+            ]
           },
           "year": {
             "type": [
@@ -21053,6 +21263,24 @@
           "verified",
           "rejected"
         ]
+      },
+      "VerseSpan": {
+        "type": "object",
+        "description": "Verses of a Library chapter; `to` differs from `from` for verses printed together.",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "to": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
       },
       "VersionBody": {
         "type": "object",

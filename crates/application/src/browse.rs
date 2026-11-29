@@ -6,6 +6,7 @@
 //! unresolved and matches nothing (AND semantics: no song has a thing that does not exist).
 
 use crate::localization::{names, resolve_requested, Display};
+use crate::search::{reader_language, work_name};
 use crate::seo::{pick_slug, Canonical};
 use crate::{images, App, AppError};
 use chrono::{DateTime, Utc};
@@ -610,9 +611,9 @@ pub enum Via {
 
 #[derive(Debug, Clone)]
 pub struct Suggestion {
-    /// `song`, or a facet key.
+    /// `song`, `work` (of the Library), or a facet key.
     pub kind: &'static str,
-    /// A song's page slug, or the facet value's slug.
+    /// A song's or work's page slug, or the facet value's slug.
     pub slug: String,
     /// The locale of a song's page slug.
     pub locale: Option<String>,
@@ -625,7 +626,7 @@ pub struct Suggestion {
 
 /// `GET /browse/suggest`: typed suggestions for what the visitor is typing, limited to what exists
 /// together with the filters already chosen. Songs, albums, singers, lyricists, composers, ragas,
-/// deities, languages, religions and categories.
+/// deities, languages, religions and categories; and, while no filter is chosen, Library works.
 pub async fn suggest(
     app: &App,
     q: &str,
@@ -687,14 +688,38 @@ pub async fn suggest(
             Ok::<_, AppError>(repo::suggest_values(&mut c, &q, &filters, PER_KIND).await?)
         }
     };
-    let (songs, albums, artists, ragas, deities, tags, values) = tokio::try_join!(
+    // A Library work is not a song, so it is offered only while nothing narrows the songs.
+    let works = {
+        let pool = app.pool.clone();
+        let ranking = ranking.clone();
+        let q = q.clone();
+        let wanted = resolved.filters.is_empty();
+        let language_id = req.language_id;
+        async move {
+            if !wanted {
+                return Ok(Vec::new());
+            }
+            let mut c = pool.acquire().await?;
+            let query = search_repo::Query {
+                q: &q,
+                types: &["work"],
+                contributors_only: false,
+                language_id,
+                limit: PER_KIND,
+                after: None,
+            };
+            Ok::<_, AppError>(search_repo::search_library(&mut c, &ranking, &query).await?)
+        }
+    };
+    let (songs, albums, artists, ragas, deities, tags, values, works) = tokio::try_join!(
         fetch("song"),
         fetch("album"),
         fetch("artist"),
         fetch("raga"),
         fetch("deity"),
         fetch("tag"),
-        values
+        values,
+        works
     )?;
 
     let mut conn = app.pool.acquire().await?;
@@ -858,6 +883,26 @@ pub async fn suggest(
                 via: Via::Name,
                 // Plain values rank just under a good name match, by how many songs carry them.
                 score: 60.0 + (h.songs as f64).ln_1p(),
+            });
+        }
+    }
+    if !works.is_empty() {
+        let ids: Vec<Uuid> = works.iter().map(|h| h.entity_id).collect();
+        let mut conn = app.pool.acquire().await?;
+        let facts = search_repo::library_facts(&mut conn, "work", &ids, req.language_id).await?;
+        let reader = reader_language(&mut conn, req.language_id).await?;
+        for h in works {
+            let Some(f) = facts.iter().find(|f| f.id == h.entity_id) else {
+                continue;
+            };
+            out.push(Suggestion {
+                kind: "work",
+                slug: f.slug.clone(),
+                locale: None,
+                label: work_name(f, reader.as_ref()),
+                matched: h.display,
+                via: via(&h.origin),
+                score: h.score as f64 / 1000.0,
             });
         }
     }

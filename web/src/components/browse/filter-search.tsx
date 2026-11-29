@@ -1,10 +1,11 @@
 "use client";
 
-import { Search, X } from "lucide-react";
+import { BookOpen, Search, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
 import { api, call } from "@/api/client";
 import { Link, useRouter } from "@/i18n/navigation";
+import { workPath } from "@/lib/library";
 import { browseHref, isNarrowed, withFilter, withText, withoutFilter, withoutText, type BrowseFilter, type BrowseState, type Selected, type Suggestion } from "@/lib/browse";
 import { Name } from "../localization/localized";
 import { ProblemAlert } from "../states";
@@ -119,6 +120,10 @@ export function FilterSearch({
       router.push(`/song/${encodeURIComponent(s.slug)}`, { locale: s.locale as never });
       return;
     }
+    if (s.kind === "work") {
+      router.push(workPath(s.slug));
+      return;
+    }
     known.current.set(`${s.kind}:${s.slug}`, s.label);
     onChange(withFilter(state, { facet: s.kind, slug: s.slug }));
     if (!header) input.current?.focus();
@@ -204,7 +209,7 @@ export function FilterSearch({
           )}
           <ul id={`${uid}-list`} role="listbox" aria-label={t("search.suggestions")} className="entity-options" hidden={items.length === 0}>
             {items.map((s, i) => {
-              const Icon = s.kind === "song" ? null : FACET_ICON[s.kind];
+              const Icon = s.kind === "song" ? null : s.kind === "work" ? BookOpen : FACET_ICON[s.kind];
               return (
                 <li
                   key={`${s.kind}:${s.slug}`}
@@ -222,7 +227,7 @@ export function FilterSearch({
                       {Icon && <Icon size={12} aria-hidden="true" />}
                       {t(`facet.${s.kind}`)}
                     </small>
-                    <Name display={{ ...s.label, text: valueLabel(s.kind, s.label) }} />
+                    <Name display={{ ...s.label, text: valueLabel(s.kind, s.label), fallback: s.label.fallback && s.kind !== "work" }} />
                   </span>
                   {s.via !== "name" && (
                     <span className="muted small">
@@ -230,6 +235,7 @@ export function FilterSearch({
                     </span>
                   )}
                   {s.kind === "song" && <span className="muted small">{t("search.opensSong")}</span>}
+                  {s.kind === "work" && <span className="muted small">{t("search.opensWork")}</span>}
                 </li>
               );
             })}

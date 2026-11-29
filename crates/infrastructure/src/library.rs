@@ -1,10 +1,27 @@
 //! SQL for the Library: works, their tree of sections, editions, and chapter text with its review.
 
 use chrono::{DateTime, Utc};
+use serde::Deserialize;
+use sqlx::types::Json;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 type Res<T> = Result<T, sqlx::Error>;
+
+/// A deity or tag of a work, with the address of its Browse page once it has one.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TermRow {
+    pub id: Uuid,
+    pub name: String,
+    pub slug: Option<String>,
+}
+
+/// The work's name in one language.
+#[derive(Debug, Clone, Deserialize)]
+pub struct NameRow {
+    pub language: String,
+    pub name: String,
+}
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct WorkRow {
@@ -14,6 +31,14 @@ pub struct WorkRow {
     pub original_title: Option<String>,
     pub description: Option<String>,
     pub religion: Option<String>,
+    /// Who it is by, or is traditionally said to be by.
+    pub author: Option<String>,
+    pub category: Option<String>,
+    pub deity: Option<Json<TermRow>>,
+    pub tags: Json<Vec<TermRow>>,
+    pub names: Json<Vec<NameRow>>,
+    /// The public cover picture.
+    pub cover: Option<Uuid>,
     /// Language code of the work as composed.
     pub language: String,
     pub levels: Vec<String>,
@@ -25,7 +50,20 @@ pub struct WorkRow {
 }
 
 const WORK: &str = "
-    SELECT w.id, w.slug, w.title, w.original_title, w.description, w.religion,
+    SELECT w.id, w.slug, w.title, w.original_title, w.description, w.religion, w.author, w.category,
+           (SELECT jsonb_build_object('id', d.id, 'name', d.name, 'slug', b.slug) FROM deities d
+              LEFT JOIN browse_slugs b ON b.entity_type = 'deity' AND b.entity_id = d.id AND b.is_current
+             WHERE d.id = w.deity_id) AS deity,
+           coalesce((SELECT jsonb_agg(jsonb_build_object('id', g.id, 'name', g.name, 'slug', b.slug) ORDER BY wt.position, g.id)
+              FROM library_work_tags wt JOIN tags g ON g.id = wt.tag_id
+              LEFT JOIN browse_slugs b ON b.entity_type = 'tag' AND b.entity_id = g.id AND b.is_current
+             WHERE wt.work_id = w.id), '[]') AS tags,
+           coalesce((SELECT jsonb_agg(jsonb_build_object('language', coalesce(nl.iso639_1, nl.iso639_3), 'name', n.name)
+                                      ORDER BY nl.name_en, nl.id)
+              FROM library_work_names n JOIN languages nl ON nl.id = n.language_id
+             WHERE n.work_id = w.id), '[]') AS names,
+           (SELECT i.id FROM entity_images i
+             WHERE i.entity_type = 'library_work' AND i.entity_id = w.id AND i.status = 'approved') AS cover,
            coalesce(l.iso639_1, l.iso639_3) AS language, w.levels, w.hidden_at IS NOT NULL AS hidden, w.version,
            (SELECT count(DISTINCT t.section_id) FROM library_texts t JOIN library_sections s ON s.id = t.section_id
              WHERE s.work_id = w.id AND t.published_revision_id IS NOT NULL) AS chapters,
@@ -75,14 +113,18 @@ pub struct WorkData<'a> {
     pub original_title: Option<&'a str>,
     pub description: Option<&'a str>,
     pub religion: Option<&'a str>,
+    pub author: Option<&'a str>,
+    pub category: Option<&'a str>,
+    pub deity_id: Option<Uuid>,
     pub language_id: Uuid,
     pub levels: &'a [String],
 }
 
 pub async fn insert_work(conn: &mut PgConnection, slug: &str, d: &WorkData<'_>, by: Uuid) -> Res<Uuid> {
     sqlx::query_scalar(
-        "INSERT INTO library_works (slug, title, original_title, description, religion, language_id, levels, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
+        "INSERT INTO library_works (slug, title, original_title, description, religion, language_id, levels, created_by,
+                                    author, category, deity_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id",
     )
     .bind(slug)
     .bind(d.title)
@@ -92,6 +134,9 @@ pub async fn insert_work(conn: &mut PgConnection, slug: &str, d: &WorkData<'_>, 
     .bind(d.language_id)
     .bind(d.levels)
     .bind(by)
+    .bind(d.author)
+    .bind(d.category)
+    .bind(d.deity_id)
     .fetch_one(conn)
     .await
 }
@@ -100,7 +145,7 @@ pub async fn update_work(conn: &mut PgConnection, id: Uuid, d: &WorkData<'_>, hi
     sqlx::query(
         "UPDATE library_works SET title = $2, original_title = $3, description = $4, religion = $5, language_id = $6,
                 levels = $7, hidden_at = CASE WHEN $8 THEN coalesce(hidden_at, now()) END,
-                version = version + 1, updated_at = now()
+                author = $9, category = $10, deity_id = $11, version = version + 1, updated_at = now()
          WHERE id = $1",
     )
     .bind(id)
@@ -111,8 +156,46 @@ pub async fn update_work(conn: &mut PgConnection, id: Uuid, d: &WorkData<'_>, hi
     .bind(d.language_id)
     .bind(d.levels)
     .bind(hidden)
+    .bind(d.author)
+    .bind(d.category)
+    .bind(d.deity_id)
     .execute(conn)
     .await?;
+    Ok(())
+}
+
+/// Makes these the work's tags, in this order.
+pub async fn set_work_tags(conn: &mut PgConnection, work_id: Uuid, tags: &[Uuid]) -> Res<()> {
+    sqlx::query("DELETE FROM library_work_tags WHERE work_id = $1")
+        .bind(work_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query(
+        "INSERT INTO library_work_tags (work_id, tag_id, position)
+         SELECT $1, t.id, t.n - 1 FROM unnest($2::uuid[]) WITH ORDINALITY AS t(id, n)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(work_id)
+    .bind(tags)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Makes these the work's names in other languages: `(language, name)`.
+pub async fn set_work_names(conn: &mut PgConnection, work_id: Uuid, names: &[(Uuid, String)]) -> Res<()> {
+    sqlx::query("DELETE FROM library_work_names WHERE work_id = $1")
+        .bind(work_id)
+        .execute(&mut *conn)
+        .await?;
+    for (language, name) in names {
+        sqlx::query("INSERT INTO library_work_names (work_id, language_id, name) VALUES ($1, $2, $3)")
+            .bind(work_id)
+            .bind(language)
+            .bind(name)
+            .execute(&mut *conn)
+            .await?;
+    }
     Ok(())
 }
 
@@ -289,13 +372,15 @@ pub struct EditionRow {
     pub name: String,
     pub source: String,
     pub licence: String,
+    pub translator: Option<String>,
+    pub year: Option<i16>,
     /// Chapters the public can read in this text.
     pub chapters: i64,
 }
 
 const EDITION: &str = "
     SELECT e.id, e.work_id, e.type AS kind, coalesce(l.iso639_1, l.iso639_3) AS language, s.iso15924 AS script,
-           s.is_rtl AS rtl, e.name, e.source, e.licence,
+           s.is_rtl AS rtl, e.name, e.source, e.licence, e.translator, e.year,
            (SELECT count(*) FROM library_texts t
              WHERE t.edition_id = e.id AND t.published_revision_id IS NOT NULL) AS chapters
     FROM library_editions e JOIN languages l ON l.id = e.language_id JOIN scripts s ON s.id = e.script_id";
@@ -363,12 +448,15 @@ pub struct EditionData<'a> {
     pub name: &'a str,
     pub source: &'a str,
     pub licence: &'a str,
+    pub translator: Option<&'a str>,
+    pub year: Option<i16>,
 }
 
 pub async fn insert_edition(conn: &mut PgConnection, work_id: Uuid, d: &EditionData<'_>, by: Uuid) -> Res<Uuid> {
     sqlx::query_scalar(
-        "INSERT INTO library_editions (work_id, type, language_id, script_id, name, source, licence, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
+        "INSERT INTO library_editions (work_id, type, language_id, script_id, name, source, licence, created_by,
+                                       translator, year)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
     )
     .bind(work_id)
     .bind(d.kind)
@@ -378,6 +466,8 @@ pub async fn insert_edition(conn: &mut PgConnection, work_id: Uuid, d: &EditionD
     .bind(d.source)
     .bind(d.licence)
     .bind(by)
+    .bind(d.translator)
+    .bind(d.year)
     .fetch_one(conn)
     .await
 }
@@ -385,7 +475,7 @@ pub async fn insert_edition(conn: &mut PgConnection, work_id: Uuid, d: &EditionD
 pub async fn update_edition(conn: &mut PgConnection, id: Uuid, d: &EditionData<'_>) -> Res<()> {
     sqlx::query(
         "UPDATE library_editions SET type = $2, language_id = $3, script_id = $4, name = $5, source = $6,
-                licence = $7, updated_at = now() WHERE id = $1",
+                licence = $7, translator = $8, year = $9, updated_at = now() WHERE id = $1",
     )
     .bind(id)
     .bind(d.kind)
@@ -394,6 +484,8 @@ pub async fn update_edition(conn: &mut PgConnection, id: Uuid, d: &EditionData<'
     .bind(d.name)
     .bind(d.source)
     .bind(d.licence)
+    .bind(d.translator)
+    .bind(d.year)
     .execute(conn)
     .await?;
     Ok(())

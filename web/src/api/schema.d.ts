@@ -2812,18 +2812,18 @@ export interface components {
             items: components["schemas"]["BrowseSuggestion"][];
         };
         BrowseSuggestion: {
-            /** @description What it is. `song` opens the song; every other kind is a filter to add. */
+            /** @description What it is. `song` opens the song and `work` the Library work; every other kind is a filter to add. */
             kind: components["schemas"]["BrowseSuggestionKind"];
             label: components["schemas"]["Display"];
             locale?: string | null;
             /** @description The name that matched, as written (an alias or another script may differ from `label`). */
             matched: string;
-            /** @description A song's page slug (with `locale`), or the filter value for the other kinds. */
+            /** @description A song's page slug (with `locale`), a work's, or the filter value for the other kinds. */
             slug: string;
             via: components["schemas"]["BrowseVia"];
         };
         /** @enum {string} */
-        BrowseSuggestionKind: "song" | "artist" | "singer" | "lyricist" | "composer" | "album" | "raga" | "deity" | "religion" | "category" | "form" | "language" | "tag" | "year" | "occasion" | "source";
+        BrowseSuggestionKind: "song" | "work" | "artist" | "singer" | "lyricist" | "composer" | "album" | "raga" | "deity" | "religion" | "category" | "form" | "language" | "tag" | "year" | "occasion" | "source";
         /** @enum {string} */
         BrowseVia: "name" | "localization" | "transliteration" | "alias";
         CaptchaConfig: {
@@ -3445,8 +3445,15 @@ export interface components {
             name: string;
             script: string;
             source: string;
+            /** @description Who translated or prepared this text. */
+            translator?: string | null;
             /** @description `original`, `translation` or `transliteration`. */
             type: string;
+            /**
+             * Format: int32
+             * @description When it was published.
+             */
+            year?: number | null;
         };
         LibraryEditionSave: {
             /** @default  */
@@ -3469,10 +3476,21 @@ export interface components {
              */
             source: string;
             /**
+             * @description Who translated or prepared this text; blank when unsaid.
+             * @default
+             */
+            translator: string;
+            /**
              * @description `original`, `translation` or `transliteration`.
              * @default
              */
             type: string;
+            /**
+             * Format: int32
+             * @description When it was published, 1000 to 2100.
+             * @default null
+             */
+            year: number | null;
         };
         /** @description What is needed to write a chapter's text. */
         LibraryEditor: {
@@ -3532,6 +3550,11 @@ export interface components {
         LibraryImported: {
             dry_run: boolean;
             results: components["schemas"]["LibraryImportResult"][];
+        };
+        /** @description A work's name in one language. */
+        LibraryName: {
+            language: string;
+            name: string;
         };
         /** @enum {string} */
         LibraryOutcome: "done" | "stale" | "not_pending" | "not_found";
@@ -3672,6 +3695,12 @@ export interface components {
             /** @description The page is `/{locale}/library/{path}`. */
             path: string;
         };
+        /** @description A deity or tag, from the same lists songs use. */
+        LibraryTerm: {
+            name: string;
+            /** @description Its Browse page is `/{locale}/browse/{deity|tag}/{slug}`. */
+            slug?: string | null;
+        };
         LibraryText: {
             /** Format: uuid */
             edition_id: string;
@@ -3746,11 +3775,21 @@ export interface components {
             work: components["schemas"]["LibraryWork"];
         };
         LibraryWork: {
+            /** @description Who it is by, or is traditionally said to be by. */
+            author?: string | null;
+            /** @description `scripture`, `epic`, `purana`, `hymns`, `poetry`, `commentary` or `other`. */
+            category?: string | null;
             /**
              * Format: int64
              * @description Chapters the public can read.
              */
             chapters: number;
+            /**
+             * Format: uuid
+             * @description The cover picture, served from `/api/v1/media/{cover}/{width}` in its own proportions.
+             */
+            cover?: string | null;
+            deity?: null | components["schemas"]["LibraryTerm"];
             description?: string | null;
             /** @description Hidden from everyone but moderators. */
             hidden: boolean;
@@ -3760,28 +3799,42 @@ export interface components {
             language: string;
             /** @description What each level is called, outermost first; the last is the chapter. */
             levels: string[];
+            /** @description Its names in other languages. */
+            names: components["schemas"]["LibraryName"][];
             original_title?: string | null;
             religion?: string | null;
             /** @description The work's page is `/{locale}/library/{slug}`. */
             slug: string;
+            tags: components["schemas"]["LibraryTerm"][];
             /** @description The name in English. */
             title: string;
             /** Format: int32 */
             version: number;
         };
         LibraryWorkCreate: {
+            author?: string | null;
+            /** @description `scripture`, `epic`, `purana`, `hymns`, `poetry`, `commentary` or `other`. */
+            category?: string | null;
+            /** @description A deity's name; an existing one is used when the text means it. */
+            deity?: string | null;
             description?: string | null;
             /** @description The language the work was composed in: `sa`, `san`… */
             language?: string;
             /** @description What each level is called, outermost first, e.g. `["Chapter"]` or `["Kanda", "Sarga"]`. */
             levels?: string[];
+            /** @description The work's names in other languages, each language once. */
+            names?: components["schemas"]["LibraryName"][];
             original_title?: string | null;
             religion?: string | null;
+            tags?: string[];
             /** @description The name in English; it makes the page address. */
             title?: string;
         };
         /** @description Fields left out are unchanged; `null` clears an optional one. */
         LibraryWorkUpdate: {
+            author?: string | null;
+            category?: string | null;
+            deity?: string | null;
             description?: string | null;
             /** Format: int32 */
             expected_version: number;
@@ -3789,8 +3842,12 @@ export interface components {
             hidden?: boolean | null;
             language?: string | null;
             levels?: string[] | null;
+            /** @description All of its names in other languages. */
+            names?: components["schemas"]["LibraryName"][] | null;
             original_title?: string | null;
             religion?: string | null;
+            /** @description All of the work's tags. */
+            tags?: string[] | null;
             title?: string | null;
         };
         LibraryWorkView: {
@@ -3938,7 +3995,7 @@ export interface components {
         /** @enum {string} */
         MatchKind: "exact" | "normalized" | "prefix" | "fuzzy";
         /** @enum {string} */
-        MatchVia: "name" | "localization" | "transliteration" | "alias" | "metadata" | "lyrics";
+        MatchVia: "name" | "localization" | "transliteration" | "alias" | "metadata" | "lyrics" | "text";
         Matched: {
             kind: components["schemas"]["MatchKind"];
             /** @description The name that matched, as written. May differ from `display` (an alias or another script). */
@@ -4769,22 +4826,33 @@ export interface components {
             items: components["schemas"]["SearchItem"][];
             /** @description Pass with `type` to get the next page of this group. */
             next_cursor?: string | null;
-            /** @description `songs`, `artists`, `albums` or `contributors`. */
+            /** @description `songs`, `artists`, `albums`, `works`, `passages` or `contributors`. */
             type: string;
         };
         SearchItem: {
-            /** @description Artist disambiguation, or the album a song is on. */
+            /** @description Artist disambiguation, the album a song is on, a work's author, or a chapter's place in its work. */
             detail?: string | null;
             display: components["schemas"]["Display"];
+            /**
+             * Format: uuid
+             * @description The text of the chapter they were found in; `?e={edition}` on its page shows that text.
+             */
+            edition?: string | null;
             /** Format: uuid */
             id: string;
             match: components["schemas"]["Matched"];
-            /** @description A song's page address: `/{locale}/song/{slug}`. */
+            /** @description A chapter's address below its work's: `/{locale}/library/{slug}/{path}`. */
+            path?: string | null;
+            /**
+             * @description A song's page address: `/{locale}/song/{slug}`. For a work or a chapter, the work's:
+             *     `/{locale}/library/{slug}`.
+             */
             slug?: string | null;
-            /** @description Song type, artist kind or album kind. */
+            /** @description Song type, artist kind, album kind or Library category. */
             sub_kind?: string | null;
-            /** @description `song`, `artist` or `album`. */
+            /** @description `song`, `artist`, `album`, `work` (of the Library) or `chapter` (of a work). */
             type: string;
+            verses?: null | components["schemas"]["VerseSpan"];
             /** Format: int32 */
             year?: number | null;
         };
@@ -5151,6 +5219,13 @@ export interface components {
         };
         /** @enum {string} */
         VerificationState: "pending" | "verified" | "rejected";
+        /** @description Verses of a Library chapter; `to` differs from `from` for verses printed together. */
+        VerseSpan: {
+            /** Format: int32 */
+            from: number;
+            /** Format: int32 */
+            to: number;
+        };
         VersionBody: {
             /** Format: int32 */
             version: number;
@@ -12685,7 +12760,7 @@ export interface operations {
             query?: {
                 /** @description What to look for. Case, spacing, punctuation and diacritics are ignored, and small typos are tolerated. */
                 q?: string;
-                /** @description `songs`, `artists`, `albums` or `contributors`. Required to use `cursor`. */
+                /** @description `songs`, `artists`, `albums`, `works`, `passages` or `contributors`. Required to use `cursor`. */
                 type?: string;
                 /** @description Preferred display language, e.g. `ml`, `ar-EG`. Names in this language rank slightly higher. */
                 lang?: string;

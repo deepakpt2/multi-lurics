@@ -6,9 +6,11 @@ use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::Router;
 use domain::Role;
 use http_body_util::BodyExt;
+use image::{DynamicImage, ImageFormat, RgbImage};
 use infrastructure::{repo, Config};
 use serde_json::{json, Value};
 use sqlx::PgPool;
+use std::io::Cursor;
 use std::sync::Arc;
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -259,4 +261,108 @@ pub async fn patch_song(r: &Router, id: &str, body: Value, cookie: Option<&str>)
     } else {
         res
     }
+}
+
+// ---------- pictures ----------
+
+pub fn png(w: u32, h: u32, seed: u8) -> Vec<u8> {
+    let img = DynamicImage::ImageRgb8(RgbImage::from_fn(w, h, |x, y| {
+        image::Rgb([(x as u8).wrapping_add(seed), y as u8, seed])
+    }));
+    let mut out = Cursor::new(Vec::new());
+    img.write_to(&mut out, ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+pub struct Part<'a> {
+    pub name: &'a str,
+    pub file: Option<&'a [u8]>,
+    pub text: &'a str,
+}
+
+pub async fn upload(r: &Router, cookie: Option<&str>, parts: &[Part<'_>]) -> Res {
+    let boundary = "XBOUNDARYX";
+    let mut body: Vec<u8> = Vec::new();
+    for p in parts {
+        body.extend(format!("--{boundary}\r\n").as_bytes());
+        match p.file {
+            Some(bytes) => {
+                body.extend(
+                    format!("Content-Disposition: form-data; name=\"{}\"; filename=\"x.bin\"\r\nContent-Type: application/octet-stream\r\n\r\n", p.name)
+                        .as_bytes(),
+                );
+                body.extend(bytes);
+            }
+            None => {
+                body.extend(format!("Content-Disposition: form-data; name=\"{}\"\r\n\r\n{}", p.name, p.text).as_bytes())
+            }
+        }
+        body.extend(b"\r\n");
+    }
+    body.extend(format!("--{boundary}--\r\n").as_bytes());
+    let mut b = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/images")
+        .header("x-requested-with", "test")
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        );
+    if let Some(c) = cookie {
+        b = b.header(header::COOKIE, c);
+    }
+    raw(r, b.body(Body::from(body)).unwrap()).await
+}
+
+pub fn form<'a>(file: &'a [u8], entity_type: &'a str, entity_id: &'a str) -> Vec<Part<'a>> {
+    vec![
+        Part {
+            name: "file",
+            file: Some(file),
+            text: "",
+        },
+        Part {
+            name: "rights",
+            file: None,
+            text: "true",
+        },
+        Part {
+            name: "credit",
+            file: None,
+            text: "Photo by the artist",
+        },
+        Part {
+            name: "entity_type",
+            file: None,
+            text: entity_type,
+        },
+        Part {
+            name: "entity_id",
+            file: None,
+            text: entity_id,
+        },
+    ]
+}
+
+/// (status, content-type, cache-control, bytes)
+pub async fn media(r: &Router, id: &str, width: u32, cookie: Option<&str>) -> (StatusCode, String, String, Vec<u8>) {
+    let mut b = Request::builder().uri(format!("/api/v1/media/{id}/{width}"));
+    if let Some(c) = cookie {
+        b = b.header(header::COOKIE, c);
+    }
+    let res = r.clone().oneshot(b.body(Body::empty()).unwrap()).await.unwrap();
+    let h = |n| {
+        res.headers()
+            .get(n)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_owned()
+    };
+    let (status, ct, cc) = (res.status(), h(header::CONTENT_TYPE), h(header::CACHE_CONTROL));
+    (
+        status,
+        ct,
+        cc,
+        res.into_body().collect().await.unwrap().to_bytes().to_vec(),
+    )
 }

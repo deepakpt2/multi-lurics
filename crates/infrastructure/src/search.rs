@@ -57,6 +57,8 @@ pub struct TypeBonus {
     pub song: f64,
     pub album: f64,
     pub artist: f64,
+    pub work: f64,
+    pub chapter: f64,
 }
 
 impl Default for ClassWeights {
@@ -90,6 +92,8 @@ impl Default for TypeBonus {
             song: 4.0,
             album: 2.0,
             artist: 1.0,
+            work: 3.0,
+            chapter: 0.0,
         }
     }
 }
@@ -159,6 +163,14 @@ pub struct Row {
     pub class: String,
     pub display: String,
     pub score: i64,
+    /// A Library passage: the verses that hold the words (0 for the lines before the first verse).
+    #[sqlx(default)]
+    pub verse_from: Option<i32>,
+    #[sqlx(default)]
+    pub verse_to: Option<i32>,
+    /// The text of the chapter those verses are in.
+    #[sqlx(default)]
+    pub edition_id: Option<Uuid>,
 }
 
 /// Exact → normalized → prefix → sounds-alike (across scripts) → fuzzy classes, weighted by where the name came from, plus a bounded
@@ -248,6 +260,178 @@ pub async fn search(conn: &mut PgConnection, ranking: &Ranking, q: &Query<'_>) -
     .bind(q.limit)
     .fetch_all(conn)
     .await
+}
+
+/// The same classes and weights over the Library: `work` (its names, author, deity and tags) and
+/// `chapter` (a section's titles, and the words of its published texts). Only what the public can read:
+/// no hidden work, and no work or section without published text. Chapters that match equally well keep
+/// their reading order, by a tie-break too small to move one past a better match.
+pub async fn search_library(conn: &mut PgConnection, ranking: &Ranking, q: &Query<'_>) -> Res<Vec<Row>> {
+    let cfg = serde_json::to_value(ranking).expect("ranking serializes");
+    let types: Vec<String> = q.types.iter().map(|t| (*t).to_owned()).collect();
+    sqlx::query_as(
+        "WITH q AS (SELECT lyrics_search_key($1) AS k, replace(lyrics_search_key($1), ' ', '') AS c, lower(btrim($1)) AS raw,
+                           lyrics_phonetic_key($1) AS p, lyrics_phonetic_key($1, false) AS pp,
+                           $1 ~ '[ऀ-ൿ]' AS indic),
+              w AS (SELECT $4::jsonb AS j),
+              named AS (
+                SELECT CASE WHEN n.section_id IS NULL THEN 'work' ELSE 'chapter' END AS entity_type,
+                       coalesce(n.section_id, n.work_id) AS entity_id, n.origin, n.display, n.key, n.compact, n.phon,
+                       n.language_id
+                FROM library_name_search n
+                UNION ALL
+                SELECT 'work', m.work_id, 'metadata', entity_label(m.t, m.term), k.key, k.compact, k.phon, NULL
+                FROM (SELECT id AS work_id, 'deity'::text AS t, deity_id AS term FROM library_works WHERE deity_id IS NOT NULL
+                      UNION ALL SELECT work_id, 'tag', tag_id FROM library_work_tags) m
+                JOIN search_keys k ON k.entity_type = m.t AND k.entity_id = m.term
+              ),
+              cand AS (
+                SELECT d.entity_type, d.entity_id, d.origin, d.display,
+                       CASE WHEN lower(d.display) = q.raw THEN 'exact'
+                            WHEN d.key = q.k OR d.compact = q.c THEN 'normalized'
+                            WHEN d.key LIKE q.k || '%' OR d.compact LIKE q.c || '%' THEN 'prefix'
+                            WHEN length(q.pp) >= 3 AND (q.indic OR d.display ~ '[ऀ-ൿ]')
+                                 AND (d.phon LIKE q.p || '%' OR d.phon LIKE q.pp || '%') THEN 'phonetic'
+                            ELSE 'fuzzy' END AS class,
+                       -- A later word of a title (\"gita\" in \"Bhagavad Gita\") counts as a close match.
+                       CASE WHEN char_length(q.c) >= 3 AND d.key LIKE '% ' || q.k || '%' THEN 0.9
+                            ELSE similarity(d.key, q.k)::float8 END AS sim,
+                       (d.language_id IS NOT NULL AND d.language_id = $3) AS lang_hit,
+                       NULL::integer AS verse_from, NULL::integer AS verse_to, NULL::uuid AS edition_id
+                FROM named d, q
+                WHERE d.entity_type = ANY($2) AND q.c <> ''
+                  AND (d.compact = q.c OR d.key LIKE q.k || '%' OR d.compact LIKE q.c || '%' OR d.key % q.k
+                       OR (char_length(q.c) >= 3 AND d.key LIKE '% ' || q.k || '%')
+                       OR (length(q.pp) >= 3 AND (q.indic OR d.display ~ '[ऀ-ൿ]')
+                           AND (d.phon LIKE q.p || '%' OR d.phon LIKE q.pp || '%')))
+                UNION ALL
+                -- The words of published chapters (trigram index on `key`; three or more characters). One
+                -- verse per chapter: a line that starts with the words before one that only holds them, then
+                -- the reader's language, then the earliest.
+                SELECT 'chapter', m.section_id, 'text', m.snippet,
+                       CASE m.rank WHEN 2 THEN 'lyric_line' ELSE 'lyric_inside' END, 1.0::float8, m.lang_hit,
+                       m.verse_from, m.verse_to, m.edition_id
+                FROM (
+                  SELECT * FROM (
+                    SELECT DISTINCT ON (t.section_id) t.section_id, t.edition_id, v.verse_from, v.verse_to, r.rank,
+                           coalesce(e.language_id = $3, false) AS lang_hit,
+                           v.written[COALESCE(
+                               (SELECT i FROM generate_subscripts(v.lines, 1) i WHERE v.lines[i] LIKE q.k || '%' ORDER BY i LIMIT 1),
+                               (SELECT i FROM generate_subscripts(v.lines, 1) i WHERE v.lines[i] LIKE '%' || q.k || '%' ORDER BY i LIMIT 1),
+                               1)] AS snippet
+                    FROM q
+                    JOIN library_verse_search v ON v.key LIKE '%' || q.k || '%'
+                    JOIN library_texts t ON t.id = v.text_id
+                    JOIN library_editions e ON e.id = t.edition_id
+                    JOIN library_works lw ON lw.id = e.work_id AND lw.hidden_at IS NULL
+                    CROSS JOIN LATERAL (
+                        SELECT CASE WHEN EXISTS (SELECT 1 FROM unnest(v.lines) l WHERE l LIKE q.k || '%') THEN 2 ELSE 3 END AS rank
+                    ) r
+                    WHERE 'chapter' = ANY($2) AND char_length(q.c) >= 3
+                    ORDER BY t.section_id, r.rank, lang_hit DESC, v.verse_from, t.edition_id
+                  ) one ORDER BY rank, lang_hit DESC, section_id LIMIT 600
+                ) m
+              ),
+              scored AS (
+                SELECT cand.*,
+                       (w.j->'class_weights'->>(CASE WHEN cand.class = 'phonetic' THEN 'prefix' ELSE cand.class END))::float8
+                         * CASE WHEN cand.class = 'fuzzy' THEN cand.sim WHEN cand.class = 'phonetic' THEN 0.8 ELSE 1 END
+                         * (w.j->'origin_multipliers'->>(CASE cand.origin WHEN 'text' THEN 'lyrics' ELSE cand.origin END))::float8
+                       + CASE WHEN cand.lang_hit THEN (w.j->>'language_boost')::float8 ELSE 0 END
+                       + COALESCE((w.j->'type_bonus'->>cand.entity_type)::float8, 0) AS score
+                FROM cand, w
+              ),
+              best AS (
+                SELECT DISTINCT ON (entity_type, entity_id) entity_type, entity_id, origin, class, display,
+                       round(score * 1000)::bigint AS score, verse_from, verse_to, edition_id
+                FROM scored ORDER BY entity_type, entity_id, score DESC, origin
+              ),
+              visible AS (
+                SELECT b.entity_type, b.entity_id, b.origin, b.class, b.display,
+                       b.score - coalesce(LEAST(999, coalesce(up.number, 0) * 128 + x.number), 0) AS score,
+                       b.verse_from, b.verse_to, b.edition_id
+                FROM best b
+                LEFT JOIN library_sections x ON b.entity_type = 'chapter' AND x.id = b.entity_id
+                LEFT JOIN library_sections up ON up.id = x.parent_id
+                WHERE CASE b.entity_type
+                    WHEN 'work' THEN EXISTS (
+                        SELECT 1 FROM library_works lw
+                        JOIN library_sections s ON s.work_id = lw.id
+                        JOIN library_texts t ON t.section_id = s.id AND t.published_revision_id IS NOT NULL
+                        WHERE lw.id = b.entity_id AND lw.hidden_at IS NULL)
+                    ELSE EXISTS (SELECT 1 FROM library_works lw WHERE lw.id = x.work_id AND lw.hidden_at IS NULL)
+                         AND (b.origin = 'text' OR EXISTS (
+                            WITH RECURSIVE under AS (
+                                SELECT x.id
+                                UNION ALL
+                                SELECT c.id FROM library_sections c JOIN under u ON c.parent_id = u.id)
+                            SELECT 1 FROM under u
+                            JOIN library_texts t ON t.section_id = u.id AND t.published_revision_id IS NOT NULL))
+                    END
+              )
+         SELECT * FROM visible
+         WHERE ($5::bigint IS NULL OR (score, entity_id) < ($5, $6))
+         ORDER BY score DESC, entity_id DESC LIMIT $7",
+    )
+    .bind(q.q)
+    .bind(types)
+    .bind(q.language_id)
+    .bind(cfg)
+    .bind(q.after.map(|a| a.0))
+    .bind(q.after.map(|a| a.1))
+    .bind(q.limit)
+    .fetch_all(conn)
+    .await
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct LibraryFact {
+    /// The work's id, or the section's.
+    pub id: Uuid,
+    pub slug: String,
+    /// The work's English name, and its name in the language asked for.
+    pub title: String,
+    pub local_name: Option<String>,
+    pub category: Option<String>,
+    /// A work's author; a section's place in it, "Chapter 2: Sankhya Yoga".
+    pub detail: Option<String>,
+    /// A section's address below the work's.
+    pub path: Option<String>,
+}
+
+/// Display facts for Library hits: `kind` is `work` or `chapter`.
+pub async fn library_facts(
+    conn: &mut PgConnection,
+    kind: &str,
+    ids: &[Uuid],
+    language_id: Option<Uuid>,
+) -> Res<Vec<LibraryFact>> {
+    let sql = match kind {
+        "work" => {
+            "SELECT w.id, w.slug, w.title,
+                    (SELECT n.name FROM library_work_names n WHERE n.work_id = w.id AND n.language_id = $2) AS local_name,
+                    w.category, w.author AS detail, NULL::text AS path
+             FROM library_works w WHERE w.id = ANY($1) AND w.hidden_at IS NULL"
+        }
+        "chapter" => {
+            "WITH RECURSIVE up AS (
+                 SELECT s.id AS leaf, s.work_id, s.parent_id, s.depth, s.number, s.slug, s.title
+                 FROM library_sections s WHERE s.id = ANY($1)
+                 UNION ALL
+                 SELECT up.leaf, p.work_id, p.parent_id, p.depth, p.number, p.slug, p.title
+                 FROM up JOIN library_sections p ON p.id = up.parent_id
+             )
+             SELECT up.leaf AS id, w.slug, w.title,
+                    (SELECT n.name FROM library_work_names n WHERE n.work_id = w.id AND n.language_id = $2) AS local_name,
+                    w.category,
+                    string_agg(concat_ws(': ', w.levels[up.depth] || ' ' || up.number, up.title), ', ' ORDER BY up.depth) AS detail,
+                    string_agg(up.slug, '/' ORDER BY up.depth) AS path
+             FROM up JOIN library_works w ON w.id = up.work_id AND w.hidden_at IS NULL
+             GROUP BY up.leaf, w.id"
+        }
+        _ => return Ok(Vec::new()),
+    };
+    sqlx::query_as(sql).bind(ids).bind(language_id).fetch_all(conn).await
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]

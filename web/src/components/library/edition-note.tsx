@@ -11,6 +11,8 @@ export function EditionNote({ edition, label }: { edition: Edition | null | unde
       <p translate="no">
         <bdi>{edition.name}</bdi>
       </p>
+      {edition.translator && <p>{t.rich("translator", { value: () => <bdi translate="no">{edition.translator}</bdi> })}</p>}
+      {edition.year != null && <p>{t("year", { year: String(edition.year) })}</p>}
       <p>{t.rich("source", { value: () => <bdi translate="no">{edition.source}</bdi> })}</p>
       <p>{t.rich("licence", { value: () => <bdi translate="no">{edition.licence}</bdi> })}</p>
     </footer>

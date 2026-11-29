@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Camera, Disc3, Flower2, Music, Music2, Pencil, User, type LucideIcon } from "lucide-react";
+import { BookOpen, Camera, Disc3, Flower2, Music, Music2, Pencil, User, type LucideIcon } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { mediaSources, type Image, type ImageEntity } from "@/lib/images";
 import { RemoveButton } from "../moderation/remove-button";
@@ -15,6 +15,7 @@ const PLACEHOLDER = {
   album: Disc3,
   raga: Music2,
   deity: Flower2,
+  library_work: BookOpen,
 } as const satisfies Record<ImageEntity, LucideIcon>;
 
 /**

@@ -7,7 +7,7 @@ use crate::catalogue::{record, settle, snapshot};
 use crate::media::{self, MediaError};
 use crate::pagination::{self, Cursor, Page};
 use crate::removals::{self, Takedown};
-use crate::{authz, lyrics, App, AppError, RequestMeta};
+use crate::{authz, library, lyrics, App, AppError, RequestMeta};
 use domain::{DomainError, Principal, Role};
 use infrastructure::images::{self as repo, ImageRow, NewImage, TYPES};
 use infrastructure::AppTx;
@@ -77,15 +77,27 @@ pub async fn upload(app: &App, p: &Principal, meta: &RequestMeta, i: UploadInput
         app.config.media_sizes.clone(),
         app.config.media_max_side,
     );
-    let processed = tokio::task::spawn_blocking(move || media::process(&i.bytes, &sizes, max_side))
-        .await
-        .map_err(|e| AppError::Internal(e.into()))?
-        .map_err(|e| match e {
-            MediaError::UnsupportedType => invalid("file", "unsupported_type"),
-            MediaError::Corrupt => invalid("file", "corrupt"),
-            MediaError::TooLarge => invalid("file", "dimensions_too_large"),
-            MediaError::TooSmall => invalid("file", "dimensions_too_small"),
-        })?;
+    // A book's cover keeps its shape; every other picture is square.
+    let cover = target.is_some_and(|(t, _)| t == "library_work");
+    let processed = tokio::task::spawn_blocking(move || {
+        if cover {
+            media::process_wide(&i.bytes, &sizes, max_side).map(|w| media::Processed {
+                width: w.width,
+                height: w.height,
+                variants: w.variants,
+            })
+        } else {
+            media::process(&i.bytes, &sizes, max_side)
+        }
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.into()))?
+    .map_err(|e| match e {
+        MediaError::UnsupportedType => invalid("file", "unsupported_type"),
+        MediaError::Corrupt => invalid("file", "corrupt"),
+        MediaError::TooLarge => invalid("file", "dimensions_too_large"),
+        MediaError::TooSmall => invalid("file", "dimensions_too_small"),
+    })?;
 
     let id = Uuid::new_v4();
     let stored: Vec<i32> = processed.variants.iter().map(|v| v.0 as i32).collect();
@@ -109,6 +121,11 @@ pub async fn upload(app: &App, p: &Principal, meta: &RequestMeta, i: UploadInput
                     "draft"
                 }
                 Some((t, e)) => {
+                    // Covers follow the Library's rule for who may add and who is reviewed.
+                    let cover_publishes = match t {
+                        "library_work" => Some(library::cover_rights(&mut tx, p, e).await?),
+                        _ => None,
+                    };
                     if !repo::target_exists(&mut tx, t, e).await? {
                         return Err(AppError::NotFound { entity: "entity" });
                     }
@@ -124,7 +141,11 @@ pub async fn upload(app: &App, p: &Principal, meta: &RequestMeta, i: UploadInput
                             existing_id: None,
                         });
                     }
-                    if lyrics::auto_publishes(&mut tx, p).await? {
+                    let publishes = match cover_publishes {
+                        Some(publishes) => publishes,
+                        None => lyrics::auto_publishes(&mut tx, p).await?,
+                    };
+                    if publishes {
                         "approved"
                     } else {
                         if repo::count_for_user(&mut tx, p.user_id, "pending").await? >= MAX_PENDING {

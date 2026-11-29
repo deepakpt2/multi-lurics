@@ -15,6 +15,7 @@ use infrastructure::library::{
     EditionData, EditionRow, NewSection, PendingRow, RevisionRow, SectionRow, WorkData, WorkRow,
 };
 use infrastructure::passages::{self, UsedInRow};
+use infrastructure::{browse, catalogue as catalogue_repo, images as image_repo};
 use infrastructure::{localization as loc, lyrics as lyrics_repo, seo, AppTx};
 use sqlx::PgConnection;
 use std::collections::{hash_map::Entry as MapEntry, HashMap, HashSet};
@@ -366,6 +367,13 @@ pub struct WorkInput {
     pub original_title: Option<Option<String>>,
     pub description: Option<Option<String>>,
     pub religion: Option<Option<String>>,
+    pub author: Option<Option<String>>,
+    pub category: Option<Option<String>>,
+    /// A deity's name; an existing one is used when the text means it.
+    pub deity: Option<Option<String>>,
+    pub tags: Option<Vec<String>>,
+    /// `(language, name)`.
+    pub names: Option<Vec<(String, String)>>,
     pub language: Option<String>,
     pub levels: Option<Vec<String>>,
     pub hidden: Option<bool>,
@@ -376,13 +384,22 @@ struct Checked {
     original_title: Option<String>,
     description: Option<String>,
     religion: Option<String>,
+    author: Option<String>,
+    category: Option<String>,
+    /// `None`: keep what the work has.
+    deity: Option<Option<String>>,
+    tags: Option<Vec<String>>,
+    names: Option<Vec<(Uuid, String)>>,
     language_id: Uuid,
     levels: Vec<String>,
 }
 
 impl Checked {
-    fn data(&self) -> WorkData<'_> {
+    fn data(&self, deity_id: Option<Uuid>) -> WorkData<'_> {
         WorkData {
+            author: self.author.as_deref(),
+            category: self.category.as_deref(),
+            deity_id,
             title: &self.title,
             original_title: self.original_title.as_deref(),
             description: self.description.as_deref(),
@@ -411,6 +428,98 @@ fn description(v: &mut Violations, raw: Option<&str>) -> Option<String> {
     (!s.is_empty()).then(|| s.to_owned())
 }
 
+/// An optional line of at most 200 characters.
+fn short(v: &mut Violations, field: &'static str, raw: Option<&str>) -> Option<String> {
+    let s = optional_title(v, field, raw)?;
+    if s.chars().count() > 200 {
+        v.push(field, "too_long");
+    }
+    Some(s)
+}
+
+/// Names in other languages: each language once. Rows left wholly blank are dropped.
+async fn check_names(
+    conn: &mut PgConnection,
+    v: &mut Violations,
+    raw: Vec<(String, String)>,
+) -> Result<Vec<(Uuid, String)>, AppError> {
+    let mut out: Vec<(Uuid, String)> = Vec::new();
+    let rows: Vec<_> = raw
+        .into_iter()
+        .map(|(l, n)| (l.trim().to_owned(), n.trim().to_owned()))
+        .filter(|(l, n)| !l.is_empty() || !n.is_empty())
+        .collect();
+    if rows.len() > dl::MAX_NAMES {
+        v.push("names", "too_many");
+        return Ok(out);
+    }
+    for (code, name) in rows {
+        if code.is_empty() || name.is_empty() {
+            v.push("names", "required");
+            continue;
+        }
+        let Some(language) = loc::find_language(conn, &code).await? else {
+            v.push("names", "unknown_language");
+            continue;
+        };
+        if out.iter().any(|(id, _)| *id == language.id) {
+            v.push("names", "taken");
+            continue;
+        }
+        if let Some(name) = v.check(dc::title("names", &name)) {
+            out.push((language.id, name));
+        }
+    }
+    Ok(out)
+}
+
+/// Settles which deity and tags the work's text means (existing ones where they match, as for songs),
+/// gives each a Browse address, and saves the tags and names that were sent. Returns the deity.
+async fn settle_terms(
+    tx: &mut PgConnection,
+    p: &Principal,
+    c: &Checked,
+    current_deity: Option<Uuid>,
+) -> Result<(Option<Uuid>, Option<Vec<Uuid>>), AppError> {
+    let deity = match &c.deity {
+        None => current_deity,
+        Some(None) => None,
+        Some(Some(name)) => Some(catalogue_repo::resolve_term(tx, "deity", name, p.user_id).await?.0),
+    };
+    let tags = match &c.tags {
+        None => None,
+        Some(names) => {
+            let mut ids = Vec::new();
+            for name in names {
+                ids.push(catalogue_repo::resolve_term(tx, "tag", name, p.user_id).await?.0);
+            }
+            Some(ids)
+        }
+    };
+    if let Some(id) = deity {
+        browse::sync_slug(tx, "deity", id).await?;
+    }
+    for id in tags.iter().flatten() {
+        browse::sync_slug(tx, "tag", *id).await?;
+    }
+    Ok((deity, tags))
+}
+
+async fn save_lists(
+    tx: &mut PgConnection,
+    work_id: Uuid,
+    c: &Checked,
+    tags: Option<Vec<Uuid>>,
+) -> Result<(), AppError> {
+    if let Some(tags) = tags {
+        repo::set_work_tags(tx, work_id, &tags).await?;
+    }
+    if let Some(names) = &c.names {
+        repo::set_work_names(tx, work_id, names).await?;
+    }
+    Ok(())
+}
+
 /// The work as it would be after the change.
 async fn check_work(conn: &mut PgConnection, i: WorkInput, base: Option<&WorkRow>) -> Result<Checked, AppError> {
     let mut v = Violations::default();
@@ -429,6 +538,28 @@ async fn check_work(conn: &mut PgConnection, i: WorkInput, base: Option<&WorkRow
     let description = description(&mut v, text.as_deref());
     let religion = i.religion.unwrap_or_else(|| base.and_then(|w| w.religion.clone()));
     let religion = v.check(dc::religion("religion", religion.as_deref())).flatten();
+    let author = i.author.unwrap_or_else(|| base.and_then(|w| w.author.clone()));
+    let author = short(&mut v, "author", author.as_deref());
+    let category = i.category.unwrap_or_else(|| base.and_then(|w| w.category.clone()));
+    let category = category.map(|c| c.trim().to_owned()).filter(|c| !c.is_empty());
+    if category.as_deref().is_some_and(|c| !dl::CATEGORIES.contains(&c)) {
+        v.push("category", "invalid_value");
+    }
+    let deity = match i.deity {
+        None => None,
+        Some(raw) => v
+            .check(dc::short_name("deity", raw.as_deref()))
+            .map(Some)
+            .unwrap_or(None),
+    };
+    let tags = match i.tags {
+        None => None,
+        Some(raw) => v.check(dc::tags("tags", &raw)),
+    };
+    let names = match i.names {
+        None => None,
+        Some(raw) => Some(check_names(conn, &mut v, raw).await?),
+    };
     let code = i
         .language
         .unwrap_or_else(|| base.map_or_else(String::new, |w| w.language.clone()));
@@ -470,6 +601,11 @@ async fn check_work(conn: &mut PgConnection, i: WorkInput, base: Option<&WorkRow
             original_title,
             description,
             religion,
+            author,
+            category,
+            deity,
+            tags,
+            names,
             language_id: language.id,
             levels,
         }),
@@ -513,7 +649,9 @@ pub async fn create_work(app: &App, p: &Principal, meta: &RequestMeta, i: WorkIn
         n += 1;
         slug = numbered(&base, n);
     }
-    let id = repo::insert_work(&mut tx, &slug, &c.data(), p.user_id).await?;
+    let (deity, tags) = settle_terms(&mut tx, p, &c, None).await?;
+    let id = repo::insert_work(&mut tx, &slug, &c.data(deity), p.user_id).await?;
+    save_lists(&mut tx, id, &c, tags).await?;
     record(
         &mut tx,
         p,
@@ -533,6 +671,10 @@ pub async fn create_work(app: &App, p: &Principal, meta: &RequestMeta, i: WorkIn
 fn work_snapshot(w: &WorkRow) -> Option<serde_json::Value> {
     snapshot(&serde_json::json!({
         "title": w.title, "original_title": w.original_title, "levels": w.levels, "hidden": w.hidden, "version": w.version,
+        "author": w.author, "category": w.category,
+        "deity": w.deity.as_ref().map(|d| &d.name),
+        "tags": w.tags.iter().map(|t| &t.name).collect::<Vec<_>>(),
+        "names": w.names.iter().map(|n| (&n.language, &n.name)).collect::<Vec<_>>(),
     }))
 }
 
@@ -561,7 +703,9 @@ pub async fn update_work(
     if c.levels.len() != before.levels.len() && !repo::sections(&mut tx, id).await?.is_empty() {
         return Err(invalid("levels", "has_sections"));
     }
-    repo::update_work(&mut tx, id, &c.data(), hidden).await?;
+    let (deity, tags) = settle_terms(&mut tx, p, &c, before.deity.as_ref().map(|d| d.id)).await?;
+    repo::update_work(&mut tx, id, &c.data(deity), hidden).await?;
+    save_lists(&mut tx, id, &c, tags).await?;
     passages::refresh_songs(&mut tx, id).await?;
     let after = repo::work(&mut tx, id).await?.ok_or(NOT_FOUND_WORK)?;
     record(
@@ -594,6 +738,7 @@ pub async fn delete_work(app: &App, p: &Principal, meta: &RequestMeta, id: Uuid)
         });
     }
     repo::delete_work(&mut tx, id).await?;
+    let pictures = image_repo::discard(&mut tx, "library_work", id).await?;
     record(
         &mut tx,
         p,
@@ -606,7 +751,23 @@ pub async fn delete_work(app: &App, p: &Principal, meta: &RequestMeta, id: Uuid)
     )
     .await?;
     tx.commit().await?;
+    for picture in pictures {
+        let _ = app.media.delete_prefix(&picture.to_string()).await;
+    }
     Ok(())
+}
+
+/// Whether `p` may give this work a cover (the rule for sending its text), and whether it shows at once.
+pub(crate) async fn cover_rights(conn: &mut PgConnection, p: &Principal, work_id: Uuid) -> Result<bool, AppError> {
+    let policy = policy(conn).await?;
+    if !policy.may_submit(p) {
+        return Err(AppError::Forbidden);
+    }
+    repo::work(conn, work_id)
+        .await?
+        .filter(|w| may_see(access_of(&policy, Some(p)), w))
+        .ok_or(NOT_FOUND_WORK)?;
+    Ok(policy.auto_publishes(p))
 }
 
 // ---------- editions ----------
@@ -620,6 +781,9 @@ pub struct EditionInput {
     pub name: String,
     pub source: String,
     pub licence: String,
+    /// Who translated or prepared this text; blank means unsaid.
+    pub translator: String,
+    pub year: Option<i32>,
 }
 
 struct CheckedEdition {
@@ -629,6 +793,8 @@ struct CheckedEdition {
     name: String,
     source: String,
     licence: String,
+    translator: Option<String>,
+    year: Option<i16>,
 }
 
 impl CheckedEdition {
@@ -640,6 +806,8 @@ impl CheckedEdition {
             name: &self.name,
             source: &self.source,
             licence: &self.licence,
+            translator: self.translator.as_deref(),
+            year: self.year,
         }
     }
 }
@@ -692,6 +860,8 @@ async fn check_edition(conn: &mut PgConnection, i: &EditionInput) -> Result<Chec
     if licence.as_deref().is_some_and(|s| s.chars().count() > 200) {
         v.push("licence", "too_long");
     }
+    let translator = short(&mut v, "translator", Some(&i.translator));
+    let year = v.check(dc::year("year", i.year)).flatten();
     v.finish()?;
     let (Some(language), Some(script), Some(name), Some(source), Some(licence)) =
         (language, script, name, source, licence)
@@ -705,6 +875,8 @@ async fn check_edition(conn: &mut PgConnection, i: &EditionInput) -> Result<Chec
         name,
         source,
         licence,
+        translator,
+        year,
     })
 }
 
@@ -722,6 +894,7 @@ async fn record_edition(
             snapshot(&serde_json::json!({
                 "type": e.kind, "language": e.language, "script": e.script,
                 "name": e.name, "source": e.source, "licence": e.licence,
+                "translator": e.translator, "year": e.year,
             }))
         })
     };

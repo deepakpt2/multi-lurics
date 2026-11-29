@@ -9,7 +9,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
 use chrono::{DateTime, Utc};
-use infrastructure::library::{EditionRow, RevisionRow, SectionRow, WorkRow};
+use infrastructure::library::{EditionRow, RevisionRow, SectionRow, TermRow, WorkRow};
 use serde::{Deserialize, Deserializer, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -37,6 +37,28 @@ fn access_dto(a: uc::Access) -> LibraryAccess {
     }
 }
 
+/// A deity or tag, from the same lists songs use.
+#[derive(Serialize, ToSchema)]
+pub struct LibraryTerm {
+    pub name: String,
+    /// Its Browse page is `/{locale}/browse/{deity|tag}/{slug}`.
+    pub slug: Option<String>,
+}
+
+fn term_dto(t: TermRow) -> LibraryTerm {
+    LibraryTerm {
+        name: t.name,
+        slug: t.slug,
+    }
+}
+
+/// A work's name in one language.
+#[derive(Serialize, Deserialize, ToSchema)]
+pub struct LibraryName {
+    pub language: String,
+    pub name: String,
+}
+
 #[derive(Serialize, ToSchema)]
 pub struct LibraryWork {
     pub id: Uuid,
@@ -47,6 +69,16 @@ pub struct LibraryWork {
     pub original_title: Option<String>,
     pub description: Option<String>,
     pub religion: Option<String>,
+    /// Who it is by, or is traditionally said to be by.
+    pub author: Option<String>,
+    /// `scripture`, `epic`, `purana`, `hymns`, `poetry`, `commentary` or `other`.
+    pub category: Option<String>,
+    pub deity: Option<LibraryTerm>,
+    pub tags: Vec<LibraryTerm>,
+    /// Its names in other languages.
+    pub names: Vec<LibraryName>,
+    /// The cover picture, served from `/api/v1/media/{cover}/{width}` in its own proportions.
+    pub cover: Option<Uuid>,
     /// The language the work was composed in.
     pub language: String,
     /// What each level is called, outermost first; the last is the chapter.
@@ -66,6 +98,20 @@ fn work_dto(w: WorkRow) -> LibraryWork {
         original_title: w.original_title,
         description: w.description,
         religion: w.religion,
+        author: w.author,
+        category: w.category,
+        deity: w.deity.map(|d| term_dto(d.0)),
+        tags: w.tags.0.into_iter().map(term_dto).collect(),
+        names: w
+            .names
+            .0
+            .into_iter()
+            .map(|n| LibraryName {
+                language: n.language,
+                name: n.name,
+            })
+            .collect(),
+        cover: w.cover,
         language: w.language,
         levels: w.levels,
         hidden: w.hidden,
@@ -87,6 +133,10 @@ pub struct LibraryEdition {
     pub name: String,
     pub source: String,
     pub licence: String,
+    /// Who translated or prepared this text.
+    pub translator: Option<String>,
+    /// When it was published.
+    pub year: Option<i16>,
     /// Chapters the public can read in this text.
     pub chapters: i64,
 }
@@ -101,6 +151,8 @@ fn edition_dto(e: EditionRow) -> LibraryEdition {
         name: e.name,
         source: e.source,
         licence: e.licence,
+        translator: e.translator,
+        year: e.year,
         chapters: e.chapters,
     }
 }
@@ -469,6 +521,10 @@ pub async fn section(
 
 // ---------- works, editions, sections ----------
 
+fn name_pairs(names: Vec<LibraryName>) -> Vec<(String, String)> {
+    names.into_iter().map(|n| (n.language, n.name)).collect()
+}
+
 #[derive(Deserialize, ToSchema, Default)]
 pub struct LibraryWorkCreate {
     /// The name in English; it makes the page address.
@@ -477,6 +533,16 @@ pub struct LibraryWorkCreate {
     pub original_title: Option<String>,
     pub description: Option<String>,
     pub religion: Option<String>,
+    pub author: Option<String>,
+    /// `scripture`, `epic`, `purana`, `hymns`, `poetry`, `commentary` or `other`.
+    pub category: Option<String>,
+    /// A deity's name; an existing one is used when the text means it.
+    pub deity: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// The work's names in other languages, each language once.
+    #[serde(default)]
+    pub names: Vec<LibraryName>,
     /// The language the work was composed in: `sa`, `san`…
     #[serde(default)]
     pub language: String,
@@ -502,6 +568,11 @@ pub async fn create_work(
         original_title: Some(b.original_title),
         description: Some(b.description),
         religion: Some(b.religion),
+        author: Some(b.author),
+        category: Some(b.category),
+        deity: Some(b.deity),
+        tags: Some(b.tags),
+        names: Some(name_pairs(b.names)),
         language: Some(b.language),
         levels: Some(b.levels),
         hidden: None,
@@ -521,6 +592,16 @@ pub struct LibraryWorkUpdate {
     pub description: Option<Option<String>>,
     #[serde(default, deserialize_with = "set")]
     pub religion: Option<Option<String>>,
+    #[serde(default, deserialize_with = "set")]
+    pub author: Option<Option<String>>,
+    #[serde(default, deserialize_with = "set")]
+    pub category: Option<Option<String>>,
+    #[serde(default, deserialize_with = "set")]
+    pub deity: Option<Option<String>>,
+    /// All of the work's tags.
+    pub tags: Option<Vec<String>>,
+    /// All of its names in other languages.
+    pub names: Option<Vec<LibraryName>>,
     pub language: Option<String>,
     pub levels: Option<Vec<String>>,
     /// Hide the work from everyone but moderators, or show it again.
@@ -547,6 +628,11 @@ pub async fn update_work(
         original_title: b.original_title,
         description: b.description,
         religion: b.religion,
+        author: b.author,
+        category: b.category,
+        deity: b.deity,
+        tags: b.tags,
+        names: b.names.map(name_pairs),
         language: b.language,
         levels: b.levels,
         hidden: b.hidden,
@@ -585,6 +671,10 @@ pub struct LibraryEditionSave {
     pub source: String,
     /// The terms it may be used on. Required and shown with the text.
     pub licence: String,
+    /// Who translated or prepared this text; blank when unsaid.
+    pub translator: String,
+    /// When it was published, 1000 to 2100.
+    pub year: Option<i32>,
 }
 
 fn edition_input(b: LibraryEditionSave) -> uc::EditionInput {
@@ -595,6 +685,8 @@ fn edition_input(b: LibraryEditionSave) -> uc::EditionInput {
         name: b.name,
         source: b.source,
         licence: b.licence,
+        translator: b.translator,
+        year: b.year,
     }
 }
 

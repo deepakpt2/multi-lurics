@@ -2,17 +2,19 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ClipboardCheck, FileUp, PenLine } from "lucide-react";
+import { ClipboardCheck, FileUp, PenLine, Plus, X } from "lucide-react";
 import { api, call } from "@/api/client";
 import type { components } from "@/api/schema";
 import { Link, useRouter } from "@/i18n/navigation";
-import { isChapter, passageLabel, sectionName, sectionPath, workPath, type Edition, type Section, type Work, type WorkView } from "@/lib/library";
+import { WORK_CATEGORIES, isChapter, passageLabel, sectionName, sectionPath, workPath, type Edition, type Section, type Work, type WorkView } from "@/lib/library";
 import { RELIGIONS } from "@/lib/contribute";
 import { songPath } from "@/lib/song-path";
 import { Loaded, useLoad } from "../catalogue/common";
 import { ActionDialog } from "../dialog";
 import { useSubmit } from "../form";
+import { NamePicker, type Chosen } from "../contribute/name-picker";
 import { LanguagePicker } from "../localization/language-picker";
+import { CoverPicture } from "./cover-picture";
 import { EditionForm } from "./edition-form";
 import { useEditionLabel } from "./edition-label";
 import { useSession } from "../session";
@@ -31,13 +33,31 @@ export function ModeratorsOnly({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-type WorkForm = { title: string; originalTitle: string; description: string; religion: string; language: string; levels: string };
+type WorkName = { key: number; language: string; name: string };
+type WorkForm = {
+  title: string;
+  originalTitle: string;
+  description: string;
+  religion: string;
+  author: string;
+  category: string;
+  deity: Chosen[];
+  tags: Chosen[];
+  names: WorkName[];
+  language: string;
+  levels: string;
+};
 
 const formOf = (w?: Work): WorkForm => ({
   title: w?.title ?? "",
   originalTitle: w?.original_title ?? "",
   description: w?.description ?? "",
   religion: w?.religion ?? "",
+  author: w?.author ?? "",
+  category: w?.category ?? "",
+  deity: w?.deity ? [{ name: w.deity.name, saved: true }] : [],
+  tags: w?.tags.map((x) => ({ name: x.name, saved: true })) ?? [],
+  names: w?.names.map((n, key) => ({ key, ...n })) ?? [],
   language: w?.language ?? "",
   levels: w?.levels.join(", ") ?? "",
 });
@@ -45,7 +65,13 @@ const formOf = (w?: Work): WorkForm => ({
 function WorkFields({ form, set, errors }: { form: WorkForm; set: (f: WorkForm) => void; errors: { field: string; code: string }[] }) {
   const t = useTranslations("libraryManage");
   const tc = useTranslations("catalogue");
+  const tl = useTranslations("library");
+  const tv = useTranslations("validation");
   const put = (k: keyof WorkForm) => (v: string) => set({ ...form, [k]: v });
+  const wrong = (field: string) => {
+    const found = errors.find((e) => e.field === field);
+    return found && tv(found.code as "invalid_value");
+  };
   return (
     <>
       <Input name="title" label={t("work.title")} hint={t("work.titleHint")} errors={errors} value={form.title} onChange={put("title")} />
@@ -54,6 +80,19 @@ function WorkFields({ form, set, errors }: { form: WorkForm; set: (f: WorkForm) 
         {(p) => <LanguagePicker id={p.id} invalid={p["aria-invalid"]} value={form.language} onChange={put("language")} />}
       </Row>
       <Input name="levels" label={t("work.levels")} hint={t("work.levelsHint")} errors={errors} value={form.levels} onChange={put("levels")} />
+      <Input name="author" label={t("work.author")} hint={t("work.authorHint")} errors={errors} value={form.author} onChange={put("author")} />
+      <Row name="category" label={t("work.category")} errors={errors}>
+        {(p) => (
+          <select {...p} value={form.category} onChange={(e) => put("category")(e.target.value)}>
+            <option value="">{t("work.noCategory")}</option>
+            {WORK_CATEGORIES.map((c) => (
+              <option key={c} value={c}>
+                {tl(`categories.${c}`)}
+              </option>
+            ))}
+          </select>
+        )}
+      </Row>
       <Row name="religion" label={t("work.religion")} errors={errors}>
         {(p) => (
           <select {...p} value={form.religion} onChange={(e) => put("religion")(e.target.value)}>
@@ -66,9 +105,12 @@ function WorkFields({ form, set, errors }: { form: WorkForm; set: (f: WorkForm) 
           </select>
         )}
       </Row>
+      <NamePicker label={t("work.deity")} type="deity" single value={form.deity} onChange={(deity) => set({ ...form, deity })} error={wrong("deity")} />
+      <NamePicker label={t("work.tags")} type="tag" value={form.tags} onChange={(tags) => set({ ...form, tags })} error={wrong("tags")} />
       <Row name="description" label={t("work.description")} errors={errors}>
         {(p) => <textarea {...p} rows={3} dir="auto" value={form.description} onChange={(e) => put("description")(e.target.value)} />}
       </Row>
+      <OtherNames names={form.names} onChange={(names) => set({ ...form, names })} error={wrong("names")} />
     </>
   );
 }
@@ -78,9 +120,45 @@ const body = (f: WorkForm) => ({
   original_title: blank(f.originalTitle),
   description: blank(f.description),
   religion: blank(f.religion),
+  author: blank(f.author),
+  category: blank(f.category),
+  deity: f.deity[0]?.name ?? null,
+  tags: f.tags.map((x) => x.name),
+  names: f.names.map(({ language, name }) => ({ language, name })),
   language: f.language,
   levels: levelsOf(f.levels),
 });
+
+/** The work's name for readers of other languages, one row each. */
+function OtherNames({ names, onChange, error }: { names: WorkName[]; onChange: (names: WorkName[]) => void; error?: string }) {
+  const t = useTranslations("libraryManage.work");
+  const change = (key: number, part: Partial<WorkName>) => onChange(names.map((n) => (n.key === key ? { ...n, ...part } : n)));
+  return (
+    <fieldset className="work-names">
+      <legend>{t("names")}</legend>
+      <p className="muted small">{t("namesHint")}</p>
+      {names.map((n, i) => (
+        <div key={n.key} className="work-name" role="group" aria-label={t("nameRow", { n: i + 1 })}>
+          <div className="field">
+            <label htmlFor={`work-name-language-${n.key}`}>{t("nameLanguage")}</label>
+            <LanguagePicker id={`work-name-language-${n.key}`} value={n.language} onChange={(language) => change(n.key, { language })} />
+          </div>
+          <div className="field">
+            <label htmlFor={`work-name-${n.key}`}>{t("nameText")}</label>
+            <input id={`work-name-${n.key}`} type="text" dir="auto" lang={n.language || undefined} value={n.name} onChange={(e) => change(n.key, { name: e.target.value })} />
+          </div>
+          <button type="button" className="icon-button" aria-label={t("removeName", { n: i + 1 })} title={t("removeName", { n: i + 1 })} onClick={() => onChange(names.filter((x) => x.key !== n.key))}>
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+      ))}
+      {error && <p className="field-error">{error}</p>}
+      <button type="button" className="button" onClick={() => onChange([...names, { key: 1 + Math.max(-1, ...names.map((n) => n.key)), language: "", name: "" }])}>
+        <Plus size={16} aria-hidden="true" /> {t("addName")}
+      </button>
+    </fieldset>
+  );
+}
 
 function NewWork() {
   const t = useTranslations("libraryManage");
@@ -504,6 +582,7 @@ export function WorkManager({ slug }: { slug: string }) {
                   {t("readerView")}
                 </Link>
               </p>
+              <CoverPicture work={work} />
               <Details work={work} onSaved={refresh} />
               <Editions work={work} editions={editions} onChanged={refresh} />
               <AddSection work={work} sections={sections} onSaved={refresh} />

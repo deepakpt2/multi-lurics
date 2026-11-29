@@ -341,6 +341,34 @@ A work can have up to 60 editions: its original, translations and transliteratio
 
 **Removing.** A chapter can be unpublished one edition at a time (editor) or in all of them (work screen). An edition can be removed only while it never had text; one with text is hidden by unpublishing its chapters. Changing and removing editions is for moderators. Readers see an edition only once a chapter of it is published.
 
+## About a work, and its cover (migration 0032)
+
+All optional, set on the work screen under **Work details**:
+
+- **Author** (also for a traditional attribution), **kind of work** (scripture, epic, purana, hymns, poetry, commentary, other), religion and description.
+- **Deity** and **tags** come from the same lists songs use: typing an existing name, in any spelling the lists know, uses that record, and merging deities or tags moves works too.
+- **Names in other languages**, one per language. A reader using the site in that language sees it as the work's name, with the English name under it. The address does not change.
+
+The work's page shows them; deity, religion and tags link to their Browse pages, and those pages list the works under **In the Library**. The Browse lists of all deities or tags (`/browse/deity`, `/browse/tag`) still count songs only, so a value used by works alone is reached from the work.
+
+Each text can also credit a **translator or editor** and the **year published**.
+
+**Cover.** One picture per work, added with the camera button on the work's page or its management screen. It keeps its own proportions (other pictures are cut square); without one a drawn book is shown. It appears in the Library list, on the work's page and when a link to the work or a chapter is shared. Whoever may send Library text may add one; it shows at once for the `auto_publish_roles` and otherwise waits under Moderation → photos. A moderator can remove it there or on the page. Hiding a work does not remove its cover file; deleting a work does.
+
+## Searching the Library (migration 0033)
+
+The full search (`/search`) has two more groups. The header search offers works by name while no browse filter is chosen; it does not suggest chapters, as it does not suggest lyrics.
+
+| Group | Finds | A result opens |
+|---|---|---|
+| Library works | English, original and other-language names, author, deity and tags | The work |
+| Library chapters | Section and chapter titles, and the words of published chapter text | The chapter; for a match in the text, in that edition and at the verse |
+
+- **Only what readers can open.** Hidden works, text waiting for review and taken-down text are never found. A work or section is found once something in it is published.
+- **Names** match as other names do (spelling, small typos, by sound across scripts), and also from a later word of a title ("gita").
+- **Text** needs three characters or more and matches **in the script it is written in**: Latin letters find a transliteration edition, not the Devanagari original. Words may run over a line break within a verse, not from one verse into the next. Each chapter appears once, with one matching line; a line that starts with the words ranks above one that only holds them, and equal matches keep reading order.
+- **Cost.** `library_name_search` and `library_verse_search` are filled by database triggers in the same transaction as the change, so there is no worker lag and nothing to rebuild; the migration indexes what already exists. Text results are limited to 600 matching chapters per query. Weights are `search_ranking`: `type_bonus.work` (3), `type_bonus.chapter` (0); text uses the lyric weights.
+
 ## Links from songs to the Library (migration 0030)
 
 A song can point at a chapter, or at a run of its verses, as `uses` (its text), `based_on` or `retells`; at most 20 links. The song form's **From the Library** box chooses work, chapter and verses, and can copy the verses into the lyrics; the song keeps that copy and never changes with the Library. The box is hidden while no work has anything to read. The free-text *source* field of devotional songs is unrelated and unchanged. Articles and chapters have no structured links; an ordinary web address works there.

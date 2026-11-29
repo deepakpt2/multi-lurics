@@ -10,6 +10,10 @@ use serde::{Deserialize, Serialize};
 pub const MAX_VERSE: u32 = 100_000;
 /// The most levels a work can have (for example testament, book, part, chapter).
 pub const MAX_LEVELS: usize = 4;
+/// The most names in other languages a work can have.
+pub const MAX_NAMES: usize = 40;
+/// What kind of long work it is.
+pub const CATEGORIES: [&str; 7] = ["scripture", "epic", "purana", "hymns", "poetry", "commentary", "other"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Verse {

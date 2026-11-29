@@ -1,10 +1,10 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { api, call } from "@/api/client";
 import { Link } from "@/i18n/navigation";
-import { MAX_COLUMNS, passageHref, passageLabel, verseRange, versesIn, type Passage, type Relation, type SectionView } from "@/lib/library";
+import { MAX_COLUMNS, passageHref, passageLabel, verseRange, versesIn, workName, type Passage, type Relation, type SectionView } from "@/lib/library";
 import { useLoad } from "../catalogue/common";
 import { ProblemAlert } from "../states";
 import { useEditionLabel } from "./edition-label";
@@ -75,6 +75,7 @@ const has = (view: SectionView, p: Passage) => versesIn(view.texts[0]?.verses ??
 function Entry({ passage }: { passage: Passage }) {
   const t = useTranslations("library.passages");
   const tr = useTranslations("library.relations");
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
   const details = useRef<HTMLDetailsElement>(null);
   // Opened before the page's scripts were ready: that opening sent us no event.
@@ -86,7 +87,7 @@ function Entry({ passage }: { passage: Passage }) {
       <p>
         <span className="muted">{tr(passage.relation as Relation)}</span>{" "}
         <Link href={passageHref(passage)}>
-          <bdi translate="no">{passageLabel(passage)}</bdi>
+          <bdi translate="no">{passageLabel({ ...passage, work: { ...passage.work, title: workName(passage.work, locale) } })}</bdi>
         </Link>
       </p>
       {passage.status === "ok" ? (

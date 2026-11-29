@@ -9,10 +9,11 @@ use crate::{authz, App, AppError};
 use async_trait::async_trait;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use domain::localization::EntityType;
+use domain::localization::{EntityType, Resolution};
 use domain::{Principal, Role, Violations};
+use infrastructure::localization::{language_infos, LangInfo};
 use infrastructure::search as repo;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use std::collections::HashMap;
 use std::time::Instant;
 use uuid::Uuid;
@@ -28,18 +29,31 @@ pub enum Group {
     Songs,
     Artists,
     Albums,
+    /// Works of the Library.
+    Works,
+    /// Chapters of the Library, by their titles or the words of their text.
+    Passages,
     /// Artists credited as music directors or lyricists of a song.
     Contributors,
 }
 
 impl Group {
-    pub const ALL: [Group; 4] = [Self::Songs, Self::Artists, Self::Albums, Self::Contributors];
+    pub const ALL: [Group; 6] = [
+        Self::Songs,
+        Self::Artists,
+        Self::Albums,
+        Self::Works,
+        Self::Passages,
+        Self::Contributors,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Songs => "songs",
             Self::Artists => "artists",
             Self::Albums => "albums",
+            Self::Works => "works",
+            Self::Passages => "passages",
             Self::Contributors => "contributors",
         }
     }
@@ -53,6 +67,8 @@ impl Group {
             Self::Songs => SearchType::Song,
             Self::Artists | Self::Contributors => SearchType::Artist,
             Self::Albums => SearchType::Album,
+            Self::Works => SearchType::Work,
+            Self::Passages => SearchType::Chapter,
         }
     }
 }
@@ -62,16 +78,22 @@ pub enum SearchType {
     Song,
     Artist,
     Album,
+    /// A work of the Library.
+    Work,
+    /// A section of a work.
+    Chapter,
 }
 
 impl SearchType {
-    pub const ALL: [SearchType; 3] = [Self::Song, Self::Artist, Self::Album];
+    pub const ALL: [SearchType; 5] = [Self::Song, Self::Artist, Self::Album, Self::Work, Self::Chapter];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Song => "song",
             Self::Artist => "artist",
             Self::Album => "album",
+            Self::Work => "work",
+            Self::Chapter => "chapter",
         }
     }
 
@@ -79,11 +101,17 @@ impl SearchType {
         Self::ALL.into_iter().find(|t| t.as_str() == s)
     }
 
-    fn entity(self) -> EntityType {
+    fn library(self) -> bool {
+        matches!(self, Self::Work | Self::Chapter)
+    }
+
+    /// The catalogue entity behind the type; the Library keeps its own names.
+    fn entity(self) -> Option<EntityType> {
         match self {
-            Self::Song => EntityType::Song,
-            Self::Artist => EntityType::Artist,
-            Self::Album => EntityType::Album,
+            Self::Song => Some(EntityType::Song),
+            Self::Artist => Some(EntityType::Artist),
+            Self::Album => Some(EntityType::Album),
+            Self::Work | Self::Chapter => None,
         }
     }
 }
@@ -118,6 +146,8 @@ pub enum MatchVia {
     Metadata,
     /// The words of a published lyric.
     Lyrics,
+    /// The words of a published Library chapter.
+    Text,
 }
 
 impl MatchVia {
@@ -129,6 +159,7 @@ impl MatchVia {
             Self::Alias => "alias",
             Self::Metadata => "metadata",
             Self::Lyrics => "lyrics",
+            Self::Text => "text",
         }
     }
 }
@@ -145,6 +176,10 @@ pub struct Hit {
     pub text: String,
     pub kind: MatchKind,
     pub via: MatchVia,
+    /// The verses of a chapter that hold the words; `None` for the lines before the first verse.
+    pub verses: Option<(i32, i32)>,
+    /// The chapter's text the words were found in.
+    pub edition: Option<Uuid>,
     pub position: Position,
 }
 
@@ -190,19 +225,24 @@ impl SearchService for PgSearch {
         let mut conn = self.pool.acquire().await?;
         let ranking = repo::load_ranking(&mut conn).await?;
         let types: Vec<&str> = req.types.iter().map(|t| t.as_str()).collect();
-        let rows = repo::search(
-            &mut conn,
-            &ranking,
-            &repo::Query {
-                q: &req.q,
-                types: &types,
-                contributors_only: req.contributors_only,
-                language_id: req.language_id,
-                limit: req.limit,
-                after: req.after.map(|p| (p.0, p.1)),
-            },
-        )
-        .await?;
+        let query = repo::Query {
+            q: &req.q,
+            types: &types,
+            contributors_only: req.contributors_only,
+            language_id: req.language_id,
+            limit: req.limit,
+            after: req.after.map(|p| (p.0, p.1)),
+        };
+        let mut rows = Vec::new();
+        if req.types.iter().any(|t| !t.library()) {
+            rows = repo::search(&mut conn, &ranking, &query).await?;
+        }
+        if req.types.iter().any(|t| t.library()) {
+            // Both are already best first by (score, id); one list in that order, cut to the limit.
+            rows.extend(repo::search_library(&mut conn, &ranking, &query).await?);
+            rows.sort_by_key(|r| std::cmp::Reverse((r.score, r.entity_id)));
+            rows.truncate(req.limit.max(0) as usize);
+        }
         Ok(rows
             .into_iter()
             .filter_map(|r| {
@@ -222,8 +262,11 @@ impl SearchService for PgSearch {
                         "alias" => MatchVia::Alias,
                         "metadata" => MatchVia::Metadata,
                         "lyrics" => MatchVia::Lyrics,
+                        "text" => MatchVia::Text,
                         _ => MatchVia::Name,
                     },
+                    verses: r.verse_from.zip(r.verse_to).filter(|v| v.0 > 0),
+                    edition: r.edition_id,
                     position: Position(r.score, r.entity_id),
                 })
             })
@@ -253,13 +296,17 @@ pub struct Matched {
 pub struct Item {
     pub entity: SearchType,
     pub id: Uuid,
-    /// A song's page address.
+    /// A song's page address; a Library work's, also for its chapters.
     pub slug: Option<String>,
+    /// A chapter's address below its work's.
+    pub path: Option<String>,
+    pub verses: Option<(i32, i32)>,
+    pub edition: Option<Uuid>,
     pub display: Display,
     pub matched: Matched,
-    /// Song type, artist kind, album kind.
+    /// Song type, artist kind, album kind, Library category.
     pub sub_kind: Option<String>,
-    /// Artist disambiguation, a song's album.
+    /// Artist disambiguation, a song's album, a work's author, a chapter's place in its work.
     pub detail: Option<String>,
     pub year: Option<i16>,
 }
@@ -319,6 +366,29 @@ fn limit_of(v: &mut Violations, requested: Option<i64>, default: i64, max: i64) 
     }
 }
 
+/// The language asked for, as a work's name in it is labelled.
+pub(crate) async fn reader_language(conn: &mut PgConnection, id: Option<Uuid>) -> Result<Option<LangInfo>, AppError> {
+    Ok(match id {
+        Some(id) => language_infos(conn, &[id]).await?.pop(),
+        None => None,
+    })
+}
+
+/// A work's name in the reader's language when it has one there, otherwise its English name.
+pub(crate) fn work_name(f: &repo::LibraryFact, reader: Option<&LangInfo>) -> Display {
+    match (&f.local_name, reader) {
+        (Some(name), Some(l)) => Display {
+            text: name.clone(),
+            description: None,
+            language: Some(l.tag.clone()),
+            script: None,
+            dir: if l.is_rtl { "rtl" } else { "ltr" },
+            resolution: Resolution::Requested,
+        },
+        _ => Display::base(&f.title),
+    }
+}
+
 /// Turns ranked hits into displayable items. Hits whose entity no longer exists (merged away or
 /// deleted since indexing) are dropped here, so a stale index row can never surface.
 async fn describe(app: &App, hits: &[Hit], lang: Option<&str>) -> Result<Vec<Item>, AppError> {
@@ -328,20 +398,28 @@ async fn describe(app: &App, hits: &[Hit], lang: Option<&str>) -> Result<Vec<Ite
     let mut conn = app.pool.acquire().await?;
     let req = resolve_requested(&mut conn, lang).await?;
     let mut facts: HashMap<(SearchType, Uuid), repo::Fact> = HashMap::new();
+    let mut library: HashMap<(SearchType, Uuid), repo::LibraryFact> = HashMap::new();
     for t in SearchType::ALL {
         let ids: Vec<Uuid> = hits.iter().filter(|h| h.entity == t).map(|h| h.id).collect();
         if ids.is_empty() {
             continue;
         }
-        for f in repo::facts(&mut conn, t.as_str(), &ids).await? {
-            facts.insert((t, f.id), f);
+        if t.library() {
+            for f in repo::library_facts(&mut conn, t.as_str(), &ids, req.language_id).await? {
+                library.insert((t, f.id), f);
+            }
+        } else {
+            for f in repo::facts(&mut conn, t.as_str(), &ids).await? {
+                facts.insert((t, f.id), f);
+            }
         }
     }
     let refs: Vec<_> = facts
         .iter()
-        .map(|((t, id), f)| (t.entity(), *id, f.title.clone()))
+        .filter_map(|((t, id), f)| Some((t.entity()?, *id, f.title.clone())))
         .collect();
     let shown = names(&mut conn, &req, &refs).await?;
+    let local = reader_language(&mut conn, req.language_id).await?;
     let songs: Vec<Uuid> = facts.keys().filter(|k| k.0 == SearchType::Song).map(|k| k.1).collect();
     let addresses: HashMap<Uuid, String> = infrastructure::seo::song_addresses(&mut conn, &songs)
         .await?
@@ -350,6 +428,28 @@ async fn describe(app: &App, hits: &[Hit], lang: Option<&str>) -> Result<Vec<Ite
     Ok(hits
         .iter()
         .filter_map(|h| {
+            let matched = Matched {
+                text: h.text.clone(),
+                kind: h.kind,
+                via: h.via,
+            };
+            let Some(entity) = h.entity.entity() else {
+                let f = library.get(&(h.entity, h.id))?;
+                let display = work_name(f, local.as_ref());
+                return Some(Item {
+                    entity: h.entity,
+                    id: h.id,
+                    slug: Some(f.slug.clone()),
+                    path: f.path.clone(),
+                    verses: h.verses,
+                    edition: h.edition,
+                    display,
+                    matched,
+                    sub_kind: f.category.clone(),
+                    detail: f.detail.clone(),
+                    year: None,
+                });
+            };
             let f = facts.get(&(h.entity, h.id))?;
             Some(Item {
                 entity: h.entity,
@@ -357,12 +457,11 @@ async fn describe(app: &App, hits: &[Hit], lang: Option<&str>) -> Result<Vec<Ite
                 slug: (h.entity == SearchType::Song)
                     .then(|| addresses.get(&h.id).cloned())
                     .flatten(),
-                display: shown.get(h.entity.entity(), h.id, &f.title),
-                matched: Matched {
-                    text: h.text.clone(),
-                    kind: h.kind,
-                    via: h.via,
-                },
+                path: None,
+                verses: None,
+                edition: None,
+                display: shown.get(entity, h.id, &f.title),
+                matched,
                 sub_kind: f.sub_kind.clone(),
                 detail: f.detail.clone(),
                 year: f.year,

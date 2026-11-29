@@ -11,7 +11,9 @@ import type { Section, Work } from "@/lib/library";
 import { alignVerses } from "@/lib/library";
 import { Verses } from "./chapter";
 import { ChapterColumns, columnsKey } from "./columns";
-import { Contents } from "./contents";
+import { Contents, WorkList } from "./contents";
+import { CoverPicture } from "./cover-picture";
+import { EditionNote } from "./edition-note";
 import { LibraryImport } from "./import";
 import { LibraryManager, WorkManager } from "./manage";
 import { SongPassages } from "./passages";
@@ -19,6 +21,7 @@ import { ContinueReading, lastReadKey, LibraryTools, ReadingArea } from "./reade
 import { LibraryReview } from "./review";
 import { ChapterEditor } from "./text-editor";
 import { UsedInList } from "./used-in";
+import { WorkFacts } from "./work-facts";
 
 const push = vi.fn();
 vi.mock("@/i18n/navigation", () => ({
@@ -31,7 +34,7 @@ vi.mock("@/i18n/navigation", () => ({
   usePathname: () => "/library",
 }));
 
-const work: Work = { id: "w1", slug: "gita", title: "Bhagavad Gita", original_title: "गीता", language: "sa", levels: ["Chapter"], hidden: false, version: 1, chapters: 2 };
+const work: Work = { id: "w1", slug: "gita", title: "Bhagavad Gita", original_title: "गीता", language: "sa", levels: ["Chapter"], hidden: false, version: 1, chapters: 2, tags: [], names: [] };
 const section = (n: number, extra: Partial<Section> = {}): Section => ({ id: `s${n}`, parent_id: null, depth: 1, number: n, path: `${n}`, published: true, pending: 0, ...extra });
 const moderator = () => json(200, { id: "u1", email: "m@example.com", display_name: "Mod", roles: ["moderator"] });
 const access = { can_manage: true, can_submit: true };
@@ -343,5 +346,77 @@ describe("several texts side by side", () => {
     renderIntl(columns({ published: ["e1"], asked: ["e2"], texts: [] }));
     expect(screen.getByText(/no text in this one yet/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Add it" })).not.toBeInTheDocument();
+  });
+});
+
+describe("what a work is", () => {
+  const full: Work = {
+    ...work,
+    author: "Vyasa",
+    category: "scripture",
+    religion: "hindu",
+    deity: { name: "Krishna", slug: "krishna" },
+    tags: [{ name: "Yoga", slug: "yoga" }, { name: "New", slug: null }],
+    names: [{ language: "en", name: "The Gita" }, { language: "ml", name: "ഭഗവദ്ഗീത" }],
+    cover: "c1",
+  };
+
+  it("lists it under the reader's name for it, with its cover and author", () => {
+    const { container } = renderIntl(<WorkList works={[full, { ...work, id: "w2", slug: "other", title: "Other" }]} />);
+    expect(screen.getByRole("link", { name: /The Gita.*Vyasa/ })).toHaveAttribute("href", "/library/gita");
+    expect(container.querySelector("img")).toHaveAttribute("src", "/api/v1/media/c1/240");
+    // A work without a cover is drawn as a book.
+    expect(screen.getByRole("link", { name: /Other/ }).querySelector("svg")).toBeInTheDocument();
+  });
+
+  it("leads from its religion, deity and tags to their Browse pages", () => {
+    renderIntl(<WorkFacts work={full} />);
+    expect(screen.getByText("Scripture")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Hindu" })).toHaveAttribute("href", "/browse/religion/hindu");
+    expect(screen.getByRole("link", { name: "Krishna" })).toHaveAttribute("href", "/browse/deity/krishna");
+    expect(screen.getByRole("link", { name: "Yoga" })).toHaveAttribute("href", "/browse/tag/yoga");
+    expect(screen.queryByRole("link", { name: "New" })).not.toBeInTheDocument();
+  });
+
+  it("offers a cover only to those who may add to the Library", async () => {
+    mockFetch({ "GET /api/v1/library/access": () => json(200, { can_manage: false, can_submit: false }) });
+    const first = renderIntl(<CoverPicture work={full} />);
+    await waitFor(() => expect(screen.queryByRole("button")).not.toBeInTheDocument());
+    first.unmount();
+    mockFetch({ "GET /api/v1/library/access": () => json(200, access) });
+    renderIntl(<CoverPicture work={{ ...full, cover: null }} />);
+    expect(await screen.findByRole("button", { name: "Add a cover for Bhagavad Gita" })).toBeInTheDocument();
+  });
+
+  it("saves the author, kind, deity, tags and names", async () => {
+    const { calls } = mockFetch({
+      "GET /api/v1/me": moderator,
+      "GET /api/v1/library/access": () => json(200, access),
+      "GET /api/v1/library/works/gita": () => json(200, { work: full, editions: [edition], sections: [], access }),
+      "PATCH /api/v1/library/works/w1": () => json(200, full),
+    });
+    renderIntl(<WorkManager slug="gita" />);
+    const author = await screen.findByLabelText("Author");
+    expect(author).toHaveValue("Vyasa");
+    await userEvent.clear(author);
+    await userEvent.type(author, "Veda Vyasa");
+    await userEvent.selectOptions(screen.getByLabelText("Kind of work"), "epic");
+    await userEvent.click(screen.getByRole("button", { name: "Remove New" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove name 1" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(await calls.find((c) => c.method === "PATCH")!.clone().json()).toMatchObject({
+      author: "Veda Vyasa",
+      category: "epic",
+      deity: "Krishna",
+      tags: ["Yoga"],
+      names: [{ language: "ml", name: "ഭഗവദ്ഗീത" }],
+    });
+  });
+
+  it("credits the translator and year with the text", () => {
+    renderIntl(<EditionNote edition={{ ...english, translator: "A. Writer", year: 1893 }} />);
+    expect(screen.getByText("A. Writer").closest("p")).toHaveTextContent("Translator: A. Writer");
+    expect(screen.getByText("Published 1893")).toBeInTheDocument();
   });
 });

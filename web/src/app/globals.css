@@ -829,7 +829,7 @@ body:has(.browse-shell) { background: var(--surface); }
 
 /* ---------- the Library ---------- */
 .work-list { list-style: none; margin: 1rem 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr)); gap: 0.75rem; }
-.work-card { display: grid; gap: 0.35rem; justify-items: start; block-size: 100%; align-content: start; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--fg); text-decoration: none; }
+.work-card { display: flex; gap: 0.85rem; align-items: flex-start; block-size: 100%; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--fg); text-decoration: none; }
 .work-card:hover { border-color: var(--accent); }
 .work-card .badge { margin: 0; }
 .work-title { font-size: 1.2rem; font-weight: 700; }
@@ -852,9 +852,12 @@ body:has(.browse-shell) { background: var(--surface); }
 .verse-preamble { white-space: pre-line; text-align: center; color: var(--muted); }
 /* A chapter spans the page; wide screens set the verses side by side (1 2, then 3 4), so lines stay readable. */
 .verses ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(40rem, 100%), 1fr)); column-gap: 2rem; align-items: start; }
-.verse { display: grid; grid-template-columns: 3.2rem minmax(0, 1fr); column-gap: 0.5rem; align-items: baseline; padding: 0.35rem 0.5rem; border-radius: 10px; scroll-margin-block-start: 1rem; }
+.verse { display: grid; grid-template-columns: 3.2rem minmax(0, 1fr); column-gap: 0.5rem; align-items: baseline; padding: 0.35rem 0.5rem; border-radius: 10px; }
 .verse:target, .verse:has(.verse-anchor:target) { background: var(--accent-soft); }
 .verse-anchor { position: absolute; }
+/* A verse opened by its address (#v12) lands below the site header, which stays on top and is taller on a phone. */
+.verse, .verse-row, .verse-anchor { scroll-margin-block-start: 5.5rem; }
+@media (max-width: 63.99rem) { .verse, .verse-row, .verse-anchor { scroll-margin-block-start: 8.5rem; } }
 .verse-number { grid-row: 1; grid-column: 1; font-size: 0.8rem; color: var(--sage); text-decoration: none; font-variant-numeric: tabular-nums; }
 .verse p { grid-row: 1; grid-column: 2; margin: 0; white-space: pre-line; }
 .chapter-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-block: 1.5rem; }
@@ -907,7 +910,7 @@ details.panel[open] > summary { margin-block-end: 0.75rem; }
 .parallel-cell p { margin: 0; white-space: pre-line; }
 .parallel-cell.verse-preamble { text-align: start; }
 .parallel-label { display: none; font-size: 0.75rem; }
-.verse-row { scroll-margin-block-start: 1rem; border-block-end: 1px solid var(--border); }
+.verse-row { border-block-end: 1px solid var(--border); }
 .verse-row:target, .verse-row:has(.verse-anchor:target) { background: var(--accent-soft); }
 .verse-row > .verse-number { grid-row: 1; grid-column: 1; }
 .verse-row > .parallel-cell { grid-row: 1; }
@@ -923,3 +926,22 @@ details.panel[open] > summary { margin-block-end: 0.75rem; }
 .editor-reference { max-block-size: 40rem; overflow: auto; }
 .editor-reference .verses ol { grid-template-columns: 1fr; }
 .editor-reference h3 { margin-block-start: 0; }
+
+/* A work's cover, its facts and its names. */
+.work-card-text { display: grid; gap: 0.35rem; justify-items: start; min-inline-size: 0; }
+.work-cover { display: block; flex: none; inline-size: 100%; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 12px; background: var(--accent-soft); }
+.work-cover > img, .work-cover > svg { display: block; inline-size: 100%; block-size: 100%; object-fit: contain; }
+.work-cover.small { inline-size: 4.5rem; border-radius: 8px; }
+.cover-picture { position: relative; margin: 0; inline-size: min(13rem, 100%); }
+.work-header { display: flex; flex-wrap: wrap; gap: 1.25rem; align-items: flex-start; margin-block-end: 1rem; }
+.work-header .cover-picture { inline-size: min(13rem, 60vw); }
+.work-header > div { flex: 1 1 18rem; min-inline-size: 0; }
+.work-header h1 { margin-block-start: 0; }
+.work-facts { display: grid; gap: 0.25rem; margin-block: 0.75rem; }
+.work-facts > div { display: grid; grid-template-columns: minmax(6rem, 10rem) minmax(0, 1fr); gap: 0.75rem; }
+.work-facts dt { color: var(--muted); }
+.work-facts dd { margin: 0; overflow-wrap: anywhere; }
+.work-names { margin: 0 0 1rem; padding: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius); min-inline-size: 0; }
+.work-name { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+.work-name > .field { flex: 1 1 14rem; min-inline-size: 0; }
+.review-pair img { object-fit: contain; }

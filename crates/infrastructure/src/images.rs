@@ -9,17 +9,16 @@ use uuid::Uuid;
 type Res<T> = Result<T, sqlx::Error>;
 
 /// Entity types that can have an image.
-pub const TYPES: [&str; 5] = ["song", "artist", "album", "raga", "deity"];
+pub const TYPES: [&str; 6] = ["song", "artist", "album", "raga", "deity", "library_work"];
 
 /// Whether there is something of this type to give a picture to. A removed song takes none.
 pub async fn target_exists(conn: &mut PgConnection, kind: &str, id: Uuid) -> Res<bool> {
-    if kind != "song" {
-        return crate::entities::entity_exists(conn, kind, id).await;
-    }
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM songs WHERE id = $1 AND hidden_at IS NULL)")
-        .bind(id)
-        .fetch_one(conn)
-        .await
+    let sql = match kind {
+        "song" => "SELECT EXISTS (SELECT 1 FROM songs WHERE id = $1 AND hidden_at IS NULL)",
+        "library_work" => "SELECT EXISTS (SELECT 1 FROM library_works WHERE id = $1)",
+        _ => return crate::entities::entity_exists(conn, kind, id).await,
+    };
+    sqlx::query_scalar(sql).bind(id).fetch_one(conn).await
 }
 
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
@@ -185,6 +184,15 @@ pub async fn reject(conn: &mut PgConnection, id: Uuid, by: Uuid, note: Option<&s
     .await
 }
 
+/// Drops every picture of something that is being deleted; returns their ids so the files can go too.
+pub async fn discard(conn: &mut PgConnection, entity_type: &str, id: Uuid) -> Res<Vec<Uuid>> {
+    sqlx::query_scalar("DELETE FROM entity_images WHERE entity_type = $1 AND entity_id = $2 RETURNING id")
+        .bind(entity_type)
+        .bind(id)
+        .fetch_all(conn)
+        .await
+}
+
 pub async fn delete(conn: &mut PgConnection, id: Uuid) -> Res<()> {
     sqlx::query("DELETE FROM entity_images WHERE id = $1")
         .bind(id)
@@ -249,6 +257,7 @@ pub async fn queue(conn: &mut PgConnection, after: Option<(DateTime<Utc>, Uuid)>
 pub async fn entity_names(conn: &mut PgConnection, entity_type: &str, ids: &[Uuid]) -> Res<HashMap<Uuid, String>> {
     let found = match entity_type {
         "song" => Some(("songs", "title")),
+        "library_work" => Some(("library_works", "title")),
         _ => crate::entities::table_of(entity_type),
     };
     let Some((table, col)) = found else {
