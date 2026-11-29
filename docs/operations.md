@@ -43,7 +43,7 @@ Every process keeps its connections and reuses them.
 
 **One connection per request at a time.** Code must release a pooled connection before asking for another; holding one while waiting for a second lets enough simultaneous requests use up the pool against themselves. Every API test runs the app on a pool of one connection (`tests/common`), so such a path fails the tests.
 
-No external pooler (PgBouncer) is deployed. If one is added in transaction mode, sqlx's prepared-statement cache must be dealt with first.
+sqlx's built-in pool is all the pooling this app needs: no external pooler such as PgBouncer is used. One would only matter if the pools of many API and worker instances added up to more than Postgres' `max_connections`; in transaction mode, sqlx's prepared-statement cache would then have to be dealt with first.
 
 ## Migrations (runbook)
 
