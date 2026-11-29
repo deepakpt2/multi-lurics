@@ -2664,6 +2664,12 @@ export interface components {
             created_by: string;
             /** @description Text direction of the script; set it on the element that renders the body. */
             dir: components["schemas"]["Dir"];
+            /**
+             * Format: uuid
+             * @description The newest revision, as listed: send it as `expected_parent_revision_id` to decide without
+             *     opening the contribution. Null in public listings.
+             */
+            head_revision_id?: string | null;
             /** Format: uuid */
             id: string;
             is_primary: boolean;

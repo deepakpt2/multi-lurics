@@ -17,6 +17,7 @@ import { useSession } from "../session";
 import { EmptyState, ErrorState, LoadingState, ProblemAlert } from "../states";
 import { ModeratorNotes } from "../moderation/notes";
 import { RemoveButton } from "../moderation/remove-button";
+import { useBulk } from "../moderation/bulk";
 
 type S = components["schemas"];
 type Summary = S["ContributionSummary"];
@@ -551,17 +552,44 @@ export function ContributionHistory({ id }: { id: string }) {
 
 // ---------- queues ----------
 
-function ContributionRows({ items, action }: { items: Summary[]; action: string }) {
+/** The newest text, fetched when opened, so a queue can be read before several are decided at once. */
+function Preview({ c }: { c: Summary }) {
+  const t = useTranslations("bulk");
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="queue-preview" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>{t("preview")}</summary>
+      {open && <PreviewBody c={c} />}
+    </details>
+  );
+}
+
+function PreviewBody({ c }: { c: Summary }) {
+  const t = useTranslations("lyrics");
+  const load = useLoad(c.id, () => loadDetail(c.id));
+  return (
+    <Loaded load={load}>
+      {(d) => {
+        const text = (d.head ?? d.published)?.body;
+        return text ? <Body text={text} language={c.language} dir={c.dir} /> : <p className="muted">{t("noPublished")}</p>;
+      }}
+    </Loaded>
+  );
+}
+
+function ContributionRows({ items, action, check }: { items: Summary[]; action: string; check?: (c: Summary) => React.ReactNode }) {
   return (
     <ul className="queue">
       {items.map((c) => (
         <li key={c.id} className="queue-item">
+          {check?.(c)}
           <h3>
             <Link href={`/contributions/${c.id}`}>
               <Verbatim>{c.song_title}</Verbatim>
             </Link>
           </h3>
           <Badges c={c} />
+          {check && <Preview c={c} />}
           <p>
             <Link href={`/contributions/${c.id}`}>{action}</Link>
           </p>
@@ -571,7 +599,7 @@ function ContributionRows({ items, action }: { items: Summary[]; action: string 
   );
 }
 
-function PagedContributions({ path, empty, action }: { path: "/api/v1/moderation/contributions" | "/api/v1/me/contributions"; empty: string; action: string }) {
+function PagedContributions({ path, empty, action }: { path: "/api/v1/me/contributions"; empty: string; action: string }) {
   const t = useTranslations("lyrics");
   const list = usePaged<Summary>(path, (cursor) => call(api.GET(path, { params: { query: { cursor } } })));
   if (list.status === "loading") return <LoadingState />;
@@ -589,10 +617,51 @@ function PagedContributions({ path, empty, action }: { path: "/api/v1/moderation
   );
 }
 
-/** Heads awaiting a decision; open one to read it and decide. */
+/** Heads awaiting a decision: open one to read it and decide, or tick several and decide them together. */
 export function LyricsQueue() {
   const t = useTranslations("lyrics");
-  return <PagedContributions path="/api/v1/moderation/contributions" empty={t("queueEmpty")} action={t("review")} />;
+  const tb = useTranslations("bulk");
+  const locale = useLocale();
+  const list = usePaged<Summary>("moderation-lyrics", (cursor) => call(api.GET("/api/v1/moderation/contributions", { params: { query: { cursor } } })));
+  const decide = (verb: "publish" | "approve") => (c: Summary) =>
+    call(
+      api.POST(verb === "publish" ? "/api/v1/contributions/{id}/publish" : "/api/v1/contributions/{id}/approve", {
+        params: { path: { id: c.id }, header: idem(newKey()) },
+        // The revision as listed: one edited since then is refused rather than published unseen.
+        body: { expected_parent_revision_id: c.head_revision_id!, note: null },
+      }),
+    );
+  const bulk = useBulk<Summary>({
+    items: list.items,
+    idOf: (c) => c.id,
+    nameOf: (c) => `${c.song_title} (${t(`types.${c.type}`)}, ${languageName(c.language, locale)})`,
+    actions: [
+      { key: "publish", label: tb("publish"), applies: (c) => !!c.head_revision_id && (c.status === "pending" || c.status === "approved"), run: decide("publish") },
+      { key: "approve", label: tb("approve"), applies: (c) => !!c.head_revision_id && c.status === "pending", run: decide("approve") },
+    ],
+    onFinished: list.retry,
+  });
+  let queue;
+  if (list.status === "loading") queue = <LoadingState />;
+  else if (list.status === "error" && list.items.length === 0) queue = <ErrorState error={list.error} onRetry={list.retry} />;
+  else if (list.items.length === 0) queue = <EmptyState title={t("queueEmpty")} />;
+  else
+    queue = (
+      <>
+        <ContributionRows items={list.items} action={t("review")} check={bulk.check} />
+        {list.hasMore && (
+          <button className="button" type="button" onClick={list.loadMore}>
+            {t("loadMore")}
+          </button>
+        )}
+      </>
+    );
+  return (
+    <>
+      {bulk.bar}
+      {queue}
+    </>
+  );
 }
 
 export function MyContributions() {

@@ -7,11 +7,12 @@ import type { components } from "@/api/schema";
 import { Link } from "@/i18n/navigation";
 import { mediaSources } from "@/lib/images";
 import { usePaged } from "../catalogue/common";
+import { useBulk } from "../moderation/bulk";
 import { EmptyState, LoadingState, ProblemAlert } from "../states";
 
 type Review = components["schemas"]["ImageReview"];
 
-function Row({ r, onDone }: { r: Review; onDone: () => void }) {
+function Row({ r, onDone, check }: { r: Review; onDone: () => void; check: React.ReactNode }) {
   const t = useTranslations("images");
   const te = useTranslations("entities");
   const [busy, setBusy] = useState(false);
@@ -41,6 +42,7 @@ function Row({ r, onDone }: { r: Review; onDone: () => void }) {
 
   return (
     <li className="review-image">
+      {check}
       <p>
         <strong dir="auto" translate="no">
           {r.subject}
@@ -104,22 +106,46 @@ function Row({ r, onDone }: { r: Review; onDone: () => void }) {
 
 export function ImageQueue() {
   const t = useTranslations("images");
+  const tb = useTranslations("bulk");
   const list = usePaged<Review>("images", (cursor) => call(api.GET("/api/v1/moderation/images", { params: { query: { cursor } } })));
-  if (list.status === "loading" && list.items.length === 0) return <LoadingState />;
-  if (list.status === "error") return <ProblemAlert error={list.error} />;
-  if (list.items.length === 0) return <EmptyState title={t("queueEmpty")} />;
+  const bulk = useBulk<Review>({
+    items: list.items,
+    idOf: (r) => r.image.id,
+    nameOf: (r) => r.subject,
+    actions: [
+      {
+        key: "approve",
+        label: tb("approve"),
+        // A photo sent with a new-entry suggestion is decided with it.
+        applies: (r) => !r.proposal_id,
+        run: (r) => call(api.POST("/api/v1/images/{id}/approve", { params: { path: { id: r.image.id } }, body: { note: null } })),
+      },
+    ],
+    onFinished: list.retry,
+  });
+  let queue;
+  if (list.status === "loading" && list.items.length === 0) queue = <LoadingState />;
+  else if (list.status === "error") queue = <ProblemAlert error={list.error} />;
+  else if (list.items.length === 0) queue = <EmptyState title={t("queueEmpty")} />;
+  else
+    queue = (
+      <>
+        <ul className="review-images">
+          {list.items.map((r) => (
+            <Row key={r.image.id} r={r} onDone={list.retry} check={bulk.check(r)} />
+          ))}
+        </ul>
+        {list.hasMore && (
+          <button type="button" className="button" onClick={list.loadMore}>
+            {t("loadMore")}
+          </button>
+        )}
+      </>
+    );
   return (
     <>
-      <ul className="review-images">
-        {list.items.map((r) => (
-          <Row key={r.image.id} r={r} onDone={list.retry} />
-        ))}
-      </ul>
-      {list.hasMore && (
-        <button type="button" className="button" onClick={list.loadMore}>
-          {t("loadMore")}
-        </button>
-      )}
+      {bulk.bar}
+      {queue}
     </>
   );
 }

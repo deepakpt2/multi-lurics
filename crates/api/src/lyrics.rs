@@ -66,6 +66,9 @@ pub struct ContributionSummary {
     pub created_by: Uuid,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// The newest revision, as listed: send it as `expected_parent_revision_id` to decide without
+    /// opening the contribution. Null in public listings.
+    pub head_revision_id: Option<Uuid>,
 }
 
 pub(crate) fn status_of(s: &str) -> ContributionStatus {
@@ -107,6 +110,7 @@ pub(crate) fn summary(r: ContributionRow, public: bool) -> ContributionSummary {
         created_by: r.created_by,
         created_at: r.created_at,
         updated_at: r.updated_at,
+        head_revision_id: r.current_revision_id.filter(|_| !public),
     }
 }
 

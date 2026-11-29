@@ -483,6 +483,8 @@ async fn unpublished_work_is_invisible_to_the_public(pool: PgPool) {
     assert_eq!(mine.body["items"].as_array().unwrap().len(), 1);
     let queue = get(&w.r, "/api/v1/moderation/contributions", Some(&w.moderator)).await;
     assert_eq!(queue.body["items"].as_array().unwrap().len(), 1);
+    // The queue says which revision it lists, so it can be decided without opening it.
+    assert_eq!(queue.body["items"][0]["head_revision_id"], own["current_revision_id"]);
 
     // Approved is still not public; only publishing is.
     let approved = decide(&w.r, Some(&w.moderator), &own, "approve").await;
@@ -495,6 +497,7 @@ async fn unpublished_work_is_invisible_to_the_public(pool: PgPool) {
     let public = fetch(&w.r, None, &c).await;
     assert_eq!(public["published"]["body"], "secret draft");
     assert!(public["head"].is_null() && public["current_revision_id"].is_null() && public["review_note"].is_null());
+    assert!(public["head_revision_id"].is_null());
     assert_eq!(count(&pool, "SELECT count(*) FROM published_lyrics").await, 1);
     assert_eq!(
         count(&pool, "SELECT count(*) FROM outbox WHERE topic = 'lyrics.published'").await,

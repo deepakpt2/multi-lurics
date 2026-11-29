@@ -6,6 +6,7 @@ import { api, call } from "@/api/client";
 import type { components } from "@/api/schema";
 import { Link } from "@/i18n/navigation";
 import { usePaged } from "../catalogue/common";
+import { useBulk } from "../moderation/bulk";
 import { EmptyState, ErrorState, LoadingState, ProblemAlert } from "../states";
 import { useSubmit } from "../form";
 
@@ -17,7 +18,7 @@ const PATHS: Record<string, string> = {
   album: "albums",
 };
 
-function QueueItem({ item, onDone }: { item: Loc; onDone: (id: string) => void }) {
+function QueueItem({ item, onDone, check }: { item: Loc; onDone: (id: string) => void; check: React.ReactNode }) {
   const t = useTranslations("localization");
   const decide = useSubmit(async (verb: "verify" | "reject") => {
     const path = { id: item.id };
@@ -35,6 +36,7 @@ function QueueItem({ item, onDone }: { item: Loc; onDone: (id: string) => void }
   if (item.source) meta.push(t("sourceLabel", { source: item.source }));
   return (
     <li className="queue-item">
+      {check}
       <p>
         <span lang={item.language} dir={item.dir} translate="no">
           {item.name}
@@ -62,31 +64,50 @@ function QueueItem({ item, onDone }: { item: Loc; onDone: (id: string) => void }
 /** Pending metadata awaiting a moderator. A stale decision shows the conflict and reloads the queue. */
 export function ModerationQueue() {
   const t = useTranslations("localization");
+  const tb = useTranslations("bulk");
   const list = usePaged<Loc>("pending", (cursor) => call(api.GET("/api/v1/moderation/localizations", { params: { query: { cursor } } })));
   const [done, setDone] = useState<Set<string>>(new Set());
-  if (list.status === "loading") return <LoadingState />;
-  if (list.status === "error" && list.items.length === 0) return <ErrorState error={list.error} onRetry={list.retry} />;
   const items = list.items.filter((i) => !done.has(i.id));
-  if (items.length === 0 && !list.hasMore) return <EmptyState title={t("queueEmpty")} />;
+  const bulk = useBulk<Loc>({
+    items,
+    idOf: (i) => i.id,
+    nameOf: (i) => i.name,
+    actions: [{ key: "approve", label: tb("approve"), run: (i) => call(api.POST("/api/v1/localizations/{id}/verify", { params: { path: { id: i.id } }, body: { expected_parent_revision_id: i.current_revision_id } })) }],
+    onFinished: () => {
+      setDone(new Set());
+      list.retry();
+    },
+  });
+  let queue;
+  if (list.status === "loading") queue = <LoadingState />;
+  else if (list.status === "error" && list.items.length === 0) queue = <ErrorState error={list.error} onRetry={list.retry} />;
+  else if (items.length === 0 && !list.hasMore) queue = <EmptyState title={t("queueEmpty")} />;
+  else
+    queue = (
+      <>
+        <ul className="queue">
+          {items.map((i) => (
+            <QueueItem key={i.id} item={i} check={bulk.check(i)} onDone={(id) => setDone((d) => new Set(d).add(id))} />
+          ))}
+        </ul>
+        {list.hasMore && (
+          <button className="button" type="button" onClick={list.loadMore}>
+            {t("loadMore")}
+          </button>
+        )}
+      </>
+    );
   return (
     <>
-      <ul className="queue">
-        {items.map((i) => (
-          <QueueItem key={i.id} item={i} onDone={(id) => setDone((d) => new Set(d).add(id))} />
-        ))}
-      </ul>
-      {list.hasMore && (
-        <button className="button" type="button" onClick={list.loadMore}>
-          {t("loadMore")}
-        </button>
-      )}
+      {bulk.bar}
+      {queue}
     </>
   );
 }
 
 type Alias = components["schemas"]["Alias"];
 
-function AliasItem({ item, onDone }: { item: Alias; onDone: (id: string) => void }) {
+function AliasItem({ item, onDone, check }: { item: Alias; onDone: (id: string) => void; check: React.ReactNode }) {
   const t = useTranslations("localization");
   const decide = useSubmit(async (verb: "verify" | "reject") => {
     const params = { params: { path: { id: item.id } } };
@@ -96,6 +117,7 @@ function AliasItem({ item, onDone }: { item: Alias; onDone: (id: string) => void
   const section = PATHS[item.entity_type];
   return (
     <li className="queue-item" data-testid="alias">
+      {check}
       <p>
         <span lang={item.language ?? undefined} dir={item.dir} translate="no">
           {item.alias}
@@ -125,24 +147,43 @@ function AliasItem({ item, onDone }: { item: Alias; onDone: (id: string) => void
 /** Alternative names awaiting a moderator. */
 export function AliasQueue() {
   const t = useTranslations("localization");
+  const tb = useTranslations("bulk");
   const list = usePaged<Alias>("pending-aliases", (cursor) => call(api.GET("/api/v1/moderation/aliases", { params: { query: { cursor } } })));
   const [done, setDone] = useState<Set<string>>(new Set());
-  if (list.status === "loading") return <LoadingState />;
-  if (list.status === "error" && list.items.length === 0) return <ErrorState error={list.error} onRetry={list.retry} />;
   const items = list.items.filter((i) => !done.has(i.id));
-  if (items.length === 0 && !list.hasMore) return <EmptyState title={t("aliasQueueEmpty")} />;
+  const bulk = useBulk<Alias>({
+    items,
+    idOf: (i) => i.id,
+    nameOf: (i) => i.alias,
+    actions: [{ key: "approve", label: tb("approve"), run: (i) => call(api.POST("/api/v1/aliases/{id}/verify", { params: { path: { id: i.id } } })) }],
+    onFinished: () => {
+      setDone(new Set());
+      list.retry();
+    },
+  });
+  let queue;
+  if (list.status === "loading") queue = <LoadingState />;
+  else if (list.status === "error" && list.items.length === 0) queue = <ErrorState error={list.error} onRetry={list.retry} />;
+  else if (items.length === 0 && !list.hasMore) queue = <EmptyState title={t("aliasQueueEmpty")} />;
+  else
+    queue = (
+      <>
+        <ul className="queue">
+          {items.map((i) => (
+            <AliasItem key={i.id} item={i} check={bulk.check(i)} onDone={(id) => setDone((d) => new Set(d).add(id))} />
+          ))}
+        </ul>
+        {list.hasMore && (
+          <button className="button" type="button" onClick={list.loadMore}>
+            {t("loadMore")}
+          </button>
+        )}
+      </>
+    );
   return (
     <>
-      <ul className="queue">
-        {items.map((i) => (
-          <AliasItem key={i.id} item={i} onDone={(id) => setDone((d) => new Set(d).add(id))} />
-        ))}
-      </ul>
-      {list.hasMore && (
-        <button className="button" type="button" onClick={list.loadMore}>
-          {t("loadMore")}
-        </button>
-      )}
+      {bulk.bar}
+      {queue}
     </>
   );
 }

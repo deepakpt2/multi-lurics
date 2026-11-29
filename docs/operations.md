@@ -300,6 +300,10 @@ Moderators write blog-style articles at `/articles/new`: paste Markdown made els
 
 An article's page has the moderator controls: publish or return to draft, and **show on the home page** with an optional start and end time. The home page shows nothing for articles when none is inside its period (at most three are shown, newest first); a period that has ended hides the article by itself, with no job needed. Endpoints: `GET /api/v1/articles`, `GET /api/v1/articles/home`, `GET|PATCH|DELETE /api/v1/articles/{key}` (slug to read, id to change), `PUT /api/v1/articles/{key}/home`, `GET|POST /api/v1/articles/{key}/images`. Article pictures are served from `/api/v1/media/{id}/{width}` like other images (widths 480, 960, 1600).
 
+## Reviewing several items at once
+
+The lyrics, photo, new-entry, name and alternative-name queues have a tick box on each item and a bar to **Approve selected** (lyrics also **Publish selected**). There is no bulk endpoint: the browser sends each item's own request, one at a time, so permissions, conflict checks and audit entries are those of a single decision. Lyrics are decided at the revision shown in the list (`head_revision_id`), so one edited since is refused. What fails is listed with its reason and stays queued. Photos that came with a new-entry suggestion and suggestions that look like duplicates are decided one at a time; corrections and rejections have no bulk action. "Select all shown" covers the items loaded, not later pages.
+
 ## Contributing and metadata
 
 `POST /api/v1/songs` saves a new song whole: details, people, album and at least one set of lyrics, in one transaction.

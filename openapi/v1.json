@@ -12777,6 +12777,14 @@
             "$ref": "#/components/schemas/Dir",
             "description": "Text direction of the script; set it on the element that renders the body."
           },
+          "head_revision_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The newest revision, as listed: send it as `expected_parent_revision_id` to decide without\nopening the contribution. Null in public listings."
+          },
           "id": {
             "type": "string",
             "format": "uuid"

@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { ApiProblem, api, call } from "@/api/client";
 import type { components } from "@/api/schema";
 import { usePaged } from "../catalogue/common";
+import { useBulk } from "../moderation/bulk";
 import { EmptyState, LoadingState, ProblemAlert } from "../states";
 import { Name } from "../localization/localized";
 import { mediaSources } from "@/lib/images";
@@ -12,7 +13,7 @@ import { suggest, type Suggestion } from "./entity-picker";
 
 type Proposal = components["schemas"]["Proposal"];
 
-function Row({ p, onDone }: { p: Proposal; onDone: () => void }) {
+function Row({ p, onDone, check }: { p: Proposal; onDone: () => void; check: React.ReactNode }) {
   const t = useTranslations("entities");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -47,6 +48,7 @@ function Row({ p, onDone }: { p: Proposal; onDone: () => void }) {
 
   return (
     <li className="proposal">
+      {check}
       <p>
         <strong dir="auto" translate="no">
           {p.name}
@@ -92,24 +94,47 @@ function Row({ p, onDone }: { p: Proposal; onDone: () => void }) {
 
 export function ProposalQueue() {
   const t = useTranslations("entities");
+  const tb = useTranslations("bulk");
   const list = usePaged<Proposal>("proposals", (cursor) =>
     call(api.GET("/api/v1/moderation/entity-proposals", { params: { query: { cursor } } })),
   );
-  if (list.status === "loading" && list.items.length === 0) return <LoadingState />;
-  if (list.status === "error") return <ProblemAlert error={list.error} />;
-  if (list.items.length === 0) return <EmptyState title={t("queueEmpty")} />;
+  const bulk = useBulk<Proposal>({
+    items: list.items,
+    idOf: (p) => p.id,
+    nameOf: (p) => p.name,
+    actions: [
+      {
+        key: "approve",
+        label: tb("approve"),
+        // Never "approve anyway": one that looks like a duplicate is left to be looked at on its own.
+        run: (p) => call(api.POST("/api/v1/entities/proposals/{id}/approve", { params: { path: { id: p.id } }, body: { confirm_distinct: false } })),
+      },
+    ],
+    onFinished: list.retry,
+  });
+  let queue;
+  if (list.status === "loading" && list.items.length === 0) queue = <LoadingState />;
+  else if (list.status === "error") queue = <ProblemAlert error={list.error} />;
+  else if (list.items.length === 0) queue = <EmptyState title={t("queueEmpty")} />;
+  else
+    queue = (
+      <>
+        <ul className="proposals">
+          {list.items.map((p) => (
+            <Row key={p.id} p={p} onDone={list.retry} check={bulk.check(p)} />
+          ))}
+        </ul>
+        {list.hasMore && (
+          <button type="button" className="button" onClick={list.loadMore}>
+            {t("loadMore")}
+          </button>
+        )}
+      </>
+    );
   return (
     <>
-      <ul className="proposals">
-        {list.items.map((p) => (
-          <Row key={p.id} p={p} onDone={list.retry} />
-        ))}
-      </ul>
-      {list.hasMore && (
-        <button type="button" className="button" onClick={list.loadMore}>
-          {t("loadMore")}
-        </button>
-      )}
+      {bulk.bar}
+      {queue}
     </>
   );
 }

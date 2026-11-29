@@ -1770,5 +1770,21 @@
     },
     "ms": "{value} ms",
     "notApplicable": "—"
+  },
+  "bulk": {
+    "action": "{label} ({count})",
+    "failure": "<item></item>: {reason}",
+    "tools": "Decide several together",
+    "select": "Select",
+    "selectOne": "Select {name}",
+    "selectAll": "Select all shown",
+    "selected": "{count, plural, =0 {None selected} one {# selected} other {# selected}}",
+    "publish": "Publish selected",
+    "approve": "Approve selected",
+    "confirm": "Confirm",
+    "explain": "{count, plural, one {# item} other {# items}} will be decided one at a time and recorded separately:",
+    "progress": "Working on {n} of {total}…",
+    "outcome": "Done: {done} of {total}.",
+    "preview": "Preview"
   }
 }
