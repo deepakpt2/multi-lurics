@@ -141,6 +141,7 @@ function SongInformation({ song }: { song: S["SongDetail"] }) {
     { label: tf("tags"), values: song.tags.map((tag) => <span key={tag}>{explore(`/songs?tag=${encodeURIComponent(tag)}`, tag)}</span>) },
   ];
   const sources: PictureSource[] = [
+    { type: "song" as const, id: song.id, name: song.display.text },
     ...(song.album ? [{ type: "album" as const, id: song.album.id, name: song.album.display.text }] : []),
     ...by("singer").map((c) => ({ type: "artist" as const, id: c.artist_id, name: c.artist_display.text })),
   ];

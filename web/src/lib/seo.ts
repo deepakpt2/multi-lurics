@@ -1,4 +1,5 @@
 import type { components } from "@/api/schema";
+import { offeredLocales, routing } from "@/i18n/routing";
 
 export type PublicPage = components["schemas"]["PublicPage"];
 export type PageRef = components["schemas"]["PageRef"];
@@ -51,6 +52,32 @@ export async function fetchSitemap(page: number): Promise<Sitemap> {
   const res = await fetch(`${apiOrigin()}/api/v1/sitemap?page=${page}`, { next: { revalidate: 300, tags: ["sitemap"] } });
   if (!res.ok) throw new Error(`sitemap API answered ${res.status}`);
   return (await res.json()) as Sitemap;
+}
+
+/** The same page in each offered language, for `hreflang`; `path` starts after the locale. */
+export function localeAlternates(locale: string, path: string) {
+  const at = (l: string) => `${siteUrl()}/${l}${path}`;
+  return {
+    canonical: at(locale),
+    languages: { ...Object.fromEntries(offeredLocales.map((l) => [l, at(l)])), "x-default": at(routing.defaultLocale) },
+  };
+}
+
+/** schema.org trail from the home page; each step is `[name, path after the locale]`. */
+export function breadcrumbLd(locale: string, steps: [string, string][]) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: steps.map(([name, path], i) => ({ "@type": "ListItem", position: i + 1, name, item: `${siteUrl()}/${locale}${path}` })),
+  };
+}
+
+export type BrowseIndex = components["schemas"]["BrowseIndexResponse"];
+
+export async function fetchBrowseIndex(page: number): Promise<BrowseIndex> {
+  const res = await fetch(`${apiOrigin()}/api/v1/browse/index?page=${page}`, { next: { revalidate: 300, tags: ["sitemap"] } });
+  if (!res.ok) throw new Error(`browse index API answered ${res.status}`);
+  return (await res.json()) as BrowseIndex;
 }
 
 /** JSON for a `<script type="application/ld+json">`: nothing in it can close the tag. */

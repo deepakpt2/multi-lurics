@@ -688,3 +688,133 @@ async fn raga_deity_and_tags_are_one_entity_across_scripts_in_suggestions_and_fi
     assert_eq!(both["filters"][0]["label"]["text"], "Mohanam");
     assert_eq!(ok(&w, "/api/v1/browse/facets/raga").await["total"], 1);
 }
+
+#[sqlx::test(migrator = "infrastructure::MIGRATOR")]
+async fn years_occasions_and_sources_have_values_of_their_own_and_a_song_links_to_every_page(pool: PgPool) {
+    let w = world(&pool).await;
+    let yesudas = artist(&w, "Yesudas").await;
+    let devotional = |year: i32, occasions: Value, source: &str| {
+        json!({ "category": "devotional", "religion": "hindu", "deity": "Ganesha", "raga": "Mohanam",
+                "tags": ["Morning"], "year": year, "occasions": occasions, "source_work": source })
+    };
+    song(
+        &w,
+        "Gana Nayaka",
+        &[&yesudas],
+        json!({}),
+        devotional(1989, json!(["Vinayaka Chaturthi", "വിഷു"]), "Ganesha Purana"),
+    )
+    .await;
+    song(
+        &w,
+        "Mooshika Vahana",
+        &[&yesudas],
+        json!({}),
+        devotional(2001, json!(["vinayaka  chaturthi!"]), "ganesha-purana"),
+    )
+    .await;
+    // A year no published song has is not a value.
+    new_song(&pool, &w.member, json!({ "title": "Unseen", "year": 1975 })).await;
+    index(&pool).await;
+
+    // Lists: years from the latest; spellings that differ only in case or punctuation are one value.
+    let slugs = |b: &Value| -> Vec<(String, i64)> {
+        b["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| (v["slug"].as_str().unwrap().to_owned(), v["songs"].as_i64().unwrap()))
+            .collect()
+    };
+    let years = ok(&w, "/api/v1/browse/facets/year").await;
+    assert_eq!(slugs(&years), vec![("2001".to_owned(), 1), ("1989".to_owned(), 1)]);
+    let occasions = ok(&w, "/api/v1/browse/facets/occasion").await;
+    assert!(
+        slugs(&occasions).contains(&("vinayaka-chaturthi".to_owned(), 2)),
+        "{occasions}"
+    );
+    assert_eq!(occasions["total"], 2);
+    let sources = ok(&w, "/api/v1/browse/facets/source").await;
+    assert_eq!(slugs(&sources), vec![("ganesha-purana".to_owned(), 2)]);
+
+    // Each value filters songs, including one written in another script.
+    assert_eq!(titles(&ok(&w, "/api/v1/browse/songs?year=1989").await), ["Gana Nayaka"]);
+    assert_eq!(ok(&w, "/api/v1/browse/songs?year=1989&year=2001").await["total"], 2);
+    assert_eq!(ok(&w, "/api/v1/browse/songs?source=ganesha-purana").await["total"], 2);
+    let vishu = occasions["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["label"]["text"] == "വിഷു")
+        .unwrap()["slug"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let b = ok(&w, &format!("/api/v1/browse/songs?occasion={}", enc(&vishu))).await;
+    assert_eq!(titles(&b), ["Gana Nayaka"]);
+    assert_eq!(b["filters"][0]["label"]["text"], "വിഷു");
+    let both = format!(
+        "/api/v1/browse/songs?occasion=vinayaka-chaturthi&occasion={}",
+        enc(&vishu)
+    );
+    assert_eq!(ok(&w, &both).await["total"], 1, "a song must have both occasions");
+    for unknown in ["year=1975", "year=abc", "year=99999", "occasion=onam", "source=nothing"] {
+        let b = ok(&w, &format!("/api/v1/browse/songs?{unknown}")).await;
+        assert_eq!(b["total"], 0, "{unknown}");
+        assert_eq!(b["filters"][0]["resolved"], false, "{unknown}");
+    }
+
+    // They are suggested while typing.
+    assert!(kinds(&ok(&w, "/api/v1/browse/suggest?q=19").await).contains(&("year".into(), "1989".into())));
+    assert!(kinds(&ok(&w, "/api/v1/browse/suggest?q=chatur").await)
+        .iter()
+        .any(|(k, _)| k == "occasion"));
+    assert!(kinds(&ok(&w, "/api/v1/browse/suggest?q=puran").await)
+        .iter()
+        .any(|(k, _)| k == "source"));
+
+    // The song's public page names the page of each of its values.
+    let page = ok(&w, "/api/v1/pages/song/gana-nayaka?locale=en").await;
+    let links: Vec<(&str, &str)> = page["browse"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| (l["facet"].as_str().unwrap(), l["slug"].as_str().unwrap()))
+        .collect();
+    for expected in [
+        ("raga", "mohanam"),
+        ("deity", "ganesha"),
+        ("tag", "morning"),
+        ("year", "1989"),
+        ("occasion", "vinayaka-chaturthi"),
+        ("source", "ganesha-purana"),
+        ("language", "mal"),
+    ] {
+        assert!(links.contains(&expected), "{expected:?} in {links:?}");
+    }
+    // The sitemap's list has every value that has a published song, and nothing else.
+    let all = ok(&w, "/api/v1/browse/index").await;
+    let entries: Vec<(&str, &str)> = all["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| (l["facet"].as_str().unwrap(), l["slug"].as_str().unwrap()))
+        .collect();
+    assert_eq!(all["total"].as_u64().unwrap() as usize, entries.len());
+    for expected in [
+        ("singer", "yesudas"),
+        ("artist", "yesudas"),
+        ("deity", "ganesha"),
+        ("year", "1989"),
+        ("religion", "hindu"),
+        ("category", "devotional"),
+        ("source", "ganesha-purana"),
+    ] {
+        assert!(entries.contains(&expected), "{expected:?} in {entries:?}");
+    }
+    assert!(!entries.contains(&("year", "1975")), "{entries:?}");
+    assert_eq!(
+        get(&w.r, "/api/v1/browse/index?page=-1", None).await.status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+}

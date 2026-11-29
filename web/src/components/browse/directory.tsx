@@ -2,15 +2,15 @@
 
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
-import { browseHref, withFilter, type BrowseState, type FacetKey, type FacetResponse, type Loaded } from "@/lib/browse";
+import { browseHref, valueHref, type BrowseState, type FacetKey, type FacetResponse, type Loaded } from "@/lib/browse";
 import { FACET_ICON } from "./facets";
 import { useValueLabel } from "./filter-search";
 
 export type DirectoryGroup = { facet: FacetKey; result: Loaded<FacetResponse> };
 
 /**
- * A card for each kind of metadata. On a wide screen it lists names (choosing one adds it as a filter) with
- * a link to the rest; on a phone the whole card opens that kind's list. Kinds with nothing to offer are left out.
+ * A card for each kind of metadata. On a wide screen it lists names (each opens that value's page, keeping
+ * the chosen filters) with a link to the rest; on a phone the whole card opens that kind's list. Kinds with nothing to offer are left out.
  */
 export function BrowseDirectory({ state, groups }: { state: BrowseState; groups: DirectoryGroup[] }) {
   const t = useTranslations("browse");
@@ -41,7 +41,7 @@ export function BrowseDirectory({ state, groups }: { state: BrowseState; groups:
                       {/* Many links: fetched when chosen, not as they scroll into view. */}
                       <Link
                         prefetch={false}
-                        href={browseHref(withFilter(state, { facet, slug: v.slug }))}
+                        href={valueHref(state, facet, v.slug)}
                         aria-current={state.filters.some((f) => f.facet === facet && f.slug === v.slug) ? "true" : undefined}
                       >
                         {/* Names only: a card is a list to scan, so the "which language" tags are left to the pages. */}

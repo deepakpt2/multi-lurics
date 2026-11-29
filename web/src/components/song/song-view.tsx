@@ -53,7 +53,7 @@ export function SongInfo({
   title: React.ReactNode;
   /** The song's other own names, e.g. the one in its own language. */
   names?: React.ReactNode;
-  language: { label: string; name?: string };
+  language: { label: string; name?: React.ReactNode };
   rows: InfoRow[];
   hint: string;
   children?: React.ReactNode;

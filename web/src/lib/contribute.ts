@@ -97,8 +97,8 @@ const one = (q: Query, k: string) => (Array.isArray(q[k]) ? q[k]![0] : q[k])?.tr
 
 /**
  * What a page that links here already knows. `album=<id>&album_name=Kireedam`, `singer=<id>&singer_name=…`
- * (also composer, lyricist), or plain values for raga, deity, tag, category, form, religion and language.
- * Whatever is given is locked: adding a song to an album means that album, not another one.
+ * (also composer, lyricist), or plain values for raga, deity, tag, category, form, religion, language, year,
+ * source and occasions. What is given is locked: adding a song to an album means that album, not another one.
  */
 export function parsePrefill(q: Query): Prefill {
   const ref = (k: string): Chosen[] => {
@@ -111,7 +111,8 @@ export function parsePrefill(q: Query): Prefill {
     return v ? [{ name: v, locked: true }] : [];
   };
   const asked = one(q, "category");
-  const category = one(q, "form") || one(q, "religion") || one(q, "deity") ? "devotional" : SONG_TYPES.find((c) => c === asked);
+  const devotional = ["form", "religion", "deity", "source", "occasions"].some((k) => one(q, k));
+  const category = devotional ? "devotional" : SONG_TYPES.find((c) => c === asked);
   const found: Partial<Draft> = {
     category,
     language: one(q, "language"),
@@ -124,9 +125,13 @@ export function parsePrefill(q: Query): Prefill {
     tags: text("tag"),
     form: one(q, "form"),
     religion: one(q, "religion"),
+    year: one(q, "year"),
+    source: one(q, "source"),
+    occasions: one(q, "occasions"),
   };
   const values = Object.fromEntries(Object.entries(found).filter(([, v]) => v !== undefined && v.length > 0)) as Partial<Draft>;
-  return { values, locked: new Set(Object.keys(values) as DraftKey[]) };
+  // Occasions are a list typed in one box: the page's one is filled in, and others can be added.
+  return { values, locked: new Set((Object.keys(values) as DraftKey[]).filter((k) => k !== "occasions")) };
 }
 
 /** The address of the contribution form, pre-filled from a page's own metadata. */
@@ -282,6 +287,11 @@ export function prefillFor(facet: string, slug: string, name: string, id?: strin
       return contributeHref({ category: slug });
     case "language":
       return contributeHref({ language: slug });
+    case "year":
+    case "source":
+      return contributeHref({ [facet]: name });
+    case "occasion":
+      return contributeHref({ occasions: name });
     default:
       return contributeHref({});
   }

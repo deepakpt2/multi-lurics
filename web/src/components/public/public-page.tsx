@@ -3,8 +3,10 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
-import { decodeSlug, describe, fetchPage, jsonLd, pagePath, pageUrl, safeJson, siteUrl, type PublicPage, type Scope } from "@/lib/seo";
+import { breadcrumbLd, decodeSlug, describe, fetchPage, jsonLd, pagePath, pageUrl, safeJson, siteUrl, type PublicPage, type Scope } from "@/lib/seo";
 import { languageName } from "@/lib/language-name";
+import { itemHref, type FacetKey } from "@/lib/browse";
+import { Breadcrumbs } from "../breadcrumbs";
 import { Name } from "../localization/localized";
 import { ContributeButton } from "./contribute";
 import { WaitingLyrics } from "../lyrics/lyrics";
@@ -85,15 +87,29 @@ async function SongBody({ page: p, locale }: { page: PublicPage; locale: string 
   const tf = await getTranslations("fields");
   const here = songPath(p.canonical.slug);
   const by = (role: string) => p.credits.filter((c) => c.role === role);
-  const explore = (href: string, text: string, key = text) => (
-    <Link key={key} href={href} dir="auto">
-      {text}
-    </Link>
-  );
   const verbatim = (text: string) => (
     <span dir="auto" translate="no">
       {text}
     </span>
+  );
+  // A value of the song leads to the page of that value.
+  const pageOf = (facet: FacetKey, name?: string) => p.browse.find((b) => b.facet === facet && (name === undefined || b.name === name));
+  const value = (facet: FacetKey, text: React.ReactNode, name?: string) => {
+    const found = pageOf(facet, name);
+    return found ? (
+      <Link key={name ?? facet} href={itemHref(facet, found.slug)} dir="auto">
+        {text}
+      </Link>
+    ) : (
+      <span key={name ?? facet} dir="auto">
+        {text}
+      </span>
+    );
+  };
+  const coded = (facet: "category" | "religion" | "form", code: string, text: string) => (
+    <Link key={code} href={itemHref(facet, code)}>
+      {text}
+    </Link>
   );
   const rows: InfoRow[] = [
     ...(["singer", "lyricist", "composer"] as const).map((role) => ({
@@ -102,26 +118,21 @@ async function SongBody({ page: p, locale }: { page: PublicPage; locale: string 
     })),
     {
       label: p.category === "film" ? tf("film") : tf("album"),
-      values: p.album
-        ? [
-            <Link key="album" href={`/albums/${p.album.id}`}>
-              <SongName display={p.album.label} />
-            </Link>,
-          ]
-        : [],
+      values: p.album ? [value("album", <SongName display={p.album.label} />)] : [],
     },
-    { label: tf("year"), values: p.year != null ? [p.year] : [] },
-    { label: tf("category"), values: p.category ? [explore(`/browse/category/${p.category}`, tr(`songCategories.${p.category as "film"}`))] : [] },
-    { label: tf("religion"), values: p.religion ? [explore(`/browse/religion/${p.religion}`, tr(`religions.${p.religion as "hindu"}`))] : [] },
-    { label: tf("deity"), values: p.deity ? [explore(`/songs?deity=${encodeURIComponent(p.deity)}`, p.deity)] : [] },
-    { label: tf("devotional_form"), values: p.devotional_form ? [explore(`/browse/form/${p.devotional_form}`, tr(`devotionalForms.${p.devotional_form as "bhajan"}`))] : [] },
-    { label: tf("source_work"), values: p.source_work ? [verbatim(p.source_work)] : [] },
-    { label: tf("occasions"), values: p.occasions.map(verbatim) },
-    { label: tf("raga"), values: p.raga ? [explore(`/songs?raga=${encodeURIComponent(p.raga)}`, p.raga)] : [] },
-    { label: tf("tags"), values: p.tags.map((tag) => explore(`/songs?tag=${encodeURIComponent(tag)}`, tag)) },
+    { label: tf("year"), values: p.year != null ? [value("year", p.year)] : [] },
+    { label: tf("category"), values: p.category ? [coded("category", p.category, tr(`songCategories.${p.category as "film"}`))] : [] },
+    { label: tf("religion"), values: p.religion ? [coded("religion", p.religion, tr(`religions.${p.religion as "hindu"}`))] : [] },
+    { label: tf("deity"), values: p.deity ? [value("deity", verbatim(p.deity))] : [] },
+    { label: tf("devotional_form"), values: p.devotional_form ? [coded("form", p.devotional_form, tr(`devotionalForms.${p.devotional_form as "bhajan"}`))] : [] },
+    { label: tf("source_work"), values: p.source_work ? [value("source", verbatim(p.source_work))] : [] },
+    { label: tf("occasions"), values: p.occasions.map((o) => value("occasion", verbatim(o), o)) },
+    { label: tf("raga"), values: p.raga ? [value("raga", verbatim(p.raga))] : [] },
+    { label: tf("tags"), values: p.tags.map((tag) => value("tag", verbatim(tag), tag)) },
   ];
   const lead = by("lyricist")[0] ?? by("singer")[0] ?? by("composer")[0];
   const sources: PictureSource[] = [
+    { type: "song" as const, id: p.id, name: p.title.text },
     ...(p.album ? [{ type: "album" as const, id: p.album.id, name: p.album.label.text }] : []),
     ...by("singer").map((c) => ({ type: "artist" as const, id: c.artist.id, name: c.artist.label.text })),
   ];
@@ -142,7 +153,7 @@ async function SongBody({ page: p, locale }: { page: PublicPage; locale: string 
               </p>
             ) : undefined
           }
-          language={{ label: tv("originalLanguage"), name: p.language ? languageName(p.language, locale) : undefined }}
+          language={{ label: tv("originalLanguage"), name: p.language ? value("language", languageName(p.language, locale)) : undefined }}
           rows={rows}
           hint={tv("hint")}
         >
@@ -228,8 +239,22 @@ async function SongBody({ page: p, locale }: { page: PublicPage; locale: string 
       ),
     },
   ];
+  const album = p.album ? pageOf("album") : undefined;
+  const tc = await getTranslations("breadcrumbs");
+  const tb = await getTranslations("browse.facets");
+  const crumbs = [
+    { label: tc("browse"), href: "/browse" },
+    ...(p.album && album
+      ? [
+          { label: tb("album"), href: "/browse/album" },
+          { label: <SongName display={p.album.label} />, href: itemHref("album", album.slug) },
+        ]
+      : []),
+    { label: <SongName display={p.title} /> },
+  ];
   return (
     <>
+      <Breadcrumbs items={crumbs} />
       <SongHero
         title={<Name display={p.title} />}
         subtitle={[lead && <SongName key="by" display={lead.artist.label} />, p.category && tr(`songCategories.${p.category as "film"}`)]}
@@ -262,8 +287,11 @@ async function ArtistBody({ page: p }: { page: PublicPage }) {
   const t = await getTranslations("public");
   const tr = await getTranslations("catalogue");
   const others = p.alternates.filter((a) => a.locale !== p.locale);
+  const tc = await getTranslations("breadcrumbs");
+  const tb = await getTranslations("browse.facets");
   return (
     <>
+      <Breadcrumbs items={[{ label: tc("browse"), href: "/browse" }, { label: tb("artist"), href: "/browse/artist" }, { label: <SongName display={p.title} /> }]} />
       <SongHero title={<SongName display={p.title} />} subtitle={[p.year, p.detail]} />
       <PageStats kind="artist" id={p.id} lyricIds={[]} />
       <p className="page-actions">
@@ -303,9 +331,26 @@ export function publicPage(scope: Scope) {
   return async function Page({ params }: { params: Params }) {
     const { locale, page: p } = await load(scope, params);
     setRequestLocale(locale);
+    const tc = await getTranslations("breadcrumbs");
+    const tb = await getTranslations("browse.facets");
+    const album = scope === "song" ? p.browse.find((b) => b.facet === "album") : undefined;
+    // The same trail the page shows, for search engines.
+    const trail: [string, string][] = [
+      [tc("home"), ""],
+      [tc("browse"), "/browse"],
+      ...(p.album && album
+        ? ([
+            [tb("album"), "/browse/album"],
+            [p.album.label.text, itemHref("album", album.slug)],
+          ] as [string, string][])
+        : []),
+      ...(scope === "artist" ? ([[tb("artist"), "/browse/artist"]] as [string, string][]) : []),
+      [p.title.text, pagePath(p.canonical, scope).slice(p.canonical.locale.length + 1)],
+    ];
     return (
       <article className="song-page">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJson(jsonLd(p)) }} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJson(breadcrumbLd(p.canonical.locale, trail)) }} />
         {scope === "song" ? <SongBody page={p} locale={locale} /> : <ArtistBody page={p} />}
       </article>
     );

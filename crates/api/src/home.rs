@@ -25,7 +25,7 @@ pub struct HomeItem {
     pub page: Option<BrowsePageRef>,
     /// Browse slug of an album or artist (`/browse?album=<slug>`).
     pub slug: Option<String>,
-    /// Public image (albums and artists): `/api/v1/media/{image_id}/{width}`.
+    /// Public image, of a song itself, an album or an artist: `/api/v1/media/{image_id}/{width}`.
     pub image_id: Option<Uuid>,
     /// Singers and albums of a song; each filters browse by that value.
     pub singers: Vec<BrowseRef>,

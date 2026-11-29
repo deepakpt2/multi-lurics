@@ -82,6 +82,7 @@ export function MetadataPage({
 }) {
   const t = useTranslations("browse");
   const tc = useTranslations("catalogue");
+  const tb = useTranslations("breadcrumbs");
   const label = useValueLabel();
   const Icon = FACET_ICON[facet];
   const data = result.ok ? result.data : null;
@@ -112,7 +113,14 @@ export function MetadataPage({
 
   return (
     <article className="meta-page browse-shell">
-      <BrowseHero lead={filter ? (
+      <BrowseHero
+        crumbs={[
+          { label: tb("browse"), href: "/browse" },
+          { label: t(`facets.${facet}`), href: `/browse/${facet}` },
+          { label: <bdi translate="no">{name}</bdi>, href: path },
+          ...(narrowed ? [{ label: tb("filtered") }] : []),
+        ]}
+        lead={filter ? (
         <div className="meta-hero">
           {imageType ? (
             <EntityImage type={imageType} id={filter.id ?? undefined} imageId={filter.image_id} name={name} size={120} />
@@ -123,9 +131,8 @@ export function MetadataPage({
           )}
           <div>
             <p className="muted small">{t(`facets.${facet}`)}</p>
-            <h1>
-              <Name display={{ ...filter.label, text: name }} />
-            </h1>
+            {/* A name (of a person, album, raga…) may be in another language; a year or a code is just itself. */}
+            <h1>{filter.id ? <Name display={{ ...filter.label, text: name }} /> : <bdi translate="no">{name}</bdi>}</h1>
             {facts.length > 0 && <p className="muted">{facts.join(" · ")}</p>}
             {!narrowed && <p className="muted">{t("item.songs", { count: data?.total ?? 0 })}</p>}
             <p className="page-actions">

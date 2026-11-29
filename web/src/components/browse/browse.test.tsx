@@ -202,7 +202,7 @@ describe("searching as filtering", () => {
     const box = screen.getByRole("combobox", { name: "Search lyrics, songs, artists and albums" });
     await userEvent.type(box, "yesu");
     await userEvent.click(await screen.findByRole("option", { name: /Singer/ }));
-    expect(push).toHaveBeenLastCalledWith("/browse?singer=yesudas");
+    expect(push).toHaveBeenLastCalledWith("/browse/singer/yesudas");
     await userEvent.type(box, "al pha{Enter}");
     expect(push).toHaveBeenLastCalledWith("/search?q=al%20pha");
     expect(box).toHaveValue("");
@@ -222,7 +222,7 @@ describe("browse page", () => {
     expect(screen.getByRole("heading", { name: "1 song" })).toBeInTheDocument();
   });
 
-  it("has a card for each kind of metadata; a name adds a filter and the card leads to the whole list", () => {
+  it("has a card for each kind of metadata; a name opens its page and the card leads to the whole list", () => {
     const group = (facet: "singer" | "album" | "raga", names: string[], total = names.length) => ({
       facet,
       result: { ok: true as const, data: { facet, items: names.map((n) => ({ slug: n.toLowerCase(), label: disp(n), songs: 1 })), page: 1, page_size: 18, total, total_pages: 1, filters: [] } as unknown as FacetResponse },
@@ -230,8 +230,9 @@ describe("browse page", () => {
     renderIntl(<BrowseView state={state("album=x&text=rain")} result={{ ok: true, data: songs() }} directory={[group("singer", ["Chithra", "Yesudas"], 40), group("album", ["Y"]), group("raga", [])]} />);
     const nav = screen.getByRole("navigation", { name: "Browse by" });
     expect(within(nav).getByRole("link", { name: "Singers (A–Z)" })).toHaveAttribute("href", "/browse/singer?album=x&text=rain");
-    expect(within(nav).getByRole("link", { name: "Chithra" })).toHaveAttribute("href", "/browse?album=x&singer=chithra&text=rain");
-    expect(within(nav).getByRole("link", { name: "Y" })).toHaveAttribute("href", "/browse?album=x&album=y&text=rain");
+    expect(within(nav).getByRole("link", { name: "Chithra" })).toHaveAttribute("href", "/browse/singer/chithra?album=x&text=rain");
+    // A song is on one album, so another album takes the chosen one's place.
+    expect(within(nav).getByRole("link", { name: "Y" })).toHaveAttribute("href", "/browse/album/y?text=rain");
     expect(within(nav).getByRole("link", { name: "See all 40" })).toBeInTheDocument();
     expect(within(nav).queryByRole("link", { name: "Ragas (A–Z)" })).toBeNull();
     // With filters chosen the songs come before the cards.
@@ -247,7 +248,7 @@ describe("browse page", () => {
     renderIntl(<BrowseView state={state("singer=yesudas&page=2")} result={{ ok: true, data: songs({ page: 2, total: 41, total_pages: 3 }) }} />);
     const nav = screen.getByRole("navigation", { name: "Pagination" });
     expect(within(nav).getByRole("link", { name: "Page 3" })).toHaveAttribute("href", "/browse?singer=yesudas&page=3");
-    expect(within(nav).getByRole("link", { name: "Previous" })).toHaveAttribute("href", "/browse?singer=yesudas");
+    expect(within(nav).getByRole("link", { name: "Previous" })).toHaveAttribute("href", "/browse/singer/yesudas");
     expect(within(nav).getByRole("link", { name: "Page 2" })).toHaveAttribute("aria-current", "page");
     await userEvent.click(within(screen.getByRole("radiogroup", { name: "Per page" })).getByRole("radio", { name: "50" }));
     expect(push).toHaveBeenLastCalledWith("/browse?singer=yesudas&page_size=50");
@@ -272,6 +273,25 @@ describe("browse page", () => {
   });
 });
 
+describe("breadcrumbs", () => {
+  const trail = () =>
+    within(screen.getByRole("navigation", { name: "Breadcrumb" }))
+      .getAllByRole("listitem")
+      .map((li) => [li.textContent, li.querySelector("a")?.getAttribute("href") ?? null]);
+
+  it("show where each browse page is, the last step never a link", () => {
+    renderIntl(<BrowseView state={state("")} result={{ ok: true, data: songs() }} />);
+    expect(trail()).toEqual([["Home", "/"], ["Browse", null]]);
+    cleanup();
+    renderIntl(<BrowseView state={state("singer=a&raga=b")} result={{ ok: true, data: songs() }} />);
+    expect(trail()).toEqual([["Home", "/"], ["Browse", "/browse"], ["Filtered songs", null]]);
+    cleanup();
+    renderIntl(<FacetList facet="year" state={state("")} q="" result={{ ok: false, status: 500 }} />);
+    expect(trail()).toEqual([["Home", "/"], ["Browse", "/browse"], ["Years", null]]);
+    expect(screen.getByRole("link", { name: "Browse" })).toBeInTheDocument();
+  });
+});
+
 describe("metadata page", () => {
   const facet = (over: Partial<FacetResponse> = {}): FacetResponse =>
     ({ facet: "singer", items: [{ slug: "yesudas", label: disp("Yesudas"), songs: 2 }], page: 1, page_size: 20, total: 1, total_pages: 1, filters: [], ...over }) as FacetResponse;
@@ -279,9 +299,9 @@ describe("metadata page", () => {
   it("lists values; each opens the songs that have it, on top of the chosen filters", () => {
     renderIntl(<FacetList facet="singer" state={state("album=x")} q="" result={{ ok: true, data: facet() }} />);
     expect(screen.getByRole("heading", { name: /Browse Singers/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Yesudas" })).toHaveAttribute("href", "/browse?album=x&singer=yesudas");
+    expect(screen.getByRole("link", { name: "Yesudas" })).toHaveAttribute("href", "/browse/singer/yesudas?album=x");
     expect(screen.getByText("2 songs")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "All songs" })).toHaveAttribute("href", "/browse?album=x");
+    expect(screen.getByRole("link", { name: "All songs" })).toHaveAttribute("href", "/browse/album/x");
   });
 
   it("shows a song type by its name, not its code", () => {

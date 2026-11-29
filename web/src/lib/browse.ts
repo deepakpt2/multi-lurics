@@ -9,7 +9,7 @@ export type Suggestion = components["schemas"]["BrowseSuggestion"];
 
 /** Every kind of metadata, in the order they are offered. The generated `Facet` type forces this list to stay complete. */
 export const FACET_KEYS = [
-  "album", "artist", "singer", "lyricist", "composer", "raga", "deity", "religion", "category", "form", "language", "tag",
+  "album", "artist", "singer", "lyricist", "composer", "year", "raga", "deity", "religion", "category", "form", "occasion", "source", "language", "tag",
 ] as const satisfies readonly FacetKey[];
 type Missing = Exclude<FacetKey, (typeof FACET_KEYS)[number]>;
 const _complete: Missing extends never ? true : never = true;
@@ -20,8 +20,8 @@ export const isFacet = (s: string): s is FacetKey => (FACET_KEYS as readonly str
 export const PAGE_SIZES = [10, 20, 50] as const;
 export const DEFAULT_PAGE_SIZE = 20;
 
-/** Kinds a song has only one of: two values mean either one (people and tags mean both). */
-export const SINGLE: ReadonlySet<FacetKey> = new Set<FacetKey>(["album", "raga", "deity", "religion", "category", "form", "language"]);
+/** Kinds a song has only one of: two values mean either one (people, tags and occasions mean both). */
+export const SINGLE: ReadonlySet<FacetKey> = new Set<FacetKey>(["album", "raga", "deity", "religion", "category", "form", "language", "year", "source"]);
 /** The most word filters the API accepts. */
 export const MAX_TEXTS = 5;
 
@@ -73,13 +73,29 @@ export function toQuery(s: Partial<BrowseState> & Pick<BrowseState, "filters">, 
   return q.toString();
 }
 
-export const browseHref = (s: Partial<BrowseState> & Pick<BrowseState, "filters">, path = "/browse", extra: Record<string, string> = {}) => {
+/** One value and nothing else (no words, page, size or order): that is the value's own page. */
+export const loneValue = (s: Partial<BrowseState> & Pick<BrowseState, "filters">): Selected | undefined =>
+  s.filters.length === 1 && toQuery(s) === toQuery({ filters: s.filters }) ? s.filters[0] : undefined;
+
+/** The address of a state. On `/browse`, a lone value goes to its own page instead of a query string. */
+export const browseHref = (s: Partial<BrowseState> & Pick<BrowseState, "filters">, path = "/browse", extra: Record<string, string> = {}): string => {
   const q = toQuery(s, extra);
+  const lone = path === "/browse" && q === toQuery(s) ? loneValue(s) : undefined;
+  if (lone) return itemHref(lone.facet, lone.slug);
   return q ? `${path}?${q}` : path;
 };
 
 /** The address of one value's page: a singer, a film (album), a raga… with its songs grouped by album. */
 export const itemHref = (facet: FacetKey, slug: string) => `/browse/${facet}/${encodeURIComponent(slug)}`;
+
+/**
+ * Where choosing a value in a list leads: its own page, keeping what else is chosen. Another value of
+ * the same kind is replaced when a song has only one of that kind.
+ */
+export function valueHref(s: Partial<BrowseState> & Pick<BrowseState, "filters">, facet: FacetKey, slug: string): string {
+  const filters = s.filters.filter((f) => f.facet !== facet || (!SINGLE.has(facet) && f.slug !== slug));
+  return browseHref({ filters, texts: s.texts }, itemHref(facet, slug));
+}
 
 /** Adds a filter (page back to 1). Choosing something already chosen changes nothing. */
 export function withFilter(s: BrowseState, f: Selected): BrowseState {

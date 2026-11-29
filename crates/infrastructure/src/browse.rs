@@ -34,6 +34,12 @@ pub enum Facet {
     /// A language the song's published lyrics exist in.
     Language,
     Tag,
+    /// The year the song is from.
+    Year,
+    /// A festival or time a devotional piece is sung at.
+    Occasion,
+    /// The text a devotional piece comes from.
+    Source,
 }
 
 /// How a facet's values are identified.
@@ -49,7 +55,7 @@ pub const RELIGIONS: [&str; 7] = ["hindu", "sikh", "buddhist", "jain", "christia
 pub const CATEGORIES: [&str; 3] = domain::catalogue::CATEGORIES;
 
 impl Facet {
-    pub const ALL: [Facet; 12] = [
+    pub const ALL: [Facet; 15] = [
         Self::Artist,
         Self::Singer,
         Self::Lyricist,
@@ -62,6 +68,9 @@ impl Facet {
         Self::Form,
         Self::Language,
         Self::Tag,
+        Self::Year,
+        Self::Occasion,
+        Self::Source,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -78,6 +87,9 @@ impl Facet {
             Self::Form => "form",
             Self::Language => "language",
             Self::Tag => "tag",
+            Self::Year => "year",
+            Self::Occasion => "occasion",
+            Self::Source => "source",
         }
     }
 
@@ -97,11 +109,11 @@ impl Facet {
     }
 
     /// Whether a song has at most one value of this kind. Asking for two such values means either; for
-    /// the others (people, tags) it means a song that has both.
+    /// the others (people, tags, occasions) it means a song that has both.
     pub fn single(self) -> bool {
         !matches!(
             self,
-            Self::Artist | Self::Singer | Self::Lyricist | Self::Composer | Self::Tag
+            Self::Artist | Self::Singer | Self::Lyricist | Self::Composer | Self::Tag | Self::Occasion
         )
     }
 
@@ -128,6 +140,19 @@ impl Facet {
                  WHERE c.devotional_form IS NOT NULL"
             }
             Self::Tag => "SELECT song_id AS song, tag_id AS v FROM song_tags",
+            Self::Year => {
+                "SELECT c.id AS song, c.year::text AS v, c.year::text AS label FROM songs c WHERE c.year IS NOT NULL"
+            }
+            // Occasions and sources are words typed on the song: spellings that differ only in case,
+            // accents or punctuation are one value, addressed by those words joined with dashes.
+            Self::Occasion => {
+                "SELECT c.id AS song, replace(normalize(lyrics_search_key(o), NFC), ' ', '-') AS v, o AS label
+                 FROM songs c CROSS JOIN LATERAL unnest(c.occasions) o WHERE lyrics_search_key(o) <> ''"
+            }
+            Self::Source => {
+                "SELECT c.id AS song, replace(normalize(lyrics_search_key(c.source_work), NFC), ' ', '-') AS v, c.source_work AS label
+                 FROM songs c WHERE lyrics_search_key(c.source_work) <> ''"
+            }
             // The language the song is sung in, not the languages its lyrics have been translated into.
             Self::Language => {
                 "SELECT c.id AS song, lower(l.iso639_3) AS v, coalesce(l.endonym, l.name_en) AS label
@@ -405,7 +430,8 @@ pub async fn sync_slug(conn: &mut PgConnection, entity_type: &str, id: Uuid) -> 
 
 // ---------- labels for resolved filters ----------
 
-/// Display label of a text value, or `None` when no song carries it.
+/// Display label of a text value, or `None` when there is no such value. A year, occasion or source
+/// exists only while a published song carries it.
 pub async fn text_label(conn: &mut PgConnection, facet: Facet, v: &str) -> Res<Option<String>> {
     let sql = match facet {
         Facet::Religion | Facet::Category | Facet::Form => {
@@ -415,6 +441,15 @@ pub async fn text_label(conn: &mut PgConnection, facet: Facet, v: &str) -> Res<O
                 .then(|| v.to_owned()));
         }
         Facet::Language => "SELECT coalesce(endonym, name_en) FROM languages WHERE lower(iso639_3) = $1",
+        Facet::Year | Facet::Occasion | Facet::Source => {
+            let mut qb = QueryBuilder::new("SELECT min(l.label) FROM (");
+            qb.push(facet.links())
+                .push(") l JOIN songs c ON c.id = l.song WHERE l.v = ")
+                .push_bind(v.to_owned())
+                .push(" AND ")
+                .push(PUBLISHED);
+            return qb.build_query_scalar::<Option<String>>().fetch_one(conn).await;
+        }
         _ => return Ok(None),
     };
     sqlx::query_scalar(sql).bind(v).fetch_optional(conn).await
@@ -623,7 +658,8 @@ pub async fn list_entities(
     qb.build_query_as().fetch_all(conn).await
 }
 
-/// Values of a text facet (raga, deity, religion, category, language, tag) on songs that match the filters.
+/// Values of a text facet (religion, category, form, language, year, occasion, source) on songs that match
+/// the filters.
 pub async fn list_values(
     conn: &mut PgConnection,
     facet: Facet,
@@ -648,10 +684,15 @@ pub async fn list_values(
             .push_bind(format!("{}%", q.trim().to_lowercase().replace(['%', '_', '\\'], "")))
             .push(")");
     }
-    qb.push(" GROUP BY l.v) t ORDER BY lower(label), v LIMIT ")
-        .push_bind(limit)
-        .push(" OFFSET ")
-        .push_bind(offset);
+    // Names run from A to Z; years from the latest.
+    qb.push(if facet == Facet::Year {
+        " GROUP BY l.v) t ORDER BY v DESC LIMIT "
+    } else {
+        " GROUP BY l.v) t ORDER BY lower(label), v LIMIT "
+    })
+    .push_bind(limit)
+    .push(" OFFSET ")
+    .push_bind(offset);
     qb.build_query_as().fetch_all(conn).await
 }
 
@@ -806,7 +847,7 @@ pub struct ValueHit {
     pub songs: i64,
 }
 
-/// Text-valued metadata (raga, deity, language, religion, category) whose name starts a word of `q`,
+/// Text-valued metadata (religion, category, form, language, year, occasion, source) matching `q`,
 /// that occurs on a published song matching the filters.
 pub async fn suggest_values(conn: &mut PgConnection, q: &str, filters: &[Filter], per_kind: i64) -> Res<Vec<ValueHit>> {
     let lower = q.trim().to_lowercase();
@@ -845,9 +886,108 @@ pub async fn suggest_values(conn: &mut PgConnection, q: &str, filters: &[Filter]
         .push(") || '%' OR lyrics_search_key(coalesce(l.endonym, '')) LIKE lyrics_search_key(")
         .push_bind(q.to_owned())
         .push(") || '%' OR lower(l.iso639_3) = ")
-        .push_bind(lower)
+        .push_bind(lower.clone())
         .push(")");
     push_filters_except(&mut qb, filters, Some(Facet::Language));
     qb.push(format!(" GROUP BY 2 ORDER BY 4 DESC LIMIT {per_kind})"));
+    // Years by their first digits (two at least); occasions and sources by the start of a word.
+    let digits = lower.len() >= 2 && lower.chars().all(|c| c.is_ascii_digit());
+    for facet in [Facet::Year, Facet::Occasion, Facet::Source] {
+        if facet == Facet::Year && !digits {
+            continue;
+        }
+        qb.push(format!(
+            " UNION ALL (SELECT '{}', l.v, min(l.label), count(DISTINCT c.id)::bigint FROM (",
+            facet.as_str()
+        ))
+        .push(facet.links())
+        .push(") l JOIN songs c ON c.id = l.song WHERE ")
+        .push(PUBLISHED);
+        if facet == Facet::Year {
+            qb.push(" AND l.v LIKE ").push_bind(format!("{lower}%"));
+        } else {
+            qb.push(" AND lyrics_search_key(")
+                .push_bind(q.to_owned())
+                .push(") <> '' AND (lyrics_search_key(l.label) LIKE lyrics_search_key(")
+                .push_bind(q.to_owned())
+                .push(") || '%' OR lyrics_search_key(l.label) LIKE '% ' || lyrics_search_key(")
+                .push_bind(q.to_owned())
+                .push(") || '%')");
+        }
+        push_filters_except(&mut qb, filters, Some(facet));
+        qb.push(format!(" GROUP BY l.v ORDER BY 4 DESC, 2 LIMIT {per_kind})"));
+    }
+    qb.build_query_as().fetch_all(conn).await
+}
+
+// ---------- a song's values, and every value there is ----------
+
+/// The values of a text facet that one song has, each with the words it is written in.
+pub async fn text_values_of(conn: &mut PgConnection, facet: Facet, song: Uuid) -> Res<Vec<(String, String)>> {
+    let mut qb = QueryBuilder::new("SELECT l.v, l.label FROM (");
+    qb.push(facet.links()).push(") l WHERE l.song = ").push_bind(song);
+    qb.build_query_as().fetch_all(conn).await
+}
+
+/// The entities of one kind that one song has, each with its stored name.
+pub async fn entity_values_of(conn: &mut PgConnection, facet: Facet, song: Uuid) -> Res<Vec<(Uuid, String)>> {
+    let (table, name) = match facet.kind() {
+        Kind::Entity("album") => ("albums", "e.title"),
+        Kind::Entity("raga") => ("ragas", "e.name"),
+        Kind::Entity("deity") => ("deities", "e.name"),
+        Kind::Entity("tag") => ("tags", "e.name"),
+        Kind::Entity(_) => ("artists", "e.name"),
+        Kind::Text => return Ok(Vec::new()),
+    };
+    let mut qb = QueryBuilder::new(format!("SELECT e.id, {name} FROM ("));
+    qb.push(facet.links())
+        .push(format!(") l JOIN {table} e ON e.id = l.v WHERE l.song = "))
+        .push_bind(song);
+    qb.build_query_as().fetch_all(conn).await
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct IndexRow {
+    pub facet: String,
+    /// An entity's id (as text) or the text value.
+    pub value: String,
+    pub lastmod: chrono::DateTime<chrono::Utc>,
+}
+
+/// Every value at least one published song has, as one query body: `(facet, value, lastmod)`.
+fn push_index(qb: &mut QueryBuilder<'_, Postgres>) {
+    for (i, facet) in Facet::ALL.into_iter().enumerate() {
+        if i > 0 {
+            qb.push(" UNION ALL ");
+        }
+        qb.push(format!(
+            "SELECT '{}'::text AS facet, l.v::text AS value, max(greatest(c.updated_at,
+                (SELECT max(k.updated_at) FROM contributions k
+                  WHERE k.song_id = c.id AND k.published_revision_id IS NOT NULL))) AS lastmod
+             FROM (",
+            facet.as_str()
+        ))
+        .push(facet.links())
+        .push(") l JOIN songs c ON c.id = l.song WHERE ")
+        .push(PUBLISHED)
+        .push(" GROUP BY l.v");
+    }
+}
+
+pub async fn index_count(conn: &mut PgConnection) -> Res<i64> {
+    let mut qb = QueryBuilder::new("SELECT count(*) FROM (");
+    push_index(&mut qb);
+    qb.push(") i");
+    qb.build_query_scalar().fetch_one(conn).await
+}
+
+/// A stable page of those values: ordered by kind then value, so pages never overlap.
+pub async fn index_page(conn: &mut PgConnection, offset: i64, limit: i64) -> Res<Vec<IndexRow>> {
+    let mut qb = QueryBuilder::new("SELECT facet, value, lastmod FROM (");
+    push_index(&mut qb);
+    qb.push(") i ORDER BY facet, value OFFSET ")
+        .push_bind(offset)
+        .push(" LIMIT ")
+        .push_bind(limit);
     qb.build_query_as().fetch_all(conn).await
 }

@@ -51,7 +51,7 @@ function ItemRow({ section, item, onUnpick }: { section: SectionKey; item: Item;
   const isSong = section.endsWith("songs") || section === "editors_picks";
   const isAlbum = section.endsWith("albums");
   const title = <Name display={item.title} />;
-  // A song has no picture of its own: its album's (or film's), else a singer's, as on the song page.
+  // A song shows its own picture, else its album's (or film's), else a singer's, as on the song page.
   const albumArt = item.albums.find((a) => a.image_id)?.image_id;
   const singerArt = item.singers.find((s) => s.image_id)?.image_id;
   return (
@@ -60,7 +60,12 @@ function ItemRow({ section, item, onUnpick }: { section: SectionKey; item: Item;
         {item.rank}
       </span>
       {isSong ? (
-        <EntityImage type={!albumArt && singerArt ? "artist" : "album"} imageId={albumArt ?? singerArt} name={item.title.text} size={48} />
+        <EntityImage
+          type={item.image_id ? "song" : !albumArt && singerArt ? "artist" : "album"}
+          imageId={item.image_id ?? albumArt ?? singerArt}
+          name={item.title.text}
+          size={48}
+        />
       ) : (
         <EntityImage type={isAlbum ? "album" : "artist"} id={item.id} imageId={item.image_id} name={item.title.text} size={48} />
       )}

@@ -152,6 +152,7 @@ pub async fn home(app: &App, lang: Option<&str>) -> Result<Home, AppError> {
                             let c = cards_by_id.get(&r.entity_id)?;
                             Item {
                                 page: c.page.clone(),
+                                image: c.image,
                                 singers: c.singers.clone(),
                                 albums: c.albums.clone(),
                                 ..base(c.title.clone())

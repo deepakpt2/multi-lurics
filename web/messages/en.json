@@ -578,6 +578,7 @@
   },
   "entities": {
     "types": {
+      "song": "song",
       "artist": "artist",
       "album": "album",
       "language": "language",
@@ -1169,7 +1170,10 @@
       "language": "Language",
       "tag": "Tag",
       "song": "Song",
-      "form": "Form"
+      "form": "Form",
+      "year": "Year",
+      "occasion": "Occasion",
+      "source": "Source"
     },
     "facets": {
       "album": "Albums",
@@ -1183,7 +1187,10 @@
       "category": "Types",
       "language": "Languages",
       "tag": "Tags",
-      "form": "Forms"
+      "form": "Forms",
+      "year": "Years",
+      "occasion": "Occasions",
+      "source": "Sources"
     },
     "search": {
       "label": "Search songs, singers, albums and more",
@@ -1242,14 +1249,17 @@
       "noMatch": "Nothing matches “{q}”.",
       "songs": "{count, plural, one {# song} other {# songs}}",
       "inContext": "Showing only {facets} that fit the chosen filters.",
-      "allSongs": "All songs"
+      "allSongs": "All songs",
+      "description": "Song lyrics listed by {facets}."
     },
     "errorTitle": "Could not load the list",
     "item": {
       "songs": "{count, plural, one {# song} other {# songs}}",
       "empty": "No songs with a published lyric yet.",
       "noAlbum": "Not on an album",
-      "addSong": "Add a song here"
+      "addSong": "Add a song here",
+      "pageTitle": "{facet, select, singer {Songs sung by {name}} lyricist {Songs written by {name}} composer {Songs composed by {name}} raga {Songs in raga {name}} year {Songs from {name}} occasion {Songs for {name}} source {Songs from {name}} category {{name}: song lyrics} language {{name} song lyrics} other {{name} songs and lyrics}}",
+      "pageDescription": "{title}. {count, plural, one {# song} other {# songs}} with lyrics."
     },
     "directory": {
       "title": "Browse by",
@@ -1258,6 +1268,9 @@
     }
   },
   "images": {
+    "target": "Which photo?",
+    "forSong": "This song only",
+    "forAlbum": "The album or film “{name}”, shown for its songs that have no photo of their own",
     "placeholder": "No photo of {name} yet",
     "add": "Add a photo of {name}",
     "change": "Suggest a different photo of {name}",
@@ -1786,5 +1799,11 @@
     "progress": "Working on {n} of {total}…",
     "outcome": "Done: {done} of {total}.",
     "preview": "Preview"
+  },
+  "breadcrumbs": {
+    "label": "Breadcrumb",
+    "home": "Home",
+    "browse": "Browse",
+    "filtered": "Filtered songs"
   }
 }

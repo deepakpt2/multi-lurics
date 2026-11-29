@@ -87,6 +87,15 @@ pub struct PageAlbum {
     pub label: Display,
 }
 
+/// One metadata value of a song and its page: `/{locale}/browse/{facet}/{slug}`.
+#[derive(Serialize, ToSchema)]
+pub struct PageValue {
+    pub facet: crate::browse::BrowseFacet,
+    /// The value as stored: an entity's name, or the words on the song.
+    pub name: String,
+    pub slug: String,
+}
+
 #[derive(Serialize, ToSchema)]
 pub struct PublicPage {
     /// `song` or `artist`.
@@ -128,6 +137,9 @@ pub struct PublicPage {
     pub occasions: Vec<String>,
     /// Song only: the YouTube video id. The page builds the embed address from it.
     pub youtube_id: Option<String>,
+    /// Song only: the browse page of each metadata value it has (album, raga, deity, tags, year,
+    /// occasions, source and language).
+    pub browse: Vec<PageValue>,
     /// Song only: songs that share an album, singer, deity, raga, composer, tag or form with this one.
     pub related: Vec<PageRelated>,
     pub credits: Vec<PageCredit>,
@@ -166,6 +178,15 @@ impl From<uc::Page> for PublicPage {
             source_work: p.source_work,
             occasions: p.occasions,
             youtube_id: p.youtube_id,
+            browse: p
+                .browse
+                .into_iter()
+                .map(|v| PageValue {
+                    facet: v.facet.into(),
+                    name: v.name,
+                    slug: v.slug,
+                })
+                .collect(),
             related: p
                 .related
                 .into_iter()

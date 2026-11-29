@@ -1,19 +1,41 @@
-import { fetchSitemap, pageUrl, xmlEscape } from "@/lib/seo";
+import { offeredLocales, routing } from "@/i18n/routing";
+import { itemHref } from "@/lib/browse";
+import { fetchBrowseIndex, fetchSitemap, localeAlternates, pageUrl, xmlEscape } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
+const link = (hreflang: string, href: string) => `<xhtml:link rel="alternate" hreflang="${xmlEscape(hreflang)}" href="${xmlEscape(href)}"/>`;
+const entry = (loc: string, alternates: string[], lastmod?: string) =>
+  `  <url><loc>${xmlEscape(loc)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}${alternates.join("")}</url>`;
 
-/** One sitemap file: each public page once, at its canonical URL, with `hreflang` alternates for the locales that have content. */
+/** Songs and artists: each public page once, at its canonical URL, with `hreflang` alternates for the locales that have content. */
+async function songsAndArtists(page: number) {
+  const { items } = await fetchSitemap(page);
+  return items.map((i) => {
+    const alt = i.alternates.map((a) => link(a.locale, pageUrl(a, i.scope)));
+    alt.push(link("x-default", pageUrl(i.canonical, i.scope)));
+    return entry(pageUrl(i.canonical, i.scope), alt, i.lastmod);
+  });
+}
+
+/** Browse pages: every metadata value with a published song, each once per offered language; the first file also lists the kinds. */
+async function browsePages(page: number) {
+  const { items } = await fetchBrowseIndex(page);
+  const pages = (path: string, lastmod?: string) => {
+    const { languages } = localeAlternates(routing.defaultLocale, path);
+    const alt = Object.entries(languages).map(([l, href]) => link(l, href));
+    return offeredLocales.map((l) => entry(localeAlternates(l, path).canonical, alt, lastmod));
+  };
+  const kinds = page === 0 && items.length > 0 ? ["/browse", ...[...new Set(items.map((i) => i.facet))].map((f) => `/browse/${f}`)] : [];
+  return [...kinds.flatMap((path) => pages(path)), ...items.flatMap((i) => pages(itemHref(i.facet, i.slug), i.lastmod))];
+}
+
+/** One sitemap file: `{n}.xml` for songs and artists, `browse-{n}.xml` for browse pages. */
 export async function GET(_req: Request, { params }: { params: Promise<{ file: string }> }) {
   const { file } = await params;
-  const m = /^(\d{1,6})\.xml$/.exec(file);
+  const m = /^(browse-)?(\d{1,6})\.xml$/.exec(file);
   if (!m) return new Response("not found", { status: 404 });
-  const { items } = await fetchSitemap(Number(m[1]));
-  const urls = items.map((i) => {
-    const alt = i.alternates.map((a) => `<xhtml:link rel="alternate" hreflang="${xmlEscape(a.locale)}" href="${xmlEscape(pageUrl(a, i.scope))}"/>`);
-    alt.push(`<xhtml:link rel="alternate" hreflang="x-default" href="${xmlEscape(pageUrl(i.canonical, i.scope))}"/>`);
-    return `  <url><loc>${xmlEscape(pageUrl(i.canonical, i.scope))}</loc><lastmod>${i.lastmod}</lastmod>${alt.join("")}</url>`;
-  });
+  const urls = await (m[1] ? browsePages : songsAndArtists)(Number(m[2]));
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls.join("\n")}\n</urlset>\n`;
   return new Response(xml, { headers: { "content-type": "application/xml; charset=utf-8" } });
 }

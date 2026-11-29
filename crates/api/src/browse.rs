@@ -2,14 +2,17 @@
 //! Filters are `facet=slug` query pairs (repeat a key to require several of the same kind); different
 //! filters combine with AND. Published content only, so every answer is cacheable by ETag.
 
+use crate::extract::ApiQuery;
 use crate::localization::Display;
 use crate::problem::{ApiResult, Problem};
 use crate::search::cached;
 use application::browse::{self as uc, FacetKind, Selection};
 use application::App;
 use axum::extract::{Path, RawQuery, State};
-use axum::http::HeaderMap;
-use axum::response::Response;
+use axum::http::{header, HeaderMap, HeaderValue};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -30,6 +33,9 @@ pub enum BrowseFacet {
     Form,
     Language,
     Tag,
+    Year,
+    Occasion,
+    Source,
 }
 
 impl From<FacetKind> for BrowseFacet {
@@ -47,6 +53,9 @@ impl From<FacetKind> for BrowseFacet {
             FacetKind::Form => Self::Form,
             FacetKind::Language => Self::Language,
             FacetKind::Tag => Self::Tag,
+            FacetKind::Year => Self::Year,
+            FacetKind::Occasion => Self::Occasion,
+            FacetKind::Source => Self::Source,
         }
     }
 }
@@ -67,9 +76,9 @@ pub struct BrowseQuery {
     /// lyrics. May repeat (up to 5); all must be found.
     pub text: Option<String>,
     /// Filters: each is the slug of an artist, singer, lyricist, composer or album, or the value of a raga,
-    /// deity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match, except that
-    /// several values of a kind a song has only one of (album, raga, deity, religion, category, form, language)
-    /// match any of them.
+    /// deity, religion, category, language (ISO 639-3), tag, year, occasion or source work. May repeat. All
+    /// filters must match, except that several values of a kind a song has only one of (album, raga, deity,
+    /// religion, category, form, language, year, source) match any of them.
     pub artist: Option<String>,
     pub singer: Option<String>,
     pub lyricist: Option<String>,
@@ -82,6 +91,11 @@ pub struct BrowseQuery {
     pub form: Option<String>,
     pub language: Option<String>,
     pub tag: Option<String>,
+    pub year: Option<String>,
+    /// An occasion's words joined with dashes.
+    pub occasion: Option<String>,
+    /// A source work's words joined with dashes.
+    pub source: Option<String>,
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -220,6 +234,8 @@ pub struct BrowsePageRef {
 pub struct BrowseSong {
     pub page: Option<BrowsePageRef>,
     pub title: Display,
+    /// The song's own picture; show it in place of its album's or a singer's.
+    pub image_id: Option<Uuid>,
     pub year: Option<i16>,
     pub singers: Vec<BrowseRef>,
     pub albums: Vec<BrowseRef>,
@@ -270,6 +286,7 @@ pub async fn songs(State(app): State<App>, headers: HeaderMap, RawQuery(raw): Ra
                     slug: c.slug,
                 }),
                 title: s.title.into(),
+                image_id: s.image,
                 year: s.year,
                 singers: s
                     .singers
@@ -400,6 +417,9 @@ pub enum BrowseSuggestionKind {
     Form,
     Language,
     Tag,
+    Year,
+    Occasion,
+    Source,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -463,6 +483,9 @@ pub async fn suggest(State(app): State<App>, headers: HeaderMap, RawQuery(raw): 
                     "category" => BrowseSuggestionKind::Category,
                     "form" => BrowseSuggestionKind::Form,
                     "language" => BrowseSuggestionKind::Language,
+                    "year" => BrowseSuggestionKind::Year,
+                    "occasion" => BrowseSuggestionKind::Occasion,
+                    "source" => BrowseSuggestionKind::Source,
                     _ => BrowseSuggestionKind::Tag,
                 },
                 slug: s.slug,
@@ -479,4 +502,52 @@ pub async fn suggest(State(app): State<App>, headers: HeaderMap, RawQuery(raw): 
             .collect(),
     };
     Ok(cached(&headers, &body, max_age))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct IndexQuery {
+    /// Zero-based page of `page_size` entries.
+    pub page: Option<i64>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct BrowseIndexItem {
+    pub facet: BrowseFacet,
+    /// The value's page is `/{locale}/browse/{facet}/{slug}`.
+    pub slug: String,
+    pub lastmod: DateTime<Utc>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct BrowseIndexResponse {
+    pub total: i64,
+    pub page_size: i64,
+    pub pages: i64,
+    pub items: Vec<BrowseIndexItem>,
+}
+
+#[utoipa::path(get, path = "/api/v1/browse/index", operation_id = "browse_index", tag = "browse", params(IndexQuery), responses(
+    (status = 200, body = BrowseIndexResponse, description = "Every metadata value with a published song, in a stable order."),
+    (status = 422, body = Problem, content_type = "application/problem+json")))]
+pub async fn index(State(app): State<App>, ApiQuery(q): ApiQuery<IndexQuery>) -> ApiResult<Response> {
+    let r = uc::index(&app, q.page.unwrap_or(0)).await?;
+    let body = BrowseIndexResponse {
+        total: r.total,
+        page_size: r.page_size,
+        pages: r.pages,
+        items: r
+            .items
+            .into_iter()
+            .map(|e| BrowseIndexItem {
+                facet: e.facet.into(),
+                slug: e.slug,
+                lastmod: e.lastmod,
+            })
+            .collect(),
+    };
+    let mut res = Json(body).into_response();
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=300"));
+    Ok(res)
 }

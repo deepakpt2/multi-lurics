@@ -65,7 +65,7 @@ describe.runIf(BASE && MAILBOX && DB)("public pages (live stack)", () => {
     const title = `Seo Song ${stamp}`;
     const slug = `seo-song-${stamp}`;
     // A member's lyrics wait for review.
-    const work = await call(member.POST("/api/v1/songs", { body: newSong({ title }) }));
+    const work = await call(member.POST("/api/v1/songs", { body: newSong({ title, year: "1989" }) }));
     expect(work.statuses).toEqual(["pending"]);
 
     // Nothing is published: no page, and asking must not leave a cached 404 behind.
@@ -118,6 +118,30 @@ describe.runIf(BASE && MAILBOX && DB)("public pages (live stack)", () => {
     const map = await until(async () => (await get("/sitemaps/0.xml")).text(), (t) => t.includes(slug), "sitemap entry");
     expect(map).toContain(`<loc>${BASE}/en/song/${slug}</loc>`);
     expect(map).toContain('hreflang="x-default"');
+
+    // Every metadata value has a page of its own, listed in the browse sitemap with each offered language.
+    expect(index).toContain(`${BASE}/sitemaps/browse-0.xml`);
+    const values = await until(async () => (await get("/sitemaps/browse-0.xml")).text(), (t) => t.includes("/en/browse/year/1989"), "browse sitemap entry");
+    for (const path of ["/en/browse/year", "/ml/browse/year/1989", "/en/browse/language/eng", "/en/browse/category/non_film"]) {
+      expect(values).toContain(`<loc>${BASE}${path}</loc>`);
+    }
+    const year = await get("/en/browse/year/1989");
+    expect(year.status).toBe(200);
+    const yearHtml = await year.text();
+    expect(yearHtml).toContain("<title>Songs from 1989");
+    expect(yearHtml).toContain(`rel="canonical" href="${BASE}/en/browse/year/1989"`);
+    expect(yearHtml.toLowerCase()).toContain(`hreflang="ml" href="${BASE}/ml/browse/year/1989"`);
+    expect(yearHtml).toContain('"@type":"BreadcrumbList"');
+    expect(yearHtml).toContain('aria-label="Breadcrumb"');
+    expect(yearHtml).toContain(title);
+    // The list of a kind, and the old one-filter address, lead to it.
+    expect(await (await get("/en/browse/year")).text()).toContain('href="/en/browse/year/1989"');
+    const old = await get("/en/browse?year=1989");
+    expect([301, 308]).toContain(old.status);
+    expect(old.headers.get("location")).toContain("/en/browse/year/1989");
+    expect((await get("/en/browse/year/1700")).status).toBe(404);
+    // The song's page links to it.
+    expect(await (await get(`/en/song/${slug}`)).text()).toContain('href="/en/browse/year/1989"');
 
     // Rename: the old address redirects to the new one for good.
     const renamed = `${title} Reprise`;

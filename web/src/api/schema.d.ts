@@ -625,6 +625,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/browse/index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["browse_index"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/browse/songs": {
         parameters: {
             query?: never;
@@ -2413,7 +2429,7 @@ export interface components {
          * @description Every kind of metadata songs can be browsed by. The same words are the filter parameter names.
          * @enum {string}
          */
-        BrowseFacet: "artist" | "singer" | "lyricist" | "composer" | "album" | "raga" | "deity" | "religion" | "category" | "form" | "language" | "tag";
+        BrowseFacet: "artist" | "singer" | "lyricist" | "composer" | "album" | "raga" | "deity" | "religion" | "category" | "form" | "language" | "tag" | "year" | "occasion" | "source";
         BrowseFacetResponse: {
             facet: components["schemas"]["BrowseFacet"];
             filters: components["schemas"]["BrowseFilter"][];
@@ -2469,6 +2485,22 @@ export interface components {
             /** @description The current slug; a client should rewrite its URL when this differs from what it sent. */
             slug: string;
         };
+        BrowseIndexItem: {
+            facet: components["schemas"]["BrowseFacet"];
+            /** Format: date-time */
+            lastmod: string;
+            /** @description The value's page is `/{locale}/browse/{facet}/{slug}`. */
+            slug: string;
+        };
+        BrowseIndexResponse: {
+            items: components["schemas"]["BrowseIndexItem"][];
+            /** Format: int64 */
+            page_size: number;
+            /** Format: int64 */
+            pages: number;
+            /** Format: int64 */
+            total: number;
+        };
         BrowseLanguage: {
             /** @description ISO 639-1 where there is one, otherwise 639-3. */
             code: string;
@@ -2493,6 +2525,11 @@ export interface components {
         };
         BrowseSong: {
             albums: components["schemas"]["BrowseRef"][];
+            /**
+             * Format: uuid
+             * @description The song's own picture; show it in place of its album's or a singer's.
+             */
+            image_id?: string | null;
             original_language?: null | components["schemas"]["BrowseLanguage"];
             page?: null | components["schemas"]["BrowsePageRef"];
             singers: components["schemas"]["BrowseRef"][];
@@ -2530,7 +2567,7 @@ export interface components {
             via: components["schemas"]["BrowseVia"];
         };
         /** @enum {string} */
-        BrowseSuggestionKind: "song" | "artist" | "singer" | "lyricist" | "composer" | "album" | "raga" | "deity" | "religion" | "category" | "form" | "language" | "tag";
+        BrowseSuggestionKind: "song" | "artist" | "singer" | "lyricist" | "composer" | "album" | "raga" | "deity" | "religion" | "category" | "form" | "language" | "tag" | "year" | "occasion" | "source";
         /** @enum {string} */
         BrowseVia: "name" | "localization" | "transliteration" | "alias";
         CaptchaConfig: {
@@ -2864,7 +2901,7 @@ export interface components {
             id: string;
             /**
              * Format: uuid
-             * @description Public image (albums and artists): `/api/v1/media/{image_id}/{width}`.
+             * @description Public image, of a song itself, an album or an artist: `/api/v1/media/{image_id}/{width}`.
              */
             image_id?: string | null;
             page?: null | components["schemas"]["BrowsePageRef"];
@@ -3509,6 +3546,13 @@ export interface components {
             reasons: string[];
             song: components["schemas"]["PageLink"];
         };
+        /** @description One metadata value of a song and its page: `/{locale}/browse/{facet}/{slug}`. */
+        PageValue: {
+            facet: components["schemas"]["BrowseFacet"];
+            /** @description The value as stored: an entity's name, or the words on the song. */
+            name: string;
+            slug: string;
+        };
         /** @description The published text of one contribution, with enough context to label a panel. */
         PanelContent: {
             body: string;
@@ -3689,6 +3733,11 @@ export interface components {
             album?: null | components["schemas"]["PageAlbum"];
             /** @description Locales that really have content for this page, each with its own slug (includes `canonical`). */
             alternates: components["schemas"]["PageRef"][];
+            /**
+             * @description Song only: the browse page of each metadata value it has (album, raga, deity, tags, year,
+             *     occasions, source and language).
+             */
+            browse: components["schemas"]["PageValue"][];
             /** @description The one URL search engines should index. */
             canonical: components["schemas"]["PageRef"];
             /** @description Song only: `film`, `non_film` or `devotional`. */
@@ -6523,9 +6572,9 @@ export interface operations {
                 text?: string;
                 /**
                  * @description Filters: each is the slug of an artist, singer, lyricist, composer or album, or the value of a raga,
-                 *     deity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match, except that
-                 *     several values of a kind a song has only one of (album, raga, deity, religion, category, form, language)
-                 *     match any of them.
+                 *     deity, religion, category, language (ISO 639-3), tag, year, occasion or source work. May repeat. All
+                 *     filters must match, except that several values of a kind a song has only one of (album, raga, deity,
+                 *     religion, category, form, language, year, source) match any of them.
                  */
                 artist?: string;
                 singer?: string;
@@ -6539,6 +6588,11 @@ export interface operations {
                 form?: string;
                 language?: string;
                 tag?: string;
+                year?: string;
+                /** @description An occasion's words joined with dashes. */
+                occasion?: string;
+                /** @description A source work's words joined with dashes. */
+                source?: string;
                 /** @description Narrow the list to names that start with, contain a word starting with, or nearly match this text. */
                 q?: string;
             };
@@ -6585,6 +6639,37 @@ export interface operations {
             };
         };
     };
+    browse_index: {
+        parameters: {
+            query?: {
+                /** @description Zero-based page of `page_size` entries. */
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every metadata value with a published song, in a stable order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowseIndexResponse"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     browse_songs: {
         parameters: {
             query?: {
@@ -6601,9 +6686,9 @@ export interface operations {
                 text?: string;
                 /**
                  * @description Filters: each is the slug of an artist, singer, lyricist, composer or album, or the value of a raga,
-                 *     deity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match, except that
-                 *     several values of a kind a song has only one of (album, raga, deity, religion, category, form, language)
-                 *     match any of them.
+                 *     deity, religion, category, language (ISO 639-3), tag, year, occasion or source work. May repeat. All
+                 *     filters must match, except that several values of a kind a song has only one of (album, raga, deity,
+                 *     religion, category, form, language, year, source) match any of them.
                  */
                 artist?: string;
                 singer?: string;
@@ -6617,6 +6702,11 @@ export interface operations {
                 form?: string;
                 language?: string;
                 tag?: string;
+                year?: string;
+                /** @description An occasion's words joined with dashes. */
+                occasion?: string;
+                /** @description A source work's words joined with dashes. */
+                source?: string;
                 /** @description `newest` (default), `title`, or `album` (grouped by the album a song is on, in track order). */
                 sort?: string;
             };
@@ -6668,9 +6758,9 @@ export interface operations {
                 text?: string;
                 /**
                  * @description Filters: each is the slug of an artist, singer, lyricist, composer or album, or the value of a raga,
-                 *     deity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match, except that
-                 *     several values of a kind a song has only one of (album, raga, deity, religion, category, form, language)
-                 *     match any of them.
+                 *     deity, religion, category, language (ISO 639-3), tag, year, occasion or source work. May repeat. All
+                 *     filters must match, except that several values of a kind a song has only one of (album, raga, deity,
+                 *     religion, category, form, language, year, source) match any of them.
                  */
                 artist?: string;
                 singer?: string;
@@ -6684,6 +6774,11 @@ export interface operations {
                 form?: string;
                 language?: string;
                 tag?: string;
+                year?: string;
+                /** @description An occasion's words joined with dashes. */
+                occasion?: string;
+                /** @description A source work's words joined with dashes. */
+                source?: string;
                 /** @description At least 2 characters. */
                 q: string;
                 /** @description 1-20 (default 10). */

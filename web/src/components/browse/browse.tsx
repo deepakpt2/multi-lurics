@@ -61,7 +61,9 @@ function SongCard({ song }: { song: BrowseSong }) {
       : undefined;
   return (
     <li className="song-card">
-      {cover && (
+      {song.image_id ? (
+        <EntityImage type="song" imageId={song.image_id} name={song.title.text} size={64} />
+      ) : cover && (
         <EntityImage
           type={cover.type}
           id={cover.ref.id}
@@ -163,6 +165,7 @@ export function BrowseView({
   directory?: DirectoryGroup[];
 }) {
   const t = useTranslations("browse");
+  const tc = useTranslations("breadcrumbs");
   const { pending, push, refresh } = useNavigate();
   // The chips follow a click at once; the list follows when the server answers.
   const [next, setNext] = useState<BrowseState | null>(null);
@@ -181,7 +184,10 @@ export function BrowseView({
 
   return (
     <div className="browse-shell">
-      <BrowseHero title={t("title")}>
+      <BrowseHero
+        title={t("title")}
+        crumbs={hasFilters ? [{ label: tc("browse"), href: "/browse" }, { label: tc("filtered") }] : [{ label: tc("browse") }]}
+      >
         <FilterSearch state={shown} filters={data?.filters ?? []} onChange={go} busy={pending} />
       </BrowseHero>
       {/* Choosing filters is asking for songs, so they come first; otherwise the ways in do. */}

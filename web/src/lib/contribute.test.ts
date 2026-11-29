@@ -6,6 +6,12 @@ describe("prefill", () => {
     const a = parsePrefill({ album: "al1", album_name: "Kireedam" });
     expect(a.values.album).toEqual([{ id: "al1", name: "Kireedam", locked: true }]);
     expect([...a.locked]).toEqual(["album"]);
+    const y = parsePrefill({ year: "1989" });
+    expect([y.values.year, y.locked.has("year")]).toEqual(["1989", true]);
+    const o = parsePrefill({ occasions: "Vishu" });
+    expect([o.values.category, o.values.occasions, o.locked.has("occasions")]).toEqual(["devotional", "Vishu", false]);
+    expect(prefillFor("occasion", "vishu", "Vishu")).toBe("/contribute?occasions=Vishu");
+    expect(prefillFor("source", "x-purana", "X Purana")).toBe("/contribute?source=X+Purana");
     const d = parsePrefill({ deity: "Hanuman", form: "chalisa" });
     expect(d.values.category).toBe("devotional");
     expect(d.values.deity).toEqual([{ name: "Hanuman", locked: true }]);

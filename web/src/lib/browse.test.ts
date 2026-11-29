@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_TEXTS, browseHref, isNarrowed, pageWindow, parseState, toQuery, withFilter, withText, withoutFilter, withoutText } from "./browse";
+import { MAX_TEXTS, browseHref, isNarrowed, pageWindow, parseState, toQuery, withFilter, withText, withoutFilter, withoutText, valueHref } from "./browse";
 
 describe("browse address", () => {
   it("reads filters, paging and sort, ignores everything else, and keeps each filter once", () => {
@@ -21,7 +21,15 @@ describe("browse address", () => {
   it("writes one canonical address per state, leaving defaults out and never an id", () => {
     const s = parseState(new URLSearchParams("page=1&page_size=20&singer=yesudas"));
     expect(toQuery(s)).toBe("singer=yesudas");
-    expect(browseHref(s)).toBe("/browse?singer=yesudas");
+    // A lone value has a page of its own; anything more is a filtered list.
+    expect(browseHref(s)).toBe("/browse/singer/yesudas");
+    expect(browseHref({ ...s, sort: "title" })).toBe("/browse?singer=yesudas&sort=title");
+    expect(browseHref({ ...s, texts: ["mazha"] })).toBe("/browse?singer=yesudas&text=mazha");
+    // Choosing from a list opens the value, keeping other filters; a one-per-song kind is replaced.
+    const chosen = { filters: [{ facet: "year" as const, slug: "1989" }, { facet: "tag" as const, slug: "a" }] };
+    expect(valueHref(chosen, "year", "2001")).toBe("/browse/year/2001?tag=a");
+    expect(valueHref(chosen, "tag", "b")).toBe("/browse/tag/b?year=1989&tag=a");
+    expect(valueHref({ filters: [] }, "occasion", "വിഷു")).toBe(`/browse/occasion/${encodeURIComponent("വിഷു")}`);
     expect(browseHref({ filters: [] })).toBe("/browse");
     expect(toQuery(parseState(new URLSearchParams(toQuery({ filters: [{ facet: "raga", slug: "മോഹനം" }], page: 2, pageSize: 10, sort: "title" }))))).toBe(
       "raga=%E0%B4%AE%E0%B5%8B%E0%B4%B9%E0%B4%A8%E0%B4%82&sort=title&page_size=10&page=2",

@@ -561,3 +561,75 @@ async fn browse_lists_carry_the_public_image_of_each_entity(pool: PgPool) {
         songs.body
     );
 }
+
+#[sqlx::test(migrator = "infrastructure::MIGRATOR")]
+async fn a_song_can_have_a_picture_of_its_own(pool: PgPool) {
+    let w = world(pool.clone()).await;
+    let (_, admin) = signed_in(&w.pool, &w.r, "admin@example.com", Some(Role::Admin)).await;
+    let mut songs = Vec::new();
+    for name in ["With Picture", "Kept Song"] {
+        let song = new_song(
+            &pool,
+            &w.member,
+            json!({ "title": name, "album": { "name": "One Album" } }),
+        )
+        .await;
+        publish_lyrics(&w.r, &w.moderator, song["id"].as_str().unwrap()).await;
+        songs.push(song);
+    }
+    let (from, into) = (songs[0]["id"].as_str().unwrap(), songs[1]["id"].as_str().unwrap());
+
+    // A member's picture waits for review, like any other; a song that does not exist takes none.
+    let waiting = upload(&w.r, Some(&w.member), &form(&png(200, 200, 1), "song", from)).await;
+    assert_eq!(waiting.body["status"], "pending", "{}", waiting.body);
+    let queue = get(&w.r, "/api/v1/moderation/images", Some(&w.moderator)).await;
+    assert_eq!(queue.body["items"][0]["subject"], "With Picture", "{}", queue.body);
+    upload(
+        &w.r,
+        Some(&w.member),
+        &form(&png(200, 200, 2), "song", &Uuid::new_v4().to_string()),
+    )
+    .await
+    .assert_problem(StatusCode::NOT_FOUND, "not_found");
+    let id = img_id(&waiting);
+    let ok = post(
+        &w.r,
+        &format!("/api/v1/images/{id}/approve"),
+        json!({}),
+        Some(&w.moderator),
+    )
+    .await;
+    assert!(ok.status.is_success(), "{}", ok.body);
+
+    let state = get(&w.r, &format!("/api/v1/entities/song/{from}/images"), None).await;
+    assert_eq!(state.body["current"], id.as_str());
+    // Lists carry the song's own picture, and only for that song.
+    let list = get(&w.r, "/api/v1/browse/songs?sort=title", None).await;
+    let card = |title: &str| {
+        list.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["title"]["text"] == title)
+            .unwrap_or_else(|| panic!("{}", list.body))
+            .clone()
+    };
+    assert_eq!(card("With Picture")["image_id"], id.as_str());
+    assert!(card("Kept Song")["image_id"].is_null());
+
+    // Merged into a song without one, the picture goes with it.
+    let versions = |v: &Value| v["version"].as_i64().unwrap();
+    let a = get(&w.r, &format!("/api/v1/songs/{from}"), Some(&admin)).await;
+    let b = get(&w.r, &format!("/api/v1/songs/{into}"), Some(&admin)).await;
+    let merged = post(
+        &w.r,
+        "/api/v1/moderation/song-merges",
+        json!({ "from_id": from, "into_id": into, "expected_from_version": versions(&a.body), "expected_into_version": versions(&b.body) }),
+        Some(&admin),
+    )
+    .await;
+    assert!(merged.status.is_success(), "{}", merged.body);
+    let state = get(&w.r, &format!("/api/v1/entities/song/{into}/images"), None).await;
+    assert_eq!(state.body["current"], id.as_str());
+    assert_eq!(media(&w.r, &id, 32, None).await.0, StatusCode::OK);
+}

@@ -6,7 +6,7 @@ import { toProblem } from "@/api/client";
 import {
   browseHref,
   isNarrowed,
-  withFilter,
+  valueHref,
   type BrowseState,
   type FacetKey,
   type FacetResponse,
@@ -23,8 +23,8 @@ import { useNavigate } from "./navigate";
 import { Pager } from "./pager";
 
 /**
- * One kind of metadata, paged. Each entry links to the songs that have it (added to any filters the
- * visitor already chose), so "all albums of this singer" is the same page with a singer filter.
+ * One kind of metadata, paged. Each entry opens that value's own page, keeping any filters the visitor
+ * already chose, so "all albums of this singer" is the same list with a singer filter.
  */
 export function FacetList({
   facet,
@@ -38,6 +38,7 @@ export function FacetList({
   result: Loaded<FacetResponse>;
 }) {
   const t = useTranslations("browse");
+  const tc = useTranslations("breadcrumbs");
   const label = useValueLabel();
   const Icon = FACET_ICON[facet];
   const path = `/browse/${facet}`;
@@ -46,6 +47,11 @@ export function FacetList({
   return (
     <div className="browse-shell">
       <BrowseHero
+        crumbs={[
+          { label: tc("browse"), href: "/browse" },
+          { label: t(`facets.${facet}`), href: path },
+          ...(isNarrowed(state) || q ? [{ label: tc("filtered") }] : []),
+        ]}
         title={
           <>
             <Icon size={28} aria-hidden="true" /> {t("facetPage.title", { facets: t(`facets.${facet}`) })}
@@ -107,9 +113,9 @@ export function FacetList({
               )}
               <Link
                 prefetch={false}
-                href={browseHref({ ...withFilter(state, { facet, slug: v.slug }), page: 1 })}
+                href={valueHref(state, facet, v.slug)}
               >
-                <Name display={{ ...v.label, text: label(facet, v.label) }} />
+                {v.id ? <Name display={{ ...v.label, text: label(facet, v.label) }} /> : <bdi translate="no">{label(facet, v.label)}</bdi>}
               </Link>
               <small className="muted">
                 {t("facetPage.songs", { count: v.songs })}

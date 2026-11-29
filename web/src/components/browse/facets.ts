@@ -1,4 +1,4 @@
-import { Album, BookOpenText, Languages, Mic2, Music, Music2, PenLine, ScrollText, Sparkles, Tag, Users, Waves, type LucideIcon } from "lucide-react";
+import { Album, BookMarked, BookOpenText, CalendarDays, CalendarHeart, Languages, Mic2, Music, Music2, PenLine, ScrollText, Sparkles, Tag, Users, Waves, type LucideIcon } from "lucide-react";
 import type { FacetKey } from "@/lib/browse";
 import type { ImageEntity } from "@/lib/images";
 
@@ -16,6 +16,9 @@ export const FACET_ICON: Record<FacetKey, LucideIcon> = {
   form: ScrollText,
   language: Languages,
   tag: Tag,
+  year: CalendarDays,
+  occasion: CalendarHeart,
+  source: BookMarked,
 };
 
 /** Facets whose value is a fixed code the UI translates, rather than a name. */

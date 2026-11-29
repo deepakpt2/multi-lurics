@@ -9,7 +9,18 @@ use uuid::Uuid;
 type Res<T> = Result<T, sqlx::Error>;
 
 /// Entity types that can have an image.
-pub const TYPES: [&str; 4] = ["artist", "album", "raga", "deity"];
+pub const TYPES: [&str; 5] = ["song", "artist", "album", "raga", "deity"];
+
+/// Whether there is something of this type to give a picture to. A removed song takes none.
+pub async fn target_exists(conn: &mut PgConnection, kind: &str, id: Uuid) -> Res<bool> {
+    if kind != "song" {
+        return crate::entities::entity_exists(conn, kind, id).await;
+    }
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM songs WHERE id = $1 AND hidden_at IS NULL)")
+        .bind(id)
+        .fetch_one(conn)
+        .await
+}
 
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
 pub struct ImageRow {
@@ -236,7 +247,11 @@ pub async fn queue(conn: &mut PgConnection, after: Option<(DateTime<Utc>, Uuid)>
 
 /// Plain stored names of entities of one type (the primary-language name), for queue labels.
 pub async fn entity_names(conn: &mut PgConnection, entity_type: &str, ids: &[Uuid]) -> Res<HashMap<Uuid, String>> {
-    let Some((table, col)) = crate::entities::table_of(entity_type) else {
+    let found = match entity_type {
+        "song" => Some(("songs", "title")),
+        _ => crate::entities::table_of(entity_type),
+    };
+    let Some((table, col)) = found else {
         return Ok(HashMap::new());
     };
     let rows: Vec<(Uuid, String)> = sqlx::query_as(&format!("SELECT id, {col} FROM {table} WHERE id = ANY($1)"))

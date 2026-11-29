@@ -1,4 +1,4 @@
-//! Images for artists, albums, ragas, deities and the like. Uploading is open to any signed-in
+//! Images for songs, artists, albums, ragas, deities and the like. Uploading is open to any signed-in
 //! person; what the public sees is governed the same way as lyrics: moderators and trusted
 //! contributors (the lyrics trust policy) publish directly, everyone else waits for review, and a
 //! new image never replaces the public one before it is approved.
@@ -9,7 +9,6 @@ use crate::pagination::{self, Cursor, Page};
 use crate::removals::{self, Takedown};
 use crate::{authz, lyrics, App, AppError, RequestMeta};
 use domain::{DomainError, Principal, Role};
-use infrastructure::entities as ent;
 use infrastructure::images::{self as repo, ImageRow, NewImage, TYPES};
 use infrastructure::AppTx;
 use sha2::{Digest, Sha256};
@@ -110,7 +109,7 @@ pub async fn upload(app: &App, p: &Principal, meta: &RequestMeta, i: UploadInput
                     "draft"
                 }
                 Some((t, e)) => {
-                    if !ent::entity_exists(&mut tx, t, e).await? {
+                    if !repo::target_exists(&mut tx, t, e).await? {
                         return Err(AppError::NotFound { entity: "entity" });
                     }
                     if repo::same_as_current(&mut tx, t, e, &sha).await? {

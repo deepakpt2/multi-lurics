@@ -259,7 +259,10 @@
       "form": "രൂപം",
       "language": "ഭാഷ",
       "tag": "ടാഗ്",
-      "song": "പാട്ട്"
+      "song": "പാട്ട്",
+      "year": "വർഷം",
+      "occasion": "അവസരം",
+      "source": "ഉറവിടം"
     },
     "facets": {
       "album": "ആൽബങ്ങൾ",
@@ -273,7 +276,10 @@
       "category": "തരങ്ങൾ",
       "form": "രൂപങ്ങൾ",
       "language": "ഭാഷകൾ",
-      "tag": "ടാഗുകൾ"
+      "tag": "ടാഗുകൾ",
+      "year": "വർഷങ്ങൾ",
+      "occasion": "അവസരങ്ങൾ",
+      "source": "ഉറവിടങ്ങൾ"
     },
     "results": {
       "count": "{count, plural, one {# പാട്ട്} other {# പാട്ടുകൾ}}",
@@ -303,7 +309,9 @@
       "songs": "{count, plural, one {# പാട്ട്} other {# പാട്ടുകൾ}}",
       "empty": "വരികൾ പ്രസിദ്ധീകരിച്ച പാട്ടുകളൊന്നും ഇതുവരെയില്ല.",
       "noAlbum": "ആൽബത്തിലില്ല",
-      "addSong": "ഇവിടെ ഒരു പാട്ട് ചേർക്കുക"
+      "addSong": "ഇവിടെ ഒരു പാട്ട് ചേർക്കുക",
+      "pageTitle": "{name} — പാട്ടുകളുടെ വരികൾ",
+      "pageDescription": "{title}. {count, plural, one {# പാട്ട്} other {# പാട്ടുകൾ}}."
     }
   },
   "songView": {
@@ -495,5 +503,11 @@
     "progress": "{total}-ൽ {n} പ്രവർത്തിക്കുന്നു…",
     "outcome": "പൂർത്തിയായത്: {total}-ൽ {done}.",
     "preview": "പ്രിവ്യൂ"
+  },
+  "breadcrumbs": {
+    "label": "ബ്രെഡ്ക്രമ്പ്",
+    "home": "ഹോം",
+    "browse": "ബ്രൗസ്",
+    "filtered": "ഫിൽട്ടർ ചെയ്ത പാട്ടുകൾ"
   }
 }

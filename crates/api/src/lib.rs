@@ -79,7 +79,7 @@ use utoipa::{Modify, OpenApi};
         corrections::suggest, corrections::queue, corrections::apply, corrections::reject,
         ent::suggest, ent::create_proposal, ent::proposal_queue, ent::approve_proposal, ent::reject_proposal,
         ent::merge_entities,
-        brw::songs, brw::facet, brw::suggest,
+        brw::songs, brw::facet, brw::suggest, brw::index,
         hm::home, hm::record_view, hm::pick_state, hm::pick, hm::unpick,
         imp::import_songs, mdt::create_metadata,
         cpt::config, art::list, art::home, art::read, art::create, art::update, art::set_home, art::delete, art::images, art::upload_image, art::delete_image,
@@ -360,6 +360,7 @@ pub fn router(app: App) -> Router {
         .route("/moderation/images", get(img::queue))
         .route("/browse/songs", get(brw::songs))
         .route("/browse/facets/{facet}", get(brw::facet))
+        .route("/browse/index", get(brw::index))
         .route("/admin/search/metrics", get(srch::metrics))
         .route("/openapi.json", get(|| async { Json(ApiDoc::openapi()) }))
         .merge(typeahead)

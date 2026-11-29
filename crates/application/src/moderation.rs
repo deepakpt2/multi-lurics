@@ -3,7 +3,7 @@
 
 use crate::catalogue::{check_version, record, settle};
 use crate::removals::conflict;
-use crate::{authz, App, AppError, RequestMeta};
+use crate::{authz, images, App, AppError, RequestMeta};
 use domain::catalogue as dc;
 use domain::{DomainError, Principal, Role};
 use infrastructure::{catalogue as cat, outbox, AppTx};
@@ -88,7 +88,7 @@ pub async fn merge_songs(app: &App, p: &Principal, meta: &RequestMeta, i: SongMe
     if note.is_some_and(|n| n.chars().count() > 1000) {
         return Err(DomainError::invalid("note", "too_long").into());
     }
-    settle(
+    let (merged, retired) = settle(
         async {
             let mut tx = AppTx::begin(&app.pool).await?;
             let rows: Vec<Locked> = sqlx::query_as(
@@ -108,6 +108,7 @@ pub async fn merge_songs(app: &App, p: &Principal, meta: &RequestMeta, i: SongMe
             check_version(i.expected_from_version, from.version)?;
             check_version(i.expected_into_version, into.version)?;
             let lyrics = move_song(&mut tx, p, from.id, into.id).await?;
+            let retired = images::on_merge(&mut tx, "song", from.id, into.id).await?;
             record(
                 &mut tx,
                 p,
@@ -120,14 +121,20 @@ pub async fn merge_songs(app: &App, p: &Principal, meta: &RequestMeta, i: SongMe
             )
             .await?;
             tx.commit().await?;
-            Ok(SongMerged {
+            let merged = SongMerged {
                 from_id: i.from_id,
                 into_id: i.into_id,
                 lyrics,
-            })
+            };
+            Ok((merged, retired))
         }
         .await,
-    )
+    )?;
+    // Only once the merge is certain: files of the pictures it retired.
+    for id in retired {
+        let _ = app.media.delete_prefix(&id.to_string()).await;
+    }
+    Ok(merged)
 }
 
 async fn move_song(conn: &mut PgConnection, p: &Principal, from: Uuid, into: Uuid) -> Result<i64, AppError> {

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Camera, Disc3, Flower2, Music2, Pencil, User, type LucideIcon } from "lucide-react";
+import { Camera, Disc3, Flower2, Music, Music2, Pencil, User, type LucideIcon } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { mediaSources, type Image, type ImageEntity } from "@/lib/images";
 import { RemoveButton } from "../moderation/remove-button";
@@ -10,6 +10,7 @@ import { useSession } from "../session";
 import { ImageUpload } from "./image-upload";
 
 const PLACEHOLDER = {
+  song: Music,
   artist: User,
   album: Disc3,
   raga: Music2,
@@ -67,10 +68,13 @@ export function ImageDialog({
   current,
   onClose,
   onPublished,
+  choice,
 }: {
   type: ImageEntity;
   id: string;
   name: string;
+  /** Asked first, when the photo could be for more than one thing. */
+  choice?: React.ReactNode;
   /** The public picture now, which a moderator may remove. */
   current?: string | null;
   onClose: () => void;
@@ -102,14 +106,17 @@ export function ImageDialog({
           <Link href="/login">{t("signIn")}</Link>
         </p>
       ) : (
-        <ImageUpload
-          entity={{ type, id }}
-          onCancel={() => ref.current?.close()}
-          onUploaded={(img) => {
-            setDone(img);
-            if (img.status === "approved") onPublished(img.id);
-          }}
-        />
+        <>
+          {choice}
+          <ImageUpload
+            entity={{ type, id }}
+            onCancel={() => ref.current?.close()}
+            onUploaded={(img) => {
+              setDone(img);
+              if (img.status === "approved") onPublished(img.id);
+            }}
+          />
+        </>
       )}
       {current && isModerator && !done && (
         <p className="moderator-tools">

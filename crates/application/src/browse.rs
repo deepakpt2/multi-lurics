@@ -8,6 +8,7 @@
 use crate::localization::{names, resolve_requested, Display};
 use crate::seo::{pick_slug, Canonical};
 use crate::{images, App, AppError};
+use chrono::{DateTime, Utc};
 use domain::localization::EntityType;
 use domain::slug::normalize_incoming;
 use domain::Violations;
@@ -98,6 +99,8 @@ pub struct Song {
     /// Where the song's public page is; `None` only while its page does not exist yet.
     pub page: Option<Canonical>,
     pub title: Display,
+    /// The song's own picture, when it has one.
+    pub image: Option<Uuid>,
     pub year: Option<i16>,
     pub singers: Vec<Ref>,
     pub albums: Vec<Ref>,
@@ -391,6 +394,7 @@ pub(crate) async fn cards(app: &App, rows: Vec<repo::SongRow>, lang: Option<&str
         images::current_for(&mut conn, "artist", &singers.iter().map(|s| s.id).collect::<Vec<_>>()).await?;
     let album_images =
         images::current_for(&mut conn, "album", &albums.iter().map(|a| a.id).collect::<Vec<_>>()).await?;
+    let song_images = images::current_for(&mut conn, "song", &ids).await?;
     let mut refs: Vec<(EntityType, Uuid, String)> =
         rows.iter().map(|r| (EntityType::Song, r.id, r.title.clone())).collect();
     refs.extend(singers.iter().map(|s| (EntityType::Artist, s.id, s.name.clone())));
@@ -419,6 +423,7 @@ pub(crate) async fn cards(app: &App, rows: Vec<repo::SongRow>, lang: Option<&str
             Song {
                 page: pick_slug(&slugs, r.id, &langs, &locale, &cfg),
                 title: shown.get(EntityType::Song, r.id, &r.title),
+                image: song_images.get(&r.id).copied(),
                 year: r.year,
                 singers: singers
                     .iter()
@@ -870,4 +875,118 @@ pub async fn suggest(
     });
     out.truncate(limit as usize);
     Ok((out, max_age))
+}
+
+// ---------- the pages of values ----------
+
+/// One metadata value of a song, with the slug of its page: `/browse/{facet}/{slug}`.
+#[derive(Debug, Clone)]
+pub struct ValueLink {
+    pub facet: Facet,
+    /// The value as stored: an entity's name, or the words on the song.
+    pub name: String,
+    pub slug: String,
+}
+
+/// The kinds of metadata a song's page links to by value.
+const SONG_LINKS: [Facet; 8] = [
+    Facet::Album,
+    Facet::Raga,
+    Facet::Deity,
+    Facet::Tag,
+    Facet::Year,
+    Facet::Occasion,
+    Facet::Source,
+    Facet::Language,
+];
+
+/// The pages one song's metadata leads to.
+pub(crate) async fn song_values(app: &App, song: Uuid) -> Result<Vec<ValueLink>, AppError> {
+    let mut conn = app.pool.acquire().await?;
+    let mut out = Vec::new();
+    let mut entities = Vec::new();
+    for facet in SONG_LINKS {
+        match facet.kind() {
+            Kind::Entity(entity_type) => {
+                for (id, name) in repo::entity_values_of(&mut conn, facet, song).await? {
+                    entities.push((facet, entity_type, id, name));
+                }
+            }
+            Kind::Text => {
+                for (slug, name) in repo::text_values_of(&mut conn, facet, song).await? {
+                    out.push(ValueLink { facet, name, slug });
+                }
+            }
+        }
+    }
+    drop(conn);
+    for (facet, entity_type, id, name) in entities {
+        if let Some(slug) = ensure_slugs(app, entity_type, &[id]).await?.remove(&id) {
+            out.push(ValueLink { facet, name, slug });
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Clone)]
+pub struct IndexEntry {
+    pub facet: Facet,
+    pub slug: String,
+    pub lastmod: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Index {
+    pub total: i64,
+    pub page_size: i64,
+    pub pages: i64,
+    pub items: Vec<IndexEntry>,
+}
+
+/// `GET /browse/index`: every value that has a published song, for the sitemap. Pages are numbered
+/// from zero, like the sitemap's.
+pub async fn index(app: &App, page: i64) -> Result<Index, AppError> {
+    if page < 0 {
+        return Err(domain::DomainError::invalid("page", "out_of_range").into());
+    }
+    let mut conn = app.pool.acquire().await?;
+    let size = seo_repo::load_config(&mut conn).await?.sitemap_page_size;
+    let total = repo::index_count(&mut conn).await?;
+    let rows = repo::index_page(&mut conn, page.saturating_mul(size), size).await?;
+    drop(conn);
+    // Entities are addressed by their slugs, made here for any that has none yet.
+    let mut slugs: HashMap<Uuid, String> = HashMap::new();
+    for entity_type in ["artist", "album", "raga", "deity", "tag"] {
+        let mut ids: Vec<Uuid> = rows
+            .iter()
+            .filter(|r| Facet::parse(&r.facet).map(Facet::kind) == Some(Kind::Entity(entity_type)))
+            .filter_map(|r| Uuid::parse_str(&r.value).ok())
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        if !ids.is_empty() {
+            slugs.extend(ensure_slugs(app, entity_type, &ids).await?);
+        }
+    }
+    let items = rows
+        .into_iter()
+        .filter_map(|r| {
+            let facet = Facet::parse(&r.facet)?;
+            let slug = match facet.kind() {
+                Kind::Entity(_) => slugs.get(&Uuid::parse_str(&r.value).ok()?)?.clone(),
+                Kind::Text => r.value,
+            };
+            Some(IndexEntry {
+                facet,
+                slug,
+                lastmod: r.lastmod,
+            })
+        })
+        .collect();
+    Ok(Index {
+        total,
+        page_size: size,
+        pages: (total + size - 1) / size,
+        items,
+    })
 }

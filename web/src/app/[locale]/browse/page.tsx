@@ -3,7 +3,7 @@ import { permanentRedirect } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { BrowseView } from "@/components/browse/browse";
 import type { DirectoryGroup } from "@/components/browse/directory";
-import { browseHref, fetchBrowse, parseState, toQuery, type BrowseState, type FacetKey, type FacetResponse, type SongsResponse } from "@/lib/browse";
+import { browseHref, fetchBrowse, loneValue, parseState, toQuery, type BrowseState, type FacetKey, type FacetResponse, type SongsResponse } from "@/lib/browse";
 import { siteUrl } from "@/lib/seo";
 
 // The address is the state (filters, page, size): render per request, never from a build-time copy.
@@ -24,7 +24,7 @@ function canonicalState(state: ReturnType<typeof parseState>, data: SongsRespons
 }
 
 /** The cards offered, in order. */
-const DIRECTORY: FacetKey[] = ["singer", "lyricist", "composer", "album", "raga", "deity", "language", "category", "form", "religion", "tag", "artist"];
+const DIRECTORY: FacetKey[] = ["singer", "lyricist", "composer", "album", "year", "raga", "deity", "language", "category", "form", "religion", "occasion", "source", "tag", "artist"];
 const NAMES_PER_CARD = "18";
 
 /** The first names of each kind that fit the filters, a few requests at a time. */
@@ -44,7 +44,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const [t, r] = await Promise.all([getTranslations({ locale, namespace: "browse" }), fetchBrowse<SongsResponse>("songs", toQuery(state), locale)]);
   const data = r.ok ? r.data : null;
   const names = data?.filters.filter((f) => f.resolved).map((f) => f.label.text).join(", ");
-  const canonical = data ? `${siteUrl()}/${locale}${browseHref(canonicalState(state, data))}` : undefined;
+  const here = data ? canonicalState(state, data) : undefined;
+  const canonical = here ? `${siteUrl()}/${locale}${browseHref(here)}` : undefined;
   return {
     title: names ? t("byTitle", { filters: names }) : t("title"),
     description: t("metaDescription"),
@@ -60,9 +61,11 @@ export default async function Page({ params, searchParams }: Props) {
   const state = parseState(await searchParams);
   const result = await fetchBrowse<SongsResponse>("songs", toQuery(state), locale);
   if (result.ok) {
-    // A renamed person or album keeps working: send the old address to the current one for good.
+    // A renamed person or album keeps working, and a lone value has a page of its own: send the old
+    // address to the current one for good.
     const canonical = canonicalState(state, result.data);
-    if (canonical.filters.length === state.filters.length && toQuery(canonical) !== toQuery(state)) {
+    const ownPage = result.data.filters.every((f) => f.resolved) && loneValue(canonical);
+    if (canonical.filters.length === state.filters.length && (ownPage || toQuery(canonical) !== toQuery(state))) {
       permanentRedirect(`/${locale}${browseHref(canonical)}`);
     }
   }

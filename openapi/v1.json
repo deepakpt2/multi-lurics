@@ -3096,7 +3096,7 @@
           {
             "name": "artist",
             "in": "query",
-            "description": "Filters: each is the slug of an artist, singer, lyricist, composer or album, or the value of a raga,\ndeity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match, except that\nseveral values of a kind a song has only one of (album, raga, deity, religion, category, form, language)\nmatch any of them.",
+            "description": "Filters: each is the slug of an artist, singer, lyricist, composer or album, or the value of a raga,\ndeity, religion, category, language (ISO 639-3), tag, year, occasion or source work. May repeat. All\nfilters must match, except that several values of a kind a song has only one of (album, raga, deity,\nreligion, category, form, language, year, source) match any of them.",
             "required": false,
             "schema": {
               "type": "string"
@@ -3191,6 +3191,32 @@
             }
           },
           {
+            "name": "year",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "occasion",
+            "in": "query",
+            "description": "An occasion's words joined with dashes.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "description": "A source work's words joined with dashes.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "q",
             "in": "query",
             "description": "Narrow the list to names that start with, contain a word starting with, or nearly match this text.",
@@ -3220,6 +3246,48 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browse/index": {
+      "get": {
+        "tags": [
+          "browse"
+        ],
+        "operationId": "browse_index",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Zero-based page of `page_size` entries.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every metadata value with a published song, in a stable order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowseIndexResponse"
                 }
               }
             }
@@ -3285,7 +3353,7 @@
           {
             "name": "artist",
             "in": "query",
-            "description": "Filters: each is the slug of an artist, singer, lyricist, composer or album, or the value of a raga,\ndeity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match, except that\nseveral values of a kind a song has only one of (album, raga, deity, religion, category, form, language)\nmatch any of them.",
+            "description": "Filters: each is the slug of an artist, singer, lyricist, composer or album, or the value of a raga,\ndeity, religion, category, language (ISO 639-3), tag, year, occasion or source work. May repeat. All\nfilters must match, except that several values of a kind a song has only one of (album, raga, deity,\nreligion, category, form, language, year, source) match any of them.",
             "required": false,
             "schema": {
               "type": "string"
@@ -3374,6 +3442,32 @@
           {
             "name": "tag",
             "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "occasion",
+            "in": "query",
+            "description": "An occasion's words joined with dashes.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "description": "A source work's words joined with dashes.",
             "required": false,
             "schema": {
               "type": "string"
@@ -3464,7 +3558,7 @@
           {
             "name": "artist",
             "in": "query",
-            "description": "Filters: each is the slug of an artist, singer, lyricist, composer or album, or the value of a raga,\ndeity, religion, category, language (ISO 639-3) or tag. May repeat. All filters must match, except that\nseveral values of a kind a song has only one of (album, raga, deity, religion, category, form, language)\nmatch any of them.",
+            "description": "Filters: each is the slug of an artist, singer, lyricist, composer or album, or the value of a raga,\ndeity, religion, category, language (ISO 639-3), tag, year, occasion or source work. May repeat. All\nfilters must match, except that several values of a kind a song has only one of (album, raga, deity,\nreligion, category, form, language, year, source) match any of them.",
             "required": false,
             "schema": {
               "type": "string"
@@ -3553,6 +3647,32 @@
           {
             "name": "tag",
             "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "occasion",
+            "in": "query",
+            "description": "An occasion's words joined with dashes.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "description": "A source work's words joined with dashes.",
             "required": false,
             "schema": {
               "type": "string"
@@ -11974,7 +12094,10 @@
           "category",
           "form",
           "language",
-          "tag"
+          "tag",
+          "year",
+          "occasion",
+          "source"
         ]
       },
       "BrowseFacetResponse": {
@@ -12115,6 +12238,56 @@
           }
         }
       },
+      "BrowseIndexItem": {
+        "type": "object",
+        "required": [
+          "facet",
+          "slug",
+          "lastmod"
+        ],
+        "properties": {
+          "facet": {
+            "$ref": "#/components/schemas/BrowseFacet"
+          },
+          "lastmod": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "slug": {
+            "type": "string",
+            "description": "The value's page is `/{locale}/browse/{facet}/{slug}`."
+          }
+        }
+      },
+      "BrowseIndexResponse": {
+        "type": "object",
+        "required": [
+          "total",
+          "page_size",
+          "pages",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrowseIndexItem"
+            }
+          },
+          "page_size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pages": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "BrowseLanguage": {
         "type": "object",
         "required": [
@@ -12190,6 +12363,14 @@
             "items": {
               "$ref": "#/components/schemas/BrowseRef"
             }
+          },
+          "image_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The song's own picture; show it in place of its album's or a singer's."
           },
           "original_language": {
             "oneOf": [
@@ -12343,7 +12524,10 @@
           "category",
           "form",
           "language",
-          "tag"
+          "tag",
+          "year",
+          "occasion",
+          "source"
         ]
       },
       "BrowseVia": {
@@ -13353,7 +13537,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Public image (albums and artists): `/api/v1/media/{image_id}/{width}`."
+            "description": "Public image, of a song itself, an album or an artist: `/api/v1/media/{image_id}/{width}`."
           },
           "page": {
             "oneOf": [
@@ -15172,6 +15356,27 @@
           }
         }
       },
+      "PageValue": {
+        "type": "object",
+        "description": "One metadata value of a song and its page: `/{locale}/browse/{facet}/{slug}`.",
+        "required": [
+          "facet",
+          "name",
+          "slug"
+        ],
+        "properties": {
+          "facet": {
+            "$ref": "#/components/schemas/BrowseFacet"
+          },
+          "name": {
+            "type": "string",
+            "description": "The value as stored: an entity's name, or the words on the song."
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
       "PanelContent": {
         "type": "object",
         "description": "The published text of one contribution, with enough context to label a panel.",
@@ -15678,6 +15883,7 @@
           "title",
           "tags",
           "occasions",
+          "browse",
           "related",
           "credits",
           "songs",
@@ -15702,6 +15908,13 @@
               "$ref": "#/components/schemas/PageRef"
             },
             "description": "Locales that really have content for this page, each with its own slug (includes `canonical`)."
+          },
+          "browse": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageValue"
+            },
+            "description": "Song only: the browse page of each metadata value it has (album, raga, deity, tags, year,\noccasions, source and language)."
           },
           "canonical": {
             "$ref": "#/components/schemas/PageRef",

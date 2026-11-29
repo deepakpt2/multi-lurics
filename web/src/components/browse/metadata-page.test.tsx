@@ -34,7 +34,10 @@ describe("a metadata page", () => {
     mockFetch({ "GET /api/v1/me": () => json(401, {}) });
     renderIntl(<MetadataPage facet="singer" slug="chithra" state={state} result={{ ok: true, data: data([song("Kannum", "Kireedam"), song("Pavizham", "Kireedam"), song("Solo")]) }} />);
     expect(screen.getByRole("heading", { level: 1, name: "Chithra" })).toBeInTheDocument();
-    expect(screen.getAllByText("Singers")).toHaveLength(2); // the browse-by links and the page's own label
+    expect(screen.getAllByText("Singers")).toHaveLength(3); // breadcrumbs, the browse-by links and the page's own label
+    const crumbs = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
+    expect(crumbs.getByRole("link", { name: "Singers" })).toHaveAttribute("href", "/browse/singer");
+    expect(crumbs.getByText("Chithra").closest("[aria-current]")).toHaveAttribute("aria-current", "page");
     expect(screen.getByText("Person · playback singer")).toBeInTheDocument();
     expect(screen.getByText("3 songs")).toBeInTheDocument();
     // The picture slot: a placeholder with an edit button (anyone signed in may add a photo).
@@ -72,6 +75,10 @@ describe("a metadata page", () => {
     const own = filter({ facet: "album", slug: "kireedam", label: disp("Kireedam"), kind: "soundtrack", detail: null });
     renderIntl(<MetadataPage facet="album" slug="kireedam" state={{ ...state, pageSize: 20, texts: ["kannum"] }} result={{ ok: true, data: data([song("Kannum", "Kireedam")], { filters: [own] as never }) }} />);
     expect(screen.getByRole("heading", { name: "1 song" })).toBeInTheDocument();
+    // With more filters, the value's step leads back to its plain page.
+    const crumbs = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
+    expect(crumbs.getByRole("link", { name: "Kireedam" })).toHaveAttribute("href", "/browse/album/kireedam");
+    expect(crumbs.getByText("Filtered songs")).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("button", { name: "Remove Words: kannum" })).toBeInTheDocument();
     const box = screen.getByRole("combobox");
     await userEvent.type(box, "ch");
