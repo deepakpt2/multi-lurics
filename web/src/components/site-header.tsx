@@ -56,7 +56,7 @@ export function SiteHeader() {
       </a>
       <Link href="/" className="brand">
         <Flower2 size={22} aria-hidden="true" />
-        {t("app.name")}
+        <span className="brand-name">{t("app.name")}</span>
       </Link>
       {/* Browse pages carry the same search, large, with the chosen filters. */}
       {pathname === "/browse" || pathname.startsWith("/browse/") ? <span className="search-space" /> : <HeaderSearch />}
@@ -98,11 +98,6 @@ export function SiteHeader() {
               <MenuLink href="/account" icon={UserRound}>{t("nav.account")}</MenuLink>
               <MenuLink href="/contributions" icon={NotebookPen}>{t("nav.myLyrics")}</MenuLink>
               <MenuLink href="/account/comments" icon={MessageSquare}>{t("nav.myComments")}</MenuLink>
-              <Dropdown.Separator className="menu-sep" />
-              <Dropdown.Label className="menu-label">{t("nav.catalogueTools")}</Dropdown.Label>
-              <MenuLink href="/songs" icon={Library}>{t("nav.songs")}</MenuLink>
-              <MenuLink href="/artists" icon={Mic2}>{t("nav.artists")}</MenuLink>
-              <MenuLink href="/albums" icon={ListMusic}>{t("nav.albums")}</MenuLink>
               {(isModerator || isAdmin) && <Dropdown.Separator className="menu-sep" />}
               {isModerator && <MenuLink href="/moderation" icon={ShieldCheck}>{t("nav.moderation")}</MenuLink>}
               {isModerator && <MenuLink href="/import" icon={FileUp}>{t("nav.import")}</MenuLink>}

@@ -12,7 +12,7 @@ const withData = empty.map((s) =>
   s.key === "popular_songs"
     ? {
         ...s,
-        items: [{ rank: 1, id: "s1", title: title("Karunamayane"), page: { locale: "en", slug: "karunamayane" }, singers: [{ id: "a1", slug: "yesudas", name: title("Yesudas") }], albums: [{ id: "b1", slug: "hits", name: title("Hits") }], views: 120, rating_average: 4.5, rating_count: 12, comments: 3 }],
+        items: [{ rank: 1, id: "s1", title: title("Karunamayane"), page: { locale: "en", slug: "karunamayane" }, singers: [{ id: "a1", slug: "yesudas", name: title("Yesudas") }], albums: [{ id: "b1", slug: "hits", name: title("Hits"), image_id: "cover1" }], views: 120, rating_average: 4.5, rating_count: 12, comments: 3 }],
       }
     : s,
 );
@@ -40,6 +40,8 @@ describe("home sections", () => {
     expect(within(section).getByRole("link", { name: "Hits" })).toHaveAttribute("href", "/browse/album/hits");
     expect(within(section).getByText("120 views")).toBeInTheDocument();
     expect(within(section).getByText("4.5 (12)")).toBeInTheDocument();
+    // The song wears its album's picture.
+    expect(section.querySelector("img")?.getAttribute("src")).toContain("/media/cover1/");
   });
 
   it("lets a signed-in user hide a section, bring it back, and reorder, remembering it for them only", async () => {
@@ -71,6 +73,8 @@ describe("home sections", () => {
     expect(await screen.findByRole("link", { name: "Chitra" })).toHaveAttribute("href", "/browse/artist/chitra");
     expect(screen.getByRole("link", { name: "Hits" })).toHaveAttribute("href", "/browse/album/hits");
     expect(screen.getByRole("link", { name: "Pick" })).toHaveAttribute("href", "/song/pick");
+    // A song with no picture anywhere still has its place held.
+    expect(screen.getByRole("img", { name: /Pick/ })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Remove Pick from editors' picks" }));
   });
 

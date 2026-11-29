@@ -99,6 +99,7 @@ describe("ModerationHub", () => {
     const first = renderIntl(<ModerationHub />);
     expect(await screen.findByLabelText("3 waiting")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Users/ })).toBeNull();
+    for (const [name, href] of [["Songs", "/songs"], ["Artists", "/artists"], ["Albums", "/albums"]]) expect(screen.getByRole("link", { name })).toHaveAttribute("href", href);
     first.unmount();
     mockFetch({ "GET /api/v1/me": me(["admin"]), "GET /api/v1/moderation/summary": () => json(200, summary) });
     renderIntl(<ModerationHub />);

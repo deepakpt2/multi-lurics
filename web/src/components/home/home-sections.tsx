@@ -51,12 +51,19 @@ function ItemRow({ section, item, onUnpick }: { section: SectionKey; item: Item;
   const isSong = section.endsWith("songs") || section === "editors_picks";
   const isAlbum = section.endsWith("albums");
   const title = <Name display={item.title} />;
+  // A song has no picture of its own: its album's (or film's), else a singer's, as on the song page.
+  const albumArt = item.albums.find((a) => a.image_id)?.image_id;
+  const singerArt = item.singers.find((s) => s.image_id)?.image_id;
   return (
     <li className="home-item">
       <span className="home-rank" aria-hidden="true">
         {item.rank}
       </span>
-      {!isSong && <EntityImage type={isAlbum ? "album" : "artist"} id={item.id} imageId={item.image_id} name={item.title.text} size={48} />}
+      {isSong ? (
+        <EntityImage type={!albumArt && singerArt ? "artist" : "album"} imageId={albumArt ?? singerArt} name={item.title.text} size={48} />
+      ) : (
+        <EntityImage type={isAlbum ? "album" : "artist"} id={item.id} imageId={item.image_id} name={item.title.text} size={48} />
+      )}
       <div className="home-item-body">
         {isSong ? (
           item.page ? (

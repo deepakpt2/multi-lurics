@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { BarChart3, ClipboardList, FileText, Flag, Gavel, GitPullRequest, Image as ImageIcon, Scale, SlidersHorizontal, Tags, Trash2, Users, type LucideIcon } from "lucide-react";
+import { BarChart3, ClipboardList, FileText, Flag, Gavel, GitPullRequest, Image as ImageIcon, Library, ListMusic, Mic2, Scale, SlidersHorizontal, Tags, Trash2, Users, type LucideIcon } from "lucide-react";
 import { api, call } from "@/api/client";
 import type { components } from "@/api/schema";
 import { Link } from "@/i18n/navigation";
@@ -38,6 +38,7 @@ function Cards({ label, cards, summary }: { label: string; cards: Card[]; summar
 export function ModerationHub() {
   const t = useTranslations("moderation");
   const tl = useTranslations("localization");
+  const tn = useTranslations("nav");
   const { isModerator, isAdmin } = useSession();
   const [summary, setSummary] = useState<Summary>();
   useEffect(() => {
@@ -61,6 +62,12 @@ export function ModerationHub() {
     { href: "/moderation/removed", icon: Trash2, label: t("cards.removed") },
     { href: "/moderation/terms", icon: Tags, label: t("cards.terms") },
   ];
+  // The full lists, for editing records directly. Everyone else reaches songs and their people through browse.
+  const catalogue: Card[] = [
+    { href: "/songs", icon: Library, label: tn("songs") },
+    { href: "/artists", icon: Mic2, label: tn("artists") },
+    { href: "/albums", icon: ListMusic, label: tn("albums") },
+  ];
   const admin: Card[] = [
     { href: "/admin/users", icon: Users, label: t("cards.users") },
     { href: "/admin/legal", icon: Gavel, label: t("cards.legalAppeals"), waiting: (s) => s.legal_appeals },
@@ -72,6 +79,12 @@ export function ModerationHub() {
   return (
     <>
       <Cards label={tl("queueTitle")} cards={queues} summary={summary} />
+      {isModerator && (
+        <>
+          <h2>{tn("catalogueTools")}</h2>
+          <Cards label={tn("catalogueTools")} cards={catalogue} />
+        </>
+      )}
       {isAdmin && (
         <>
           <h2>{t("adminTitle")}</h2>
