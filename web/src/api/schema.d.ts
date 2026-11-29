@@ -1249,6 +1249,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library/editions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["library_delete_edition"];
+        options?: never;
+        head?: never;
+        patch: operations["library_update_edition"];
+        trace?: never;
+    };
     "/api/v1/library/links": {
         parameters: {
             query?: never;
@@ -1393,7 +1409,7 @@ export interface paths {
         patch: operations["library_update_work"];
         trace?: never;
     };
-    "/api/v1/library/works/{key}/edition": {
+    "/api/v1/library/works/{key}/editions": {
         parameters: {
             query?: never;
             header?: never;
@@ -1401,8 +1417,8 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put: operations["library_save_edition"];
-        post?: never;
+        put?: never;
+        post: operations["library_create_edition"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3416,6 +3432,11 @@ export interface components {
         };
         /** @description Which text of the work this is, and where it came from. */
         LibraryEdition: {
+            /**
+             * Format: int64
+             * @description Chapters the public can read in this text.
+             */
+            chapters: number;
             dir: string;
             /** Format: uuid */
             id: string;
@@ -3457,10 +3478,12 @@ export interface components {
         LibraryEditor: {
             access: components["schemas"]["LibraryAccess"];
             edition?: null | components["schemas"]["LibraryEdition"];
+            editions: components["schemas"]["LibraryEdition"][];
             /** @description Newest first, without text. Moderators see everyone's; others their own and the published one. */
             history: components["schemas"]["LibraryRevision"][];
             mine_pending?: null | components["schemas"]["LibraryRevision"];
             published?: null | components["schemas"]["LibraryRevision"];
+            reference?: null | components["schemas"]["LibraryText"];
             trail: components["schemas"]["LibrarySection"][];
             work: components["schemas"]["LibraryWork"];
         };
@@ -3469,6 +3492,11 @@ export interface components {
             chapters: components["schemas"]["LibraryImportEntry"][];
             /** @description Check everything and report, but write nothing. */
             dry_run?: boolean;
+            /**
+             * Format: uuid
+             * @description The text the file is in; the work's first edition when left out.
+             */
+            edition_id?: string | null;
             /** @description Publish at once (where the policy lets the caller) instead of leaving the text for review. */
             publish?: boolean;
         };
@@ -3610,12 +3638,19 @@ export interface components {
             access: components["schemas"]["LibraryAccess"];
             /** @description Its parts; empty for a chapter. */
             children: components["schemas"]["LibrarySection"][];
-            edition?: null | components["schemas"]["LibraryEdition"];
+            /** @description Originals first. Those who may not send text see only editions with something to read. */
+            editions: components["schemas"]["LibraryEdition"][];
             /** @description The chapter after, as its trail. */
             next?: components["schemas"]["LibrarySection"][] | null;
             /** @description The chapter before, as its trail. */
             previous?: components["schemas"]["LibrarySection"][] | null;
-            text?: null | components["schemas"]["LibraryText"];
+            /** @description The editions this chapter has published text in. */
+            published_editions: string[];
+            /**
+             * @description A chapter's published text in the editions asked for, in that order; those without one are left
+             *     out. With none asked for, the first edition that has text.
+             */
+            texts: components["schemas"]["LibraryText"][];
             /** @description The sections above this one, outermost first, then this one. */
             trail: components["schemas"]["LibrarySection"][];
             /** @description Songs that link to this chapter, by verse; the first 200. */
@@ -3638,6 +3673,8 @@ export interface components {
             path: string;
         };
         LibraryText: {
+            /** Format: uuid */
+            edition_id: string;
             /** @description Lines before the first verse. */
             preamble?: string | null;
             /** Format: date-time */
@@ -3654,6 +3691,11 @@ export interface components {
             base_revision_id?: string | null;
             /** @description The whole chapter. A line starting `[12]` or `[3-4]` begins a verse. */
             body?: string;
+            /**
+             * Format: uuid
+             * @description Which text of the work this is; the first edition when left out.
+             */
+            edition_id?: string | null;
             note?: string | null;
         };
         LibraryTextSubmitted: {
@@ -3690,6 +3732,8 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             created_by_name: string;
+            /** @description Which text of the work it is. */
+            edition: components["schemas"]["LibraryEdition"];
             note?: string | null;
             /** @description The chapter already has published text. */
             replaces: boolean;
@@ -3751,7 +3795,11 @@ export interface components {
         };
         LibraryWorkView: {
             access: components["schemas"]["LibraryAccess"];
-            edition?: null | components["schemas"]["LibraryEdition"];
+            /**
+             * @description Originals first; the first is the one read by default. Those who may not send text see only
+             *     editions with something to read.
+             */
+            editions: components["schemas"]["LibraryEdition"][];
             /** @description In reading order, each section followed by its parts. */
             sections: components["schemas"]["LibrarySection"][];
             work: components["schemas"]["LibraryWork"];
@@ -9551,6 +9599,100 @@ export interface operations {
             };
         };
     };
+    library_delete_edition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `edition_in_use`: it has had text. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_update_edition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryEditionSave"];
+            };
+        };
+        responses: {
+            /** @description Every field is sent. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryEdition"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     library_broken_links: {
         parameters: {
             query?: never;
@@ -9807,7 +9949,10 @@ export interface operations {
     };
     library_editor: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description An edition of the work. */
+                edition?: string;
+            };
             header?: never;
             path: {
                 id: string;
@@ -9816,6 +9961,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Without `edition`, the work's first. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9937,7 +10083,10 @@ export interface operations {
     };
     library_unpublish: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description An edition of the work. */
+                edition?: string;
+            };
             header?: never;
             path: {
                 id: string;
@@ -9946,7 +10095,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The chapter's text is no longer public; its history stays. */
+            /** @description The chapter's text is no longer public, in that edition or in all of them; history stays. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -10192,7 +10341,7 @@ export interface operations {
             };
         };
     };
-    library_save_edition: {
+    library_create_edition: {
         parameters: {
             query?: never;
             header?: never;
@@ -10208,12 +10357,21 @@ export interface operations {
             };
         };
         responses: {
-            200: {
+            /** @description Open to whoever may send chapter text. */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["LibraryEdition"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             403: {
@@ -10232,7 +10390,16 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description `name` `taken`: the work has this edition already. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10308,6 +10475,8 @@ export interface operations {
             query: {
                 /** @description Slugs from the outermost section down, joined with `/`. */
                 path: string;
+                /** @description Edition ids to read side by side, joined with `,`; at most 6. */
+                editions?: string;
             };
             header?: never;
             path: {

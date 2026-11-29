@@ -17,7 +17,7 @@ use infrastructure::library::{
 use infrastructure::passages::{self, UsedInRow};
 use infrastructure::{localization as loc, lyrics as lyrics_repo, seo, AppTx};
 use sqlx::PgConnection;
-use std::collections::{HashMap, HashSet};
+use std::collections::{hash_map::Entry as MapEntry, HashMap, HashSet};
 use uuid::Uuid;
 
 const POLICY_KEY: &str = "library_policy";
@@ -25,6 +25,10 @@ const POLICY_KEY: &str = "library_policy";
 pub const MAX_IMPORT: usize = 100;
 /// Revisions decided in one request.
 pub const MAX_DECISIONS: usize = 200;
+/// Editions read side by side in one request.
+pub const MAX_COLUMNS: usize = 6;
+/// Editions of one work.
+const MAX_EDITIONS: usize = 60;
 /// Songs listed under a chapter.
 const USED_IN_LIMIT: i64 = 200;
 const REVIEW_LIMIT: i64 = 500;
@@ -36,6 +40,7 @@ fn invalid(field: &'static str, code: &'static str) -> AppError {
 
 const NOT_FOUND_WORK: AppError = AppError::NotFound { entity: "work" };
 const NOT_FOUND_SECTION: AppError = AppError::NotFound { entity: "section" };
+const NOT_FOUND_EDITION: AppError = AppError::NotFound { entity: "edition" };
 
 // ---------- who may do what ----------
 
@@ -127,6 +132,15 @@ async fn visible(conn: &mut PgConnection, access: Access, work: &WorkRow) -> Res
     })
 }
 
+/// Someone who may send text sees every edition; everyone else those with something to read.
+async fn visible_editions(conn: &mut PgConnection, access: Access, work_id: Uuid) -> Result<Vec<EditionRow>, AppError> {
+    let mut rows = repo::editions(conn, work_id).await?;
+    if !access.can_submit {
+        rows.retain(|e| e.chapters > 0);
+    }
+    Ok(rows)
+}
+
 fn may_see(access: Access, w: &WorkRow) -> bool {
     access.can_manage || (!w.hidden && (access.can_submit || w.chapters > 0))
 }
@@ -141,7 +155,8 @@ pub async fn works(app: &App, p: Option<&Principal>) -> Result<(Vec<WorkRow>, Ac
 
 pub struct WorkView {
     pub work: WorkRow,
-    pub edition: Option<EditionRow>,
+    /// The texts the caller may see, the one read by default first.
+    pub editions: Vec<EditionRow>,
     pub sections: Vec<Node>,
     pub access: Access,
 }
@@ -158,30 +173,45 @@ pub async fn work(app: &App, p: Option<&Principal>, slug: &str) -> Result<WorkVi
     let access = access_of(&policy(&mut conn).await?, p);
     let work = find_work(&mut conn, access, slug).await?;
     let sections = visible(&mut conn, access, &work).await?;
-    let edition = repo::edition(&mut conn, work.id).await?;
+    let editions = visible_editions(&mut conn, access, work.id).await?;
     Ok(WorkView {
         work,
-        edition,
+        editions,
         sections,
         access,
     })
 }
 
 pub struct Text {
+    pub edition_id: Uuid,
     pub revision_id: Uuid,
     pub chapter: Chapter,
     pub published_at: Option<DateTime<Utc>>,
 }
 
+fn text_of(r: RevisionRow, published_at: Option<DateTime<Utc>>) -> Result<Text, AppError> {
+    Ok(Text {
+        edition_id: r.edition_id,
+        revision_id: r.id,
+        chapter: dl::parse(&r.body)
+            .map_err(|e| anyhow::anyhow!("published revision {} does not parse: {e:?}", r.id))?,
+        published_at,
+    })
+}
+
 pub struct SectionView {
     pub work: WorkRow,
-    pub edition: Option<EditionRow>,
+    /// The texts of the work the caller may see, the one read by default first.
+    pub editions: Vec<EditionRow>,
     /// The sections above this one, outermost first, then this one.
     pub trail: Vec<Node>,
     /// Its parts, in reading order; empty for a chapter.
     pub children: Vec<Node>,
-    /// A chapter's published text.
-    pub text: Option<Text>,
+    /// The editions this chapter has published text in.
+    pub published_editions: Vec<Uuid>,
+    /// A chapter's published text in the editions asked for, in that order; those without one are left
+    /// out. With none asked for, the first edition that has text.
+    pub texts: Vec<Text>,
     /// The chapters before and after, across section boundaries.
     pub previous: Option<Vec<Node>>,
     pub next: Option<Vec<Node>>,
@@ -203,27 +233,51 @@ pub(crate) fn trail(nodes: &[Node], id: Uuid) -> Vec<Node> {
     out
 }
 
-pub async fn section(app: &App, p: Option<&Principal>, slug: &str, path: &str) -> Result<SectionView, AppError> {
+pub async fn section(
+    app: &App,
+    p: Option<&Principal>,
+    slug: &str,
+    path: &str,
+    wanted: &[Uuid],
+) -> Result<SectionView, AppError> {
+    if wanted.len() > MAX_COLUMNS {
+        return Err(invalid("editions", "too_many"));
+    }
     let mut conn = app.pool.acquire().await?;
     let access = access_of(&policy(&mut conn).await?, p);
     let work = find_work(&mut conn, access, slug).await?;
     let nodes = visible(&mut conn, access, &work).await?;
     let at = nodes.iter().position(|n| n.path == path).ok_or(NOT_FOUND_SECTION)?;
     let id = nodes[at].row.id;
-    let edition = repo::edition(&mut conn, work.id).await?;
+    let editions = visible_editions(&mut conn, access, work.id).await?;
     let is_chapter = nodes[at].row.depth as usize == work.levels.len();
-    let text = match &edition {
-        Some(e) if is_chapter => match repo::published(&mut conn, id, e.id).await? {
-            Some(r) => Some(Text {
-                revision_id: r.id,
-                chapter: dl::parse(&r.body)
-                    .map_err(|e| anyhow::anyhow!("published revision {} does not parse: {e:?}", r.id))?,
-                published_at: nodes[at].row.published_at,
-            }),
-            None => None,
-        },
-        _ => None,
-    };
+    let mut found: HashMap<Uuid, RevisionRow> = HashMap::new();
+    if is_chapter {
+        for r in repo::published_all(&mut conn, id).await? {
+            found.insert(r.edition_id, r);
+        }
+    }
+    let published_editions: Vec<Uuid> = editions
+        .iter()
+        .map(|e| e.id)
+        .filter(|e| found.contains_key(e))
+        .collect();
+    // Ids of editions the work does not have are ignored, so an old shared address still opens.
+    let mut asked: Vec<Uuid> = Vec::new();
+    for w in wanted {
+        if editions.iter().any(|e| e.id == *w) && !asked.contains(w) {
+            asked.push(*w);
+        }
+    }
+    if asked.is_empty() {
+        asked.extend(published_editions.first());
+    }
+    let published_at = nodes[at].row.published_at;
+    let texts = asked
+        .iter()
+        .filter_map(|e| found.remove(e))
+        .map(|r| text_of(r, published_at))
+        .collect::<Result<Vec<_>, _>>()?;
     // Reading moves between chapters that have something to read.
     let readable = |n: &&Node| n.row.published_at.is_some();
     let (previous, next) = if is_chapter {
@@ -234,17 +288,19 @@ pub async fn section(app: &App, p: Option<&Principal>, slug: &str, path: &str) -
     } else {
         (None, None)
     };
-    let used_in = match text {
-        Some(_) => passages::used_in(&mut conn, id, USED_IN_LIMIT).await?,
-        None => Vec::new(),
+    let used_in = if published_editions.is_empty() {
+        Vec::new()
+    } else {
+        passages::used_in(&mut conn, id, USED_IN_LIMIT).await?
     };
     Ok(SectionView {
         used_in,
         trail: trail(&nodes, id),
         children: nodes.iter().filter(|n| n.row.parent_id == Some(id)).cloned().collect(),
         work,
-        edition,
-        text,
+        editions,
+        published_editions,
+        texts,
         previous,
         next,
         access,
@@ -566,19 +622,29 @@ pub struct EditionInput {
     pub licence: String,
 }
 
-/// Sets the work's edition: which text this is, and where it came from.
-pub async fn save_edition(
-    app: &App,
-    p: &Principal,
-    meta: &RequestMeta,
-    work_id: Uuid,
-    i: EditionInput,
-) -> Result<EditionRow, AppError> {
-    authz::require_role(p, Role::Moderator)?;
-    let mut tx = AppTx::begin(&app.pool).await?;
-    if !repo::lock_work(&mut tx, work_id).await? {
-        return Err(NOT_FOUND_WORK);
+struct CheckedEdition {
+    kind: String,
+    language_id: Uuid,
+    script_id: Uuid,
+    name: String,
+    source: String,
+    licence: String,
+}
+
+impl CheckedEdition {
+    fn data(&self) -> EditionData<'_> {
+        EditionData {
+            kind: &self.kind,
+            language_id: self.language_id,
+            script_id: self.script_id,
+            name: &self.name,
+            source: &self.source,
+            licence: &self.licence,
+        }
     }
+}
+
+async fn check_edition(conn: &mut PgConnection, i: &EditionInput) -> Result<CheckedEdition, AppError> {
     let mut v = Violations::default();
     let kind = i.kind.trim();
     if dly::ContributionType::parse(kind).is_none() {
@@ -590,7 +656,7 @@ pub async fn save_edition(
             None
         }
         code => {
-            let found = loc::find_language(&mut tx, code).await?;
+            let found = loc::find_language(conn, code).await?;
             if found.is_none() {
                 v.push("language", "unknown_language");
             }
@@ -607,7 +673,7 @@ pub async fn save_edition(
             None
         }
         Some(code) => {
-            let found = loc::find_script(&mut tx, &code).await?;
+            let found = loc::find_script(conn, &code).await?;
             if found.is_none() {
                 v.push("script", "unknown_script");
             }
@@ -632,35 +698,138 @@ pub async fn save_edition(
     else {
         return Err(anyhow::anyhow!("a checked edition is incomplete").into());
     };
-    let data = EditionData {
-        kind,
+    Ok(CheckedEdition {
+        kind: kind.to_owned(),
         language_id: language.id,
         script_id: script.id,
-        name: &name,
-        source: &source,
-        licence: &licence,
-    };
-    let id = match repo::edition(&mut tx, work_id).await? {
-        Some(e) => {
-            repo::update_edition(&mut tx, e.id, &data).await?;
-            e.id
-        }
-        None => repo::insert_edition(&mut tx, work_id, &data, p.user_id).await?,
+        name,
+        source,
+        licence,
+    })
+}
+
+async fn record_edition(
+    conn: &mut PgConnection,
+    p: &Principal,
+    meta: &RequestMeta,
+    action: &str,
+    id: Uuid,
+    before: Option<&EditionRow>,
+    after: Option<&EditionRow>,
+) -> Result<(), AppError> {
+    let shown = |e: Option<&EditionRow>| {
+        e.and_then(|e| {
+            snapshot(&serde_json::json!({
+                "type": e.kind, "language": e.language, "script": e.script,
+                "name": e.name, "source": e.source, "licence": e.licence,
+            }))
+        })
     };
     record(
+        conn,
+        p,
+        meta,
+        action,
+        "library_edition",
+        id,
+        shown(before),
+        shown(after),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Adds a text to a work: its original, a translation or a transliteration. Open to whoever may send
+/// chapter text; nothing shows to readers until text in it is published.
+pub async fn create_edition(
+    app: &App,
+    p: &Principal,
+    meta: &RequestMeta,
+    work_id: Uuid,
+    i: EditionInput,
+) -> Result<EditionRow, AppError> {
+    let mut conn = app.pool.acquire().await?;
+    let policy = policy(&mut conn).await?;
+    if !policy.may_submit(p) {
+        return Err(AppError::Forbidden);
+    }
+    drop(conn);
+    community::throttle_member(app, p, "contribute").await?;
+    let mut tx = AppTx::begin(&app.pool).await?;
+    if !repo::lock_work(&mut tx, work_id).await? {
+        return Err(NOT_FOUND_WORK);
+    }
+    repo::work(&mut tx, work_id)
+        .await?
+        .filter(|w| may_see(access_of(&policy, Some(p)), w))
+        .ok_or(NOT_FOUND_WORK)?;
+    let c = check_edition(&mut tx, &i).await?;
+    if repo::editions(&mut tx, work_id).await?.len() >= MAX_EDITIONS {
+        return Err(invalid("name", "too_many"));
+    }
+    if repo::edition_taken(&mut tx, work_id, &c.data(), None).await? {
+        return Err(invalid("name", "taken"));
+    }
+    let id = repo::insert_edition(&mut tx, work_id, &c.data(), p.user_id).await?;
+    let row = repo::edition(&mut tx, id).await?.ok_or(NOT_FOUND_EDITION)?;
+    record_edition(&mut tx, p, meta, "library.edition_create", id, None, Some(&row)).await?;
+    tx.commit().await?;
+    Ok(row)
+}
+
+/// The edition, with its work locked.
+async fn lock_edition(tx: &mut PgConnection, id: Uuid) -> Result<EditionRow, AppError> {
+    let found = repo::edition(tx, id).await?.ok_or(NOT_FOUND_EDITION)?;
+    repo::lock_work(tx, found.work_id).await?;
+    repo::edition(tx, id).await?.ok_or(NOT_FOUND_EDITION)
+}
+
+/// Corrects which text an edition is, and where it came from. Moderators only.
+pub async fn update_edition(
+    app: &App,
+    p: &Principal,
+    meta: &RequestMeta,
+    id: Uuid,
+    i: EditionInput,
+) -> Result<EditionRow, AppError> {
+    authz::require_role(p, Role::Moderator)?;
+    let mut tx = AppTx::begin(&app.pool).await?;
+    let before = lock_edition(&mut tx, id).await?;
+    let c = check_edition(&mut tx, &i).await?;
+    if repo::edition_taken(&mut tx, before.work_id, &c.data(), Some(id)).await? {
+        return Err(invalid("name", "taken"));
+    }
+    repo::update_edition(&mut tx, id, &c.data()).await?;
+    let after = repo::edition(&mut tx, id).await?.ok_or(NOT_FOUND_EDITION)?;
+    record_edition(
         &mut tx,
         p,
         meta,
         "library.edition_save",
-        "library_edition",
         id,
-        None,
-        snapshot(&serde_json::json!({ "name": name, "source": source, "licence": licence })),
+        Some(&before),
+        Some(&after),
     )
     .await?;
-    let row = repo::edition(&mut tx, work_id).await?.ok_or(NOT_FOUND_WORK)?;
     tx.commit().await?;
-    Ok(row)
+    Ok(after)
+}
+
+/// Removes an edition made by mistake. One that ever had text stays.
+pub async fn delete_edition(app: &App, p: &Principal, meta: &RequestMeta, id: Uuid) -> Result<(), AppError> {
+    authz::require_role(p, Role::Moderator)?;
+    let mut tx = AppTx::begin(&app.pool).await?;
+    let before = lock_edition(&mut tx, id).await?;
+    if repo::edition_has_text(&mut tx, id).await? {
+        return Err(AppError::Taken {
+            code: "edition_in_use",
+            existing_id: None,
+        });
+    }
+    repo::delete_edition(&mut tx, id).await?;
+    record_edition(&mut tx, p, meta, "library.edition_delete", id, Some(&before), None).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 // ---------- sections ----------
@@ -883,12 +1052,22 @@ pub async fn delete_section(app: &App, p: &Principal, meta: &RequestMeta, id: Uu
 
 // ---------- chapter text ----------
 
-/// A chapter the caller may send text for, with its work and edition.
+/// The edition asked for among a work's, or the first one.
+fn chosen(editions: &[EditionRow], wanted: Option<Uuid>) -> Result<Option<EditionRow>, AppError> {
+    match wanted {
+        Some(id) => Ok(Some(
+            editions.iter().find(|e| e.id == id).cloned().ok_or(NOT_FOUND_EDITION)?,
+        )),
+        None => Ok(editions.first().cloned()),
+    }
+}
+
+/// A chapter the caller may send text for, with its work and the work's editions.
 async fn writable(
     conn: &mut PgConnection,
     p: &Principal,
     section_id: Uuid,
-) -> Result<(Policy, WorkRow, SectionRow, Option<EditionRow>), AppError> {
+) -> Result<(Policy, WorkRow, SectionRow, Vec<EditionRow>), AppError> {
     let policy = policy(conn).await?;
     if !policy.may_submit(p) {
         return Err(AppError::Forbidden);
@@ -901,12 +1080,14 @@ async fn writable(
     if section.depth as usize != work.levels.len() {
         return Err(invalid("section", "not_a_chapter"));
     }
-    let edition = repo::edition(conn, work.id).await?;
-    Ok((policy, work, section, edition))
+    let editions = repo::editions(conn, work.id).await?;
+    Ok((policy, work, section, editions))
 }
 
 pub struct EditorView {
     pub work: WorkRow,
+    pub editions: Vec<EditionRow>,
+    /// The edition being written.
     pub edition: Option<EditionRow>,
     pub trail: Vec<Node>,
     pub published: Option<RevisionRow>,
@@ -914,12 +1095,15 @@ pub struct EditorView {
     pub mine_pending: Option<RevisionRow>,
     /// Newest first. Moderators see everyone's; others see their own and the published one.
     pub history: Vec<RevisionRow>,
+    /// The chapter's published text in another edition (the original when there is one), to work from.
+    pub reference: Option<Text>,
     pub access: Access,
 }
 
-pub async fn editor(app: &App, p: &Principal, section_id: Uuid) -> Result<EditorView, AppError> {
+pub async fn editor(app: &App, p: &Principal, section_id: Uuid, edition: Option<Uuid>) -> Result<EditorView, AppError> {
     let mut conn = app.pool.acquire().await?;
-    let (policy, work, section, edition) = writable(&mut conn, p, section_id).await?;
+    let (policy, work, section, editions) = writable(&mut conn, p, section_id).await?;
+    let edition = chosen(&editions, edition)?;
     let access = access_of(&policy, Some(p));
     let nodes = tree(repo::sections(&mut conn, work.id).await?);
     let (published, history) = match &edition {
@@ -933,19 +1117,30 @@ pub async fn editor(app: &App, p: &Principal, section_id: Uuid) -> Result<Editor
         .iter()
         .find(|r| r.decision.is_none() && r.created_by == p.user_id)
         .cloned();
+    let mut others = repo::published_all(&mut conn, section.id).await?;
+    others.retain(|r| edition.as_ref().is_some_and(|e| e.id != r.edition_id));
+    let place = |id: Uuid| editions.iter().position(|e| e.id == id);
+    let reference = match others.into_iter().min_by_key(|r| place(r.edition_id)) {
+        Some(r) => Some(text_of(r, None)?),
+        None => None,
+    };
     Ok(EditorView {
         trail: trail(&nodes, section.id),
         work,
+        editions,
         edition,
         published,
         mine_pending,
         history,
+        reference,
         access,
     })
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Submission {
+    /// Which text of the work this is; the first edition when `None`.
+    pub edition_id: Option<Uuid>,
     pub body: String,
     /// The published revision this text was written against; `None` for a chapter with none.
     pub base_revision_id: Option<Uuid>,
@@ -1017,8 +1212,8 @@ pub async fn submit(
     let note = dly::note("note", i.note.as_deref(), dly::MAX_NOTE_CHARS)?;
     community::throttle_member(app, p, "contribute").await?;
     let mut tx = AppTx::begin(&app.pool).await?;
-    let (policy, _, section, edition) = writable(&mut tx, p, section_id).await?;
-    let edition = edition.ok_or_else(|| invalid("edition", "required"))?;
+    let (policy, _, section, editions) = writable(&mut tx, p, section_id).await?;
+    let edition = chosen(&editions, i.edition_id)?.ok_or_else(|| invalid("edition", "required"))?;
     let text = repo::lock_text(&mut tx, section.id, edition.id).await?;
     if text.published_revision_id != i.base_revision_id {
         return Err(AppError::Conflict {
@@ -1045,31 +1240,46 @@ pub async fn submit(
     Ok(done)
 }
 
-/// Takes a chapter's text off the public pages; its history stays, and any revision can be sent again.
-pub async fn unpublish(app: &App, p: &Principal, meta: &RequestMeta, section_id: Uuid) -> Result<(), AppError> {
+/// Takes a chapter's text off the public pages, in one edition or (with `None`) in all of them. The
+/// history stays, and any revision can be sent again.
+pub async fn unpublish(
+    app: &App,
+    p: &Principal,
+    meta: &RequestMeta,
+    section_id: Uuid,
+    edition: Option<Uuid>,
+) -> Result<(), AppError> {
     authz::require_role(p, Role::Moderator)?;
     let mut tx = AppTx::begin(&app.pool).await?;
-    let (work, section) = lock_section(&mut tx, section_id).await?;
-    let edition = repo::edition(&mut tx, work.id).await?.ok_or(NOT_FOUND_SECTION)?;
-    let text = repo::lock_text(&mut tx, section.id, edition.id).await?;
-    let Some(was) = text.published_revision_id else {
+    let (_, section) = lock_section(&mut tx, section_id).await?;
+    let mut shown = repo::published_all(&mut tx, section.id).await?;
+    shown.retain(|r| edition.is_none_or(|e| e == r.edition_id));
+    if shown.is_empty() {
         return Err(AppError::Conflict {
             code: "no_published_text",
             current_revision_id: None,
         });
-    };
-    repo::set_published(&mut tx, text.id, None, &[]).await?;
-    record(
-        &mut tx,
-        p,
-        meta,
-        "library.text_unpublish",
-        "library_section",
-        section.id,
-        snapshot(&serde_json::json!({ "revision_id": was })),
-        None,
-    )
-    .await?;
+    }
+    // A fixed order, so two such requests cannot deadlock.
+    shown.sort_by_key(|r| r.edition_id);
+    for r in shown {
+        let text = repo::lock_text(&mut tx, section.id, r.edition_id).await?;
+        let Some(was) = text.published_revision_id else {
+            continue;
+        };
+        repo::set_published(&mut tx, text.id, None, &[]).await?;
+        record(
+            &mut tx,
+            p,
+            meta,
+            "library.text_unpublish",
+            "library_section",
+            section.id,
+            snapshot(&serde_json::json!({ "revision_id": was })),
+            None,
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(())
 }
@@ -1079,6 +1289,7 @@ pub async fn unpublish(app: &App, p: &Principal, meta: &RequestMeta, section_id:
 pub struct Waiting {
     pub row: PendingRow,
     pub work: WorkRow,
+    pub edition: EditionRow,
     pub trail: Vec<Node>,
 }
 
@@ -1087,18 +1298,25 @@ pub async fn queue(app: &App, p: &Principal, work: Option<Uuid>) -> Result<(Vec<
     authz::require_role(p, Role::Moderator)?;
     let mut conn = app.pool.acquire().await?;
     let (rows, total) = repo::pending(&mut conn, work, REVIEW_LIMIT).await?;
-    let mut works: HashMap<Uuid, (WorkRow, Vec<Node>)> = HashMap::new();
+    let mut works: HashMap<Uuid, (WorkRow, Vec<Node>, Vec<EditionRow>)> = HashMap::new();
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
-        if !works.contains_key(&row.work_id) {
+        if let MapEntry::Vacant(slot) = works.entry(row.work_id) {
             let w = repo::work(&mut conn, row.work_id).await?.ok_or(NOT_FOUND_WORK)?;
             let nodes = tree(repo::sections(&mut conn, w.id).await?);
-            works.insert(w.id, (w, nodes));
+            let editions = repo::editions(&mut conn, w.id).await?;
+            slot.insert((w, nodes, editions));
         }
-        let (work, nodes) = &works[&row.work_id];
+        let (work, nodes, editions) = &works[&row.work_id];
+        let edition = editions
+            .iter()
+            .find(|e| e.id == row.edition_id)
+            .cloned()
+            .ok_or(NOT_FOUND_EDITION)?;
         out.push(Waiting {
             trail: trail(nodes, row.section_id),
             work: work.clone(),
+            edition,
             row,
         });
     }
@@ -1351,11 +1569,13 @@ async fn at_path(conn: &mut PgConnection, work_id: Uuid, path: &[i32]) -> Result
 }
 
 /// Writes one entry in its own transaction: makes what is missing of its path, names it, and adds its text.
+#[allow(clippy::too_many_arguments)]
 async fn write_entry(
     app: &App,
     p: &Principal,
     meta: &RequestMeta,
     work_id: Uuid,
+    edition_id: Uuid,
     path: &[i32],
     prepared: Prepared,
     publish: bool,
@@ -1419,10 +1639,9 @@ async fn write_entry(
     let status = match prepared.body {
         None => Status::Named,
         Some(body) => {
-            let edition = repo::edition(&mut tx, work_id)
-                .await?
-                .ok_or_else(|| invalid("edition", "required"))?;
-            let text = repo::lock_text(&mut tx, section.id, edition.id).await?;
+            // Gone if a moderator removed the edition while the file was being imported.
+            repo::edition(&mut tx, edition_id).await?.ok_or(NOT_FOUND_EDITION)?;
+            let text = repo::lock_text(&mut tx, section.id, edition_id).await?;
             if repo::text_known(&mut tx, text.id, &body).await? {
                 Status::Unchanged
             } else if add_revision(&mut tx, p, meta, &text, &body, Some(IMPORT_NOTE), publish)
@@ -1475,6 +1694,7 @@ pub async fn import(
     p: &Principal,
     meta: &RequestMeta,
     work_id: Uuid,
+    edition: Option<Uuid>,
     entries: Vec<Entry>,
     dry_run: bool,
     publish: bool,
@@ -1489,9 +1709,8 @@ pub async fn import(
     let mut conn = app.pool.acquire().await?;
     let publish = publish && policy(&mut conn).await?.auto_publishes(p);
     let work = repo::work(&mut conn, work_id).await?.ok_or(NOT_FOUND_WORK)?;
-    let edition = repo::edition(&mut conn, work_id)
-        .await?
-        .ok_or_else(|| invalid("edition", "required"))?;
+    let editions = repo::editions(&mut conn, work_id).await?;
+    let edition = chosen(&editions, edition)?.ok_or_else(|| invalid("edition", "required"))?;
     drop(conn);
     let mut seen: HashSet<Vec<i32>> = HashSet::new();
     let mut results = Vec::with_capacity(entries.len());
@@ -1510,7 +1729,7 @@ pub async fn import(
                     let mut conn = app.pool.acquire().await?;
                     preview_entry(&mut conn, work_id, edition.id, &e.path, &prepared).await
                 } else {
-                    write_entry(app, p, meta, work_id, &e.path, prepared, publish).await
+                    write_entry(app, p, meta, work_id, edition.id, &e.path, prepared, publish).await
                 };
                 match outcome {
                     Ok(status) => result.status = status,

@@ -66,11 +66,11 @@ async fn make_edition(w: &World, work: &str) {
                        "source": "A printed edition", "licence": "Public domain" });
     let saved = call(
         w,
-        Method::PUT,
-        &format!("/api/v1/library/works/{work}/edition"),
+        Method::POST,
+        &format!("/api/v1/library/works/{work}/editions"),
         Some(body),
         Some(&w.moderator),
-        200,
+        201,
     )
     .await;
     assert_eq!(saved["script"], "Deva", "the language's usual script");
@@ -264,8 +264,8 @@ async fn chapters_are_read_verse_by_verse_in_order_across_sections(pool: PgPool)
     assert_eq!(none["errors"][0]["field"], "edition");
     let unsourced = call(
         &w,
-        Method::PUT,
-        &format!("/api/v1/library/works/{work}/edition"),
+        Method::POST,
+        &format!("/api/v1/library/works/{work}/editions"),
         Some(json!({ "type": "original", "language": "sa", "name": "Text" })),
         Some(&w.moderator),
         422,
@@ -310,7 +310,7 @@ async fn chapters_are_read_verse_by_verse_in_order_across_sections(pool: PgPool)
         ["bala-kanda", "bala-kanda/1", "ayodhya-kanda", "ayodhya-kanda/1"]
     );
     assert_eq!(contents["work"]["chapters"], 2);
-    assert_eq!(contents["edition"]["licence"], "Public domain");
+    assert_eq!(contents["editions"][0]["licence"], "Public domain");
     let staff = read(&w, "/api/v1/library/works/ramayana", Some(&w.moderator)).await;
     assert_eq!(
         paths(&staff["sections"]),
@@ -324,9 +324,9 @@ async fn chapters_are_read_verse_by_verse_in_order_across_sections(pool: PgPool)
     );
 
     let page = read(&w, "/api/v1/library/works/ramayana/section?path=bala-kanda/1", None).await;
-    assert_eq!(page["text"]["preamble"], "अथ");
+    assert_eq!(page["texts"][0]["preamble"], "अथ");
     assert_eq!(
-        page["text"]["verses"],
+        page["texts"][0]["verses"],
         json!([{ "from": 1, "to": 1, "text": "तपः" }, { "from": 2, "to": 3, "text": "नारदं" }])
     );
     assert_eq!(paths(&page["trail"]), ["bala-kanda", "bala-kanda/1"]);
@@ -339,7 +339,7 @@ async fn chapters_are_read_verse_by_verse_in_order_across_sections(pool: PgPool)
     assert_eq!(last["next"], Value::Null);
     let section = read(&w, "/api/v1/library/works/ramayana/section?path=bala-kanda", None).await;
     assert_eq!(paths(&section["children"]), ["bala-kanda/1"]);
-    assert_eq!(section["text"], Value::Null);
+    assert_eq!(section["texts"], json!([]));
     call(
         &w,
         Method::GET,
@@ -514,7 +514,7 @@ async fn once_members_may_send_text_it_waits_for_a_moderator(pool: PgPool) {
     assert_eq!(done["results"][0]["outcome"], "done");
     assert_eq!(done["results"][1]["outcome"], "stale");
     let page = read(&w, "/api/v1/library/works/gita/section?path=1", None).await;
-    assert_eq!(page["text"]["verses"][0]["text"], "second try");
+    assert_eq!(page["texts"][0]["verses"][0]["text"], "second try");
     let compared = read(&w, &view, Some(&w.moderator)).await;
     assert_eq!(compared["current"]["body"], "[1]\nsecond try");
     assert!(compared["changes"]
@@ -694,7 +694,10 @@ async fn a_file_is_checked_then_imported_and_running_it_again_changes_nothing(po
     let page = read(&w, "/api/v1/library/works/mahabharata/section?path=adi-parva/1", None).await;
     assert_eq!(page["trail"][0]["original_title"], "आदिपर्व");
     assert_eq!(page["trail"][1]["title"], "Opening");
-    assert_eq!(page["text"]["verses"][1], json!({ "from": 2, "to": 3, "text": "b" }));
+    assert_eq!(
+        page["texts"][0]["verses"][1],
+        json!({ "from": 2, "to": 3, "text": "b" })
+    );
 
     // A corrected file updates just what differs, and can publish directly.
     let fixed = json!([
@@ -724,7 +727,7 @@ async fn a_file_is_checked_then_imported_and_running_it_again_changes_nothing(po
     let one = read(&w, "/api/v1/library/works/mahabharata/section?path=adi-parva/1", None).await;
     assert_eq!(one["trail"][1]["title"], "The opening");
     let two = read(&w, "/api/v1/library/works/mahabharata/section?path=adi-parva/2", None).await;
-    assert_eq!(two["text"]["verses"][0]["text"], "c corrected");
+    assert_eq!(two["texts"][0]["verses"][0]["text"], "c corrected");
     // The number of levels is fixed once there are sections.
     let fixed = call(
         &w,
@@ -1017,4 +1020,249 @@ async fn merging_duplicate_songs_keeps_the_links_of_both(pool: PgPool) {
         .map(|p| &p["verse_from"])
         .collect();
     assert_eq!(verses, [&Value::Null, &json!(1)]);
+}
+
+// ---------- translations and transliterations ----------
+
+async fn add_edition(w: &World, work: &str, kind: &str, language: &str, name: &str, cookie: &str, want: u16) -> Value {
+    let script = if kind == "transliteration" { "Latn" } else { "" };
+    let body = json!({ "type": kind, "language": language, "script": script, "name": name,
+                       "source": "A printed edition", "licence": "Public domain" });
+    call(
+        w,
+        Method::POST,
+        &format!("/api/v1/library/works/{work}/editions"),
+        Some(body),
+        Some(cookie),
+        want,
+    )
+    .await
+}
+
+async fn send_in(w: &World, section: &str, edition: &str, body: &str, cookie: &str, want: u16) -> Value {
+    let body = json!({ "edition_id": edition, "body": body, "base_revision_id": null });
+    call(w, Method::POST, &text_uri(section), Some(body), Some(cookie), want).await
+}
+
+fn ids(editions: &Value) -> Vec<String> {
+    editions.as_array().unwrap().iter().map(|e| s(&e["id"])).collect()
+}
+
+#[sqlx::test(migrator = "infrastructure::MIGRATOR")]
+async fn a_chapter_is_read_in_several_texts_side_by_side(pool: PgPool) {
+    let w = world(&pool).await;
+    let (work, one, two) = linkable(&w).await;
+    let original = s(&read(&w, "/api/v1/library/works/bhagavad-gita", None).await["editions"][0]["id"]);
+
+    add_edition(&w, &work, "translation", "en", "A translation", &w.member, 403).await;
+    let english = add_edition(&w, &work, "translation", "en", "A translation", &w.moderator, 201).await;
+    // The same one again is refused; another translation into the same language is not.
+    let again = add_edition(&w, &work, "translation", "en", "a TRANSLATION", &w.moderator, 422).await;
+    assert_eq!(again["errors"][0], json!({ "field": "name", "code": "taken" }));
+    let second = add_edition(&w, &work, "translation", "en", "Another translation", &w.moderator, 201).await;
+    let latin = add_edition(
+        &w,
+        &work,
+        "transliteration",
+        "sa",
+        "In Latin letters",
+        &w.moderator,
+        201,
+    )
+    .await;
+    let (english, second, latin) = (s(&english["id"]), s(&second["id"]), s(&latin["id"]));
+
+    // Until something is published in them, readers do not hear of the new editions.
+    let public = read(&w, "/api/v1/library/works/bhagavad-gita", None).await;
+    assert_eq!(ids(&public["editions"]), std::slice::from_ref(&original));
+    let staff = read(&w, "/api/v1/library/works/bhagavad-gita", Some(&w.moderator)).await;
+    assert_eq!(
+        ids(&staff["editions"]),
+        [original.clone(), english.clone(), second.clone(), latin.clone()]
+    );
+
+    send_in(&w, &one, &english, "[1] A\n\n[2] B\n\n[3] C", &w.moderator, 201).await;
+    send_in(&w, &two, &english, "[1] Only translated", &w.moderator, 201).await;
+    let uri = |chapter: &str, editions: &[&str]| {
+        format!(
+            "/api/v1/library/works/bhagavad-gita/section?path={chapter}&editions={}",
+            editions.join(",")
+        )
+    };
+    // With none asked for, the original; asked for, in that order, leaving out those without text.
+    let usual = read(&w, "/api/v1/library/works/bhagavad-gita/section?path=1", None).await;
+    assert_eq!(usual["texts"].as_array().unwrap().len(), 1);
+    assert_eq!(usual["texts"][0]["edition_id"], json!(original));
+    assert_eq!(ids(&usual["editions"]), [original.clone(), english.clone()]);
+    assert_eq!(usual["published_editions"], json!([original, english]));
+    let both = read(&w, &uri("1", &[&english, &latin, &original, "nonsense"]), None).await;
+    assert_eq!(
+        (&both["texts"][0]["edition_id"], &both["texts"][1]["edition_id"]),
+        (&json!(english), &json!(original))
+    );
+    assert_eq!(both["texts"].as_array().unwrap().len(), 2);
+    // A chapter with no original yet is read in what it has, and counts as readable.
+    let only = read(&w, "/api/v1/library/works/bhagavad-gita/section?path=2", None).await;
+    assert_eq!(only["texts"][0]["verses"][0]["text"], "Only translated");
+    assert_eq!(read(&w, "/api/v1/library", None).await["items"][0]["chapters"], 2);
+    // Asking only for a text the chapter lacks shows none of another in its place.
+    let lacking = read(&w, &uri("2", &[&original]), None).await;
+    assert_eq!(lacking["texts"], json!([]));
+    let many: Vec<String> = (0..7).map(|_| original.clone()).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    call(&w, Method::GET, &uri("1", &many), None, None, 422).await;
+
+    // The editor writes one edition, with the original to work from.
+    let editor = read(&w, &format!("{}?edition={english}", text_uri(&one)), Some(&w.moderator)).await;
+    assert_eq!(editor["edition"]["id"], json!(english));
+    assert_eq!(editor["reference"]["edition_id"], json!(original));
+    assert_eq!(editor["published"]["body"], "[1] A\n\n[2] B\n\n[3] C");
+    let plain = read(&w, &text_uri(&one), Some(&w.moderator)).await;
+    assert_eq!(plain["edition"]["id"], json!(original));
+    assert_eq!(plain["reference"]["edition_id"], json!(english));
+    // Another work's edition is not one of this one's.
+    let other = make_work(&w, "Other", &["Chapter"]).await;
+    let foreign = s(&add_edition(&w, &other, "original", "sa", "Text", &w.moderator, 201).await["id"]);
+    send_in(&w, &one, &foreign, "[1] x", &w.moderator, 404).await;
+
+    // One edition is taken down; the chapter stays readable in the other.
+    let down = format!("/api/v1/library/sections/{one}/unpublish?edition={original}");
+    call(&w, Method::POST, &down, None, Some(&w.moderator), 204).await;
+    let left = read(&w, "/api/v1/library/works/bhagavad-gita/section?path=1", None).await;
+    assert_eq!(left["texts"][0]["edition_id"], json!(english));
+    call(&w, Method::POST, &down, None, Some(&w.moderator), 409).await;
+    // Without naming one, all of them go.
+    let all = format!("/api/v1/library/sections/{one}/unpublish");
+    call(&w, Method::POST, &all, None, Some(&w.moderator), 204).await;
+    call(
+        &w,
+        Method::GET,
+        "/api/v1/library/works/bhagavad-gita/section?path=1",
+        None,
+        None,
+        404,
+    )
+    .await;
+
+    // Details can be corrected; an edition that never had text can go, others stay.
+    let patch = json!({ "type": "translation", "language": "en", "name": "Renamed",
+                        "source": "Elsewhere", "licence": "CC BY" });
+    let edition_uri = |id: &str| format!("/api/v1/library/editions/{id}");
+    call(
+        &w,
+        Method::PATCH,
+        &edition_uri(&second),
+        Some(patch.clone()),
+        Some(&w.member),
+        403,
+    )
+    .await;
+    let renamed = call(
+        &w,
+        Method::PATCH,
+        &edition_uri(&second),
+        Some(patch),
+        Some(&w.moderator),
+        200,
+    )
+    .await;
+    assert_eq!(
+        (&renamed["name"], &renamed["licence"]),
+        (&json!("Renamed"), &json!("CC BY"))
+    );
+    call(&w, Method::DELETE, &edition_uri(&second), None, Some(&w.moderator), 204).await;
+    let kept = call(
+        &w,
+        Method::DELETE,
+        &edition_uri(&english),
+        None,
+        Some(&w.moderator),
+        409,
+    )
+    .await;
+    assert_eq!(kept["code"], "edition_in_use");
+}
+
+#[sqlx::test(migrator = "infrastructure::MIGRATOR")]
+async fn members_send_translations_for_review_once_the_library_is_open(pool: PgPool) {
+    let w = world(&pool).await;
+    let (work, one, _) = linkable(&w).await;
+    open_to_members(&w).await;
+    let made = add_edition(&w, &work, "translation", "ml", "പരിഭാഷ", &w.member, 201).await;
+    let edition = s(&made["id"]);
+    let sent = send_in(&w, &one, &edition, "[1] ഒന്ന്", &w.member, 201).await;
+    assert_eq!(sent["published"], false);
+    let public = read(&w, "/api/v1/library/works/bhagavad-gita", None).await;
+    assert_eq!(public["editions"].as_array().unwrap().len(), 1);
+
+    let queue = read(&w, "/api/v1/library/review", Some(&w.moderator)).await;
+    assert_eq!(queue["items"][0]["edition"]["id"], json!(edition));
+    assert_eq!(queue["items"][0]["replaces"], false, "the original is another text");
+    let decide = json!({ "revision_ids": [sent["revision_id"]], "action": "publish" });
+    call(
+        &w,
+        Method::POST,
+        "/api/v1/library/review",
+        Some(decide),
+        Some(&w.moderator),
+        200,
+    )
+    .await;
+    let page = read(
+        &w,
+        &format!("/api/v1/library/works/bhagavad-gita/section?path=1&editions={edition}"),
+        None,
+    )
+    .await;
+    assert_eq!(page["texts"][0]["verses"][0]["text"], "ഒന്ന്");
+    // Members add editions; only moderators change or remove them.
+    call(
+        &w,
+        Method::DELETE,
+        &format!("/api/v1/library/editions/{edition}"),
+        None,
+        Some(&w.member),
+        403,
+    )
+    .await;
+}
+
+#[sqlx::test(migrator = "infrastructure::MIGRATOR")]
+async fn a_song_link_holds_while_any_text_has_its_verses_and_import_fills_an_edition(pool: PgPool) {
+    let w = world(&pool).await;
+    let (work, one, _) = linkable(&w).await;
+    let english = s(&add_edition(&w, &work, "translation", "en", "A translation", &w.moderator, 201).await["id"]);
+    let chapters =
+        json!([{ "path": [1], "verses": [{ "number": "4", "text": "fourth" }, { "number": "5", "text": "fifth" }] }]);
+    let done = call(
+        &w,
+        Method::POST,
+        &format!("/api/v1/library/works/{work}/import"),
+        Some(json!({ "edition_id": english, "chapters": chapters, "dry_run": false, "publish": true })),
+        Some(&w.moderator),
+        200,
+    )
+    .await;
+    assert_eq!(done["results"][0]["status"], "published");
+
+    // Verse 5 is only in the translation: it can be linked all the same.
+    let made = call(
+        &w,
+        Method::POST,
+        "/api/v1/songs",
+        Some(song_form(
+            json!({ "title": "Fifth", "passages": [link(&one, json!(5), Value::Null)] }),
+        )),
+        Some(&w.member),
+        201,
+    )
+    .await;
+    let uri = format!("/api/v1/songs/{}", s(&made["id"]));
+    assert_eq!(read(&w, &uri, Some(&w.member)).await["passages"][0]["status"], "ok");
+    let down = format!("/api/v1/library/sections/{one}/unpublish?edition={english}");
+    call(&w, Method::POST, &down, None, Some(&w.moderator), 204).await;
+    assert_eq!(
+        read(&w, &uri, Some(&w.member)).await["passages"][0]["status"],
+        "verses_missing"
+    );
 }

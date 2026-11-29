@@ -5,6 +5,8 @@ export type Lyric = components["schemas"]["PageLyric"];
 export const TYPES = ["original", "translation", "transliteration"] as const;
 export type LyricType = (typeof TYPES)[number];
 export type Pane = { key: string; type: LyricType; lyricId: string | null };
+/** What a column can hold: a song's lyric, or a Library work's edition. */
+type Item = { id: string; type: string };
 
 export const isType = (s: string): s is LyricType => (TYPES as readonly string[]).includes(s);
 
@@ -16,25 +18,25 @@ const keyOf = (n: number) => `pane-${n}`;
 const nextKey = (panes: Pane[]) => keyOf(1 + Math.max(0, ...panes.map((p) => Number(p.key.slice("pane-".length)) || 0)));
 
 /** The lyrics of one type, in the order the page lists them (the primary original first). */
-export const ofType = (lyrics: Lyric[], type: LyricType) => lyrics.filter((l) => l.type === type);
+export const ofType = <T extends Item>(lyrics: T[], type: LyricType) => lyrics.filter((l) => l.type === type);
 
 /** The columns to start with: the ones named in the address, else the song's main lyric. Unknown ids are ignored. */
-export function initialPanes(lyrics: Lyric[], wanted?: string[]): Pane[] {
-  const picked = (wanted ?? []).map((id) => lyrics.find((l) => l.id === id)).filter((l): l is Lyric => !!l);
+export function initialPanes<T extends Item>(lyrics: T[], wanted?: string[]): Pane[] {
+  const picked = (wanted ?? []).flatMap((id) => lyrics.find((l) => l.id === id) ?? []);
   const first = picked.length > 0 ? picked : lyrics.slice(0, 1);
   if (first.length === 0) return [{ key: keyOf(1), type: "original", lyricId: null }];
   return first.map((l, i) => ({ key: keyOf(i + 1), type: l.type as LyricType, lyricId: l.id }));
 }
 
 /** A new, empty column. Its type is the first one that still has something not shown, so the picker starts useful. */
-export function emptyPane(lyrics: Lyric[], panes: Pane[]): Pane {
+export function emptyPane<T extends Item>(lyrics: T[], panes: Pane[]): Pane {
   const shown = new Set(panes.map((p) => p.lyricId));
   const type = TYPES.find((t) => ofType(lyrics, t).some((l) => !shown.has(l.id))) ?? "translation";
   return { key: nextKey(panes), type, lyricId: null };
 }
 
 /** Changing a column's type keeps its lyric only when that lyric is of the new type. */
-export function withType(lyrics: Lyric[], pane: Pane, type: LyricType): Pane {
+export function withType<T extends Item>(lyrics: T[], pane: Pane, type: LyricType): Pane {
   const keep = lyrics.find((l) => l.id === pane.lyricId && l.type === type);
   return { ...pane, type, lyricId: keep?.id ?? null };
 }

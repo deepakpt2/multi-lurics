@@ -10,6 +10,7 @@ import { Loaded, useLoad } from "../catalogue/common";
 import { ActionDialog, TextArea } from "../dialog";
 import { useBulk } from "../moderation/bulk";
 import { EmptyState, ErrorState, LoadingState } from "../states";
+import { useEditionLabel } from "./edition-label";
 import { ModeratorsOnly } from "./manage";
 
 type Waiting = components["schemas"]["LibraryWaiting"];
@@ -54,23 +55,25 @@ function Changes({ id, lang, onClose }: { id: string; lang: string; onClose: () 
   );
 }
 
-function Item({ w, name, check, onDecided }: { w: Waiting; name: string; check: React.ReactNode; onDecided: () => void }) {
+function Item({ w, place, text, check, onDecided }: { w: Waiting; place: string; text: string; check: React.ReactNode; onDecided: () => void }) {
   const t = useTranslations("libraryManage.review");
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState<Action>();
   const [note, setNote] = useState("");
   const here = w.trail[w.trail.length - 1];
+  const name = `${place} (${text})`;
   return (
     <li className="review-item">
       {check}
       <h3 translate="no">
-        <bdi>{name}</bdi>
+        <bdi>{place}</bdi>
       </h3>
       <p className="muted small">
         {t.rich("by", { name: () => <bdi translate="no">{w.created_by_name}</bdi> })} <time dateTime={w.created_at}>{new Date(w.created_at).toISOString().slice(0, 10)}</time>
         {w.note && <bdi> {w.note}</bdi>}
       </p>
       <p className="chips">
+        <span className="badge">{text}</span>
         <span className="badge">{w.replaces ? t("replaces") : t("new")}</span>
         {w.stale && <span className="badge status-unverified">{t("stale")}</span>}
       </p>
@@ -86,11 +89,11 @@ function Item({ w, name, check, onDecided }: { w: Waiting; name: string; check: 
         <button type="button" className="button" aria-label={t("rejectOf", { name })} onClick={() => setAsking("reject")}>
           {t("reject")}
         </button>
-        <Link href={`/library-manage/section/${here.id}`} className="button ghost" aria-label={t("openOf", { name })}>
+        <Link href={`/library-manage/section/${here.id}?edition=${w.edition.id}`} className="button ghost" aria-label={t("openOf", { name })}>
           {t("open")}
         </Link>
       </p>
-      {open && <Changes id={w.revision_id} lang={w.work.language} onClose={() => setOpen(false)} />}
+      {open && <Changes id={w.revision_id} lang={w.edition.language} onClose={() => setOpen(false)} />}
       {asking && (
         <ActionDialog
           title={t(asking === "publish" ? "publishOf" : "rejectOf", { name })}
@@ -121,7 +124,12 @@ function Queue() {
     return q;
   });
   const items = data?.items ?? [];
-  const name = (w: Waiting) => `${w.work.title}, ${placeName(w.work.levels, w.trail)}`;
+  const labels = useEditionLabel([]);
+  const place = (w: Waiting) => `${w.work.title}, ${placeName(w.work.levels, w.trail)}`;
+  // Two of a work's texts that would be called the same are told apart by their names.
+  const text = (w: Waiting) => labels.full(w.edition, [...new Map(items.filter((i) => i.work.id === w.work.id).map((i) => [i.edition.id, i.edition])).values()]);
+  // Two texts of one chapter may wait at once, so the full name says which.
+  const name = (w: Waiting) => `${place(w)} (${text(w)})`;
   const { check, bar } = useBulk<Waiting>({
     items,
     idOf: (w) => w.revision_id,
@@ -158,7 +166,7 @@ function Queue() {
             {data && data.total > items.length && <p className="alert alert-warning">{t("more", { shown: items.length, total: data.total })}</p>}
             <ul className="review-list">
               {items.map((w) => (
-                <Item key={w.revision_id} w={w} name={name(w)} check={check(w)} onDecided={load.reload} />
+                <Item key={w.revision_id} w={w} place={place(w)} text={text(w)} check={check(w)} onDecided={load.reload} />
               ))}
             </ul>
           </>

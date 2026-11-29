@@ -314,34 +314,44 @@ The lyrics, photo, new-entry, name and alternative-name queues have a tick box o
 
 Long works (scriptures, epics) are kept apart from songs and read at `/library`.
 
-**Shape.** A *work* has one to four named *levels*, outermost first (`Chapter`, or `Kanda, Sarga`). *Sections* form a tree of that depth; the deepest level is the chapter, which is one page and holds the verses. An *edition* names the text, its language and script, and its **source and licence**, which are required and shown under the text. Each work has one edition for now. Do not add a text you may not share: many translations are in copyright.
+**Shape.** A *work* has one to four named *levels*, outermost first (`Chapter`, or `Kanda, Sarga`). *Sections* form a tree of that depth; the deepest level is the chapter, which is one page and holds the verses. Each chapter's text is written in one or more *editions* (see below).
 
 **Addresses.** `/{locale}/library/{work}`, `…/{section}` and `…/{section}/{chapter}`; `#v12` is verse 12. A work's address comes from its English name, a named section above chapter level from its title, everything else from its number. Addresses never change when titles or numbers are edited. Pages are in `/sitemaps/library-{n}.xml` and carry breadcrumbs.
 
-**Who may do what.** Moderators create works, sections and editions, import, review and unpublish (Moderation → Library, `/library-manage`). Who may send chapter text is the `library_policy` setting:
+**Who may do what.** Moderators create works and sections, change or remove editions, import, review and unpublish (Moderation → Library, `/library-manage`). Who may send chapter text and add editions is the `library_policy` setting:
 
 ```sql
 -- As shipped: {"submit": "moderators", "auto_publish_roles": ["moderator", "admin"]}
 UPDATE settings SET value = jsonb_set(value, '{submit}', '"members"') WHERE key = 'library_policy';
 ```
 
-With `members`, signed-in users get "Edit text" on chapters they can read (and on empty ones through the editor's address), their text waits in the Library review queue, and the `contribute` rate limit applies. Before opening it: disabling a user does not yet withdraw or revert their Library text.
+With `members`, signed-in users get "Edit text" on chapters they can read (and on empty ones through the editor's address) and may add editions such as translations; their text waits in the Library review queue, and the `contribute` rate limit applies. Before opening it: disabling a user does not yet withdraw or revert their Library text.
 
 **Text and review.** A line starting `[12]` begins a verse, `[3-4]` verses printed together; lines before the first marker are the opening lines. Revisions are append-only. Publishing refuses a revision written against text that has since changed. A chapter can be unpublished and a work hidden (for mistakes or rights complaints); only sections and works that never had text can be deleted, so **check a file before importing it**.
 
-**Import file.** CSV (UTF-8) with one column per level, named after it (for the Gita just `chapter`), then `verse`, `text`, `title`, `original_title`. One row per verse. A row with only section numbers and a title names that section; a row with text and no verse number is an opening line. The screen offers a template, checks first, then imports either published or for review. Running the same file again changes nothing.
+**Import file.** One file fills one edition, chosen on the screen. CSV (UTF-8) with one column per level, named after it (for the Gita just `chapter`), then `verse`, `text`, `title`, `original_title`. One row per verse. A row with only section numbers and a title names that section; a row with text and no verse number is an opening line. The screen offers a template, checks first, then imports either published or for review. Running the same file again changes nothing.
+
+## Translations and transliterations (migration 0031)
+
+A work can have up to 60 editions: its original, translations and transliterations, as a song has. Each names its type, language, script and **source and licence**, which are required and shown under the text. Do not add a text you may not share: many translations are in copyright. Two editions of one type, language and script need different names.
+
+**Reading.** A chapter has the song page's column controls: type, language and **Add a column** (up to 6). Rows line up by verse number; where one text prints verses together the others stand beside them, and a text that lacks a number says so. On a narrow screen each verse is followed by its other texts. `?e=id,id` in the address names the columns, so a view can be shared; the browser remembers the last choice for each work. Search engines are given the chapter's address without it.
+
+**Adding.** Whoever may send text sees **Add one** where a work lacks a type, and **Add it** where a chapter lacks a chosen edition. The editor shows another text beside the box and can start with its verse numbers. Text is reviewed per chapter and edition, so a translation never replaces the original. Every edition uses the same `[12]` markers.
+
+**Removing.** A chapter can be unpublished one edition at a time (editor) or in all of them (work screen). An edition can be removed only while it never had text; one with text is hidden by unpublishing its chapters. Changing and removing editions is for moderators. Readers see an edition only once a chapter of it is published.
 
 ## Links from songs to the Library (migration 0030)
 
 A song can point at a chapter, or at a run of its verses, as `uses` (its text), `based_on` or `retells`; at most 20 links. The song form's **From the Library** box chooses work, chapter and verses, and can copy the verses into the lyrics; the song keeps that copy and never changes with the Library. The box is hidden while no work has anything to read. The free-text *source* field of devotional songs is unrelated and unchanged. Articles and chapters have no structured links; an ordinary web address works there.
 
-The song's page shows each link with the passage on request; the chapter lists the songs under **Used in** and marks the linked verses. Anyone signed in may add links to a song that has none; changing them is for the song's creator and moderators. A new link must lead to published text; existing ones are kept whatever happens to the chapter:
+The song's page shows each link with the passage on request, in a choice of the chapter's published texts; copying into the lyrics asks which text when several have the verses. The chapter lists the songs under **Used in** and marks the linked verses. Anyone signed in may add links to a song that has none; changing them is for the song's creator and moderators. A new link must lead to published text in some edition; existing ones are kept whatever happens to the chapter:
 
 | State | Cause | What readers see |
 |---|---|---|
 | `ok` | | The link opens the first verse |
-| `verses_missing` | A linked verse number is gone from the published text | The link opens the chapter |
-| `unavailable` | The chapter is unpublished or its work hidden | Nothing; the song's editors still see it |
+| `verses_missing` | No published text of the chapter has all the linked verses | The link opens the chapter |
+| `unavailable` | The chapter has no published text, or its work is hidden | Nothing; the song's editors still see it |
 
 Moderators find the last two on `/library-manage` (and in the count on the Moderation page): put the text back, or edit the song. The links are rows in `song_passages`; the view `song_passage_states` gives their state.
 

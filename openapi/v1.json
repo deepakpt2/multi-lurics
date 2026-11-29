@@ -6778,6 +6778,139 @@
         }
       }
     },
+    "/api/v1/library/editions/{id}": {
+      "delete": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_delete_edition",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`edition_in_use`: it has had text.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "library"
+        ],
+        "operationId": "library_update_edition",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryEditionSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Every field is sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryEdition"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/library/links": {
       "get": {
         "tags": [
@@ -7147,11 +7280,21 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "edition",
+            "in": "query",
+            "description": "An edition of the work.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "",
+            "description": "Without `edition`, the work's first.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7327,11 +7470,21 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "edition",
+            "in": "query",
+            "description": "An edition of the work.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
           "204": {
-            "description": "The chapter's text is no longer public; its history stays."
+            "description": "The chapter's text is no longer public, in that edition or in all of them; history stays."
           },
           "403": {
             "description": "",
@@ -7662,12 +7815,12 @@
         ]
       }
     },
-    "/api/v1/library/works/{key}/edition": {
-      "put": {
+    "/api/v1/library/works/{key}/editions": {
+      "post": {
         "tags": [
           "library"
         ],
-        "operationId": "library_save_edition",
+        "operationId": "library_create_edition",
         "parameters": [
           {
             "name": "key",
@@ -7691,12 +7844,22 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "",
+          "201": {
+            "description": "Open to whoever may send chapter text.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LibraryEdition"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -7722,6 +7885,16 @@
             }
           },
           "422": {
+            "description": "`name` `taken`: the work has this edition already.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
             "description": "",
             "content": {
               "application/problem+json": {
@@ -7847,6 +8020,15 @@
             "in": "query",
             "description": "Slugs from the outermost section down, joined with `/`.",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "editions",
+            "in": "query",
+            "description": "Edition ids to read side by side, joined with `,`; at most 6.",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -15532,9 +15714,15 @@
           "dir",
           "name",
           "source",
-          "licence"
+          "licence",
+          "chapters"
         ],
         "properties": {
+          "chapters": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Chapters the public can read in this text."
+          },
           "dir": {
             "type": "string"
           },
@@ -15601,6 +15789,7 @@
         "description": "What is needed to write a chapter's text.",
         "required": [
           "work",
+          "editions",
           "trail",
           "history",
           "access"
@@ -15615,9 +15804,16 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/LibraryEdition"
+                "$ref": "#/components/schemas/LibraryEdition",
+                "description": "The edition being written."
               }
             ]
+          },
+          "editions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryEdition"
+            }
           },
           "history": {
             "type": "array",
@@ -15644,6 +15840,17 @@
               },
               {
                 "$ref": "#/components/schemas/LibraryRevision"
+              }
+            ]
+          },
+          "reference": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LibraryText",
+                "description": "The chapter's published text in another edition (the original when there is one), to work from."
               }
             ]
           },
@@ -15674,6 +15881,14 @@
           "dry_run": {
             "type": "boolean",
             "description": "Check everything and report, but write nothing."
+          },
+          "edition_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The text the file is in; the work's first edition when left out."
           },
           "publish": {
             "type": "boolean",
@@ -16120,8 +16335,11 @@
         "type": "object",
         "required": [
           "work",
+          "editions",
           "trail",
           "children",
+          "published_editions",
+          "texts",
           "used_in",
           "access"
         ],
@@ -16136,15 +16354,12 @@
             },
             "description": "Its parts; empty for a chapter."
           },
-          "edition": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/LibraryEdition"
-              }
-            ]
+          "editions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryEdition"
+            },
+            "description": "Originals first. Those who may not send text see only editions with something to read."
           },
           "next": {
             "type": [
@@ -16166,16 +16381,20 @@
             },
             "description": "The chapter before, as its trail."
           },
-          "text": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/LibraryText",
-                "description": "A chapter's published text."
-              }
-            ]
+          "published_editions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The editions this chapter has published text in."
+          },
+          "texts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryText"
+            },
+            "description": "A chapter's published text in the editions asked for, in that order; those without one are left\nout. With none asked for, the first edition that has text."
           },
           "trail": {
             "type": "array",
@@ -16245,10 +16464,15 @@
       "LibraryText": {
         "type": "object",
         "required": [
+          "edition_id",
           "revision_id",
           "verses"
         ],
         "properties": {
+          "edition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
           "preamble": {
             "type": [
               "string",
@@ -16289,6 +16513,14 @@
           "body": {
             "type": "string",
             "description": "The whole chapter. A line starting `[12]` or `[3-4]` begins a verse."
+          },
+          "edition_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Which text of the work this is; the first edition when left out."
           },
           "note": {
             "type": [
@@ -16390,6 +16622,7 @@
         "required": [
           "revision_id",
           "work",
+          "edition",
           "trail",
           "created_by_name",
           "created_at",
@@ -16403,6 +16636,10 @@
           },
           "created_by_name": {
             "type": "string"
+          },
+          "edition": {
+            "$ref": "#/components/schemas/LibraryEdition",
+            "description": "Which text of the work it is."
           },
           "note": {
             "type": [
@@ -16604,6 +16841,7 @@
         "type": "object",
         "required": [
           "work",
+          "editions",
           "sections",
           "access"
         ],
@@ -16611,15 +16849,12 @@
           "access": {
             "$ref": "#/components/schemas/LibraryAccess"
           },
-          "edition": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/LibraryEdition"
-              }
-            ]
+          "editions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryEdition"
+            },
+            "description": "Originals first; the first is the one read by default. Those who may not send text see only\neditions with something to read."
           },
           "sections": {
             "type": "array",

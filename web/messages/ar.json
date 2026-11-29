@@ -295,7 +295,8 @@
     "has_text": "This work has had text, so it can only be hidden.",
     "section_in_use": "This section has parts or text, so it cannot be deleted.",
     "no_published_text": "There is no published text to take down.",
-    "already_decided": "This has already been decided."
+    "already_decided": "This has already been decided.",
+    "edition_in_use": "This text has had chapters, so it stays. Unpublish them to hide it."
   },
   "conflict": {
     "title": "قام شخص آخر بتعديل هذا",
@@ -1530,7 +1531,8 @@
       "copyOf": "Copy {name} into the lyrics",
       "removeOf": "Remove the link to {name}",
       "copied": "Copied into the lyrics below.",
-      "copyGone": "This passage has no text to copy."
+      "copyGone": "This passage has no text to copy.",
+      "copyWhich": "Which text?"
     }
   },
   "articles": {
@@ -1884,13 +1886,31 @@
       "title": "From the Library",
       "show": "Show the passage",
       "loading": "Loading the passage…",
-      "gone": "These verses are no longer in the chapter."
+      "gone": "These verses are no longer in the chapter.",
+      "which": "Text to show"
     },
     "usedIn": {
       "title": "Used in",
       "separator": " · ",
       "wholeChapter": "Whole chapter",
       "marker": "{count, plural, one {# song uses} other {# songs use}} verse {number}"
+    },
+    "texts": "Texts",
+    "columns": {
+      "column": "Column {n}",
+      "type": "Type",
+      "language": "Language",
+      "choose": "Choose language…",
+      "add": "Add a column",
+      "close": "Close column {n}",
+      "none": "There is no {type} of this work yet.",
+      "addOne": "Add one",
+      "pick": "Choose a language to read it here.",
+      "notHere": "This chapter has no text in this one yet.",
+      "addText": "Add it",
+      "loading": "Loading…",
+      "missing": "Not in this text",
+      "verse": "Verse {number}"
     }
   },
   "libraryManage": {
@@ -1924,8 +1944,8 @@
       "deleteExplain": "Only a work that never had any text can be deleted. Otherwise hide it."
     },
     "edition": {
-      "title": "Edition and rights",
-      "needed": "Say which text this is and where it comes from before adding any.",
+      "title": "Texts: original, translations and transliterations",
+      "needed": "Add a text, with its source and licence, before adding chapters.",
       "name": "Name of this text",
       "nameHint": "For example “Sanskrit text”.",
       "type": "Kind",
@@ -1936,7 +1956,12 @@
       "sourceHint": "The book or website the text was taken from. Readers see this.",
       "licence": "Licence",
       "licenceHint": "The terms it may be used on, for example “Public domain”. Do not add a text you may not share.",
-      "save": "Save edition"
+      "save": "Save edition",
+      "add": "Add a text",
+      "create": "Add",
+      "delete": "Remove this text",
+      "deleteExplain": "Remove {name}? It has no chapters.",
+      "chapters": "{count, plural, one {# chapter} other {# chapters}}"
     },
     "section": {
       "list": "Sections",
@@ -1960,7 +1985,7 @@
       "renameOf": "Rename {name}",
       "unpublish": "Unpublish",
       "unpublishOf": "Unpublish {name}",
-      "unpublishExplain": "Readers will no longer see this text. Its history is kept.",
+      "unpublishExplain": "Readers will no longer see this chapter, in any of its texts. History is kept.",
       "delete": "Delete",
       "deleteOf": "Delete {name}",
       "deleteExplain": "Only a section with nothing in it can be deleted.",
@@ -1989,7 +2014,12 @@
         "superseded": "Replaced"
       },
       "reason": "Reason: {reason}",
-      "signIn": "Sign in to edit this chapter."
+      "signIn": "Sign in to edit this chapter.",
+      "which": "Text being written",
+      "reference": "{name}, to work from",
+      "copyNumbers": "Start with the same verse numbers",
+      "unpublish": "Unpublish this text",
+      "unpublishExplain": "Readers will no longer see {name} for this chapter. Its history is kept."
     },
     "import": {
       "title": "Import from a file",
@@ -2047,7 +2077,8 @@
         "duplicate_chapter": "This section appears twice.",
         "empty_entry": "There is nothing to add.",
         "internal": "Something went wrong. Try again."
-      }
+      },
+      "edition": "Which text is in the file"
     },
     "review": {
       "title": "Library review",

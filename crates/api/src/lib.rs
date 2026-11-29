@@ -83,7 +83,7 @@ use utoipa::{Modify, OpenApi};
         ent::merge_entities,
         brw::songs, brw::facet, brw::suggest, brw::index,
         lib::works, lib::access, lib::sitemap, lib::work, lib::section, lib::create_work, lib::update_work,
-        lib::delete_work, lib::save_edition, lib::create_section, lib::update_section, lib::delete_section,
+        lib::delete_work, lib::create_edition, lib::update_edition, lib::delete_edition, lib::create_section, lib::update_section, lib::delete_section,
         lib::editor, lib::submit, lib::unpublish, lib::queue, lib::decide, lib::revision, lib::import, lib::broken_links,
         hm::home, hm::record_view, hm::pick_state, hm::pick, hm::unpick,
         imp::import_songs, mdt::create_metadata,
@@ -182,7 +182,11 @@ pub fn router(app: App) -> Router {
             get(lib::work).patch(lib::update_work).delete(lib::delete_work),
         )
         .route("/library/works/{key}/section", get(lib::section))
-        .route("/library/works/{key}/edition", axum::routing::put(lib::save_edition))
+        .route("/library/works/{key}/editions", post(lib::create_edition))
+        .route(
+            "/library/editions/{id}",
+            axum::routing::patch(lib::update_edition).delete(lib::delete_edition),
+        )
         .route("/library/works/{key}/sections", post(lib::create_section))
         .route(
             "/library/works/{key}/import",

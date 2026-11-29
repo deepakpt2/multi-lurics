@@ -9,6 +9,7 @@ export type Edition = S["LibraryEdition"];
 export type WorkView = S["LibraryWorkView"];
 export type SectionView = S["LibrarySectionView"];
 export type Verse = S["LibraryVerse"];
+export type ChapterText = S["LibraryText"];
 export type ImportEntry = S["LibraryImportEntry"];
 export type ImportResult = S["LibraryImportResult"];
 export type Passage = S["LibraryPassage"];
@@ -64,8 +65,34 @@ export async function fetchLibrary<T>(path: string): Promise<Loaded<T>> {
 }
 
 export const fetchWork = (work: string) => fetchLibrary<WorkView>(`/works/${encodeURIComponent(work)}`);
-export const fetchSection = (work: string, path: string) =>
-  fetchLibrary<SectionView>(`/works/${encodeURIComponent(work)}/section?path=${encodeURIComponent(path)}`);
+/** `editions`: ids joined with ",", to read those texts instead of the usual one. */
+export const fetchSection = (work: string, path: string, editions?: string) =>
+  fetchLibrary<SectionView>(
+    `/works/${encodeURIComponent(work)}/section?path=${encodeURIComponent(path)}${editions ? `&editions=${encodeURIComponent(editions)}` : ""}`,
+  );
+
+// ---------- several texts side by side ----------
+
+/** Columns one request can fill. */
+export const MAX_COLUMNS = 6;
+
+export type Row = { from: number; to: number; cells: Verse[][] };
+
+/**
+ * Verses of several texts lined up by number: one row for each run of numbers that any of them prints
+ * together. A cell holds that text's verses in the row, none when it lacks them.
+ */
+export function alignVerses(columns: (Verse[] | undefined)[]): Row[] {
+  const ranges = columns.flatMap((c) => c ?? []).sort((a, b) => a.from - b.from || a.to - b.to);
+  const rows: Row[] = [];
+  for (const v of ranges) {
+    const last = rows[rows.length - 1];
+    if (last && v.from <= last.to) last.to = Math.max(last.to, v.to);
+    else rows.push({ from: v.from, to: v.to, cells: [] });
+  }
+  for (const row of rows) row.cells = columns.map((c) => (c ?? []).filter((v) => v.from <= row.to && v.to >= row.from));
+  return rows;
+}
 
 export async function fetchLibrarySitemap(page: number): Promise<S["LibrarySitemap"]> {
   const res = await fetch(`${apiOrigin()}/api/v1/library/sitemap?page=${page}`, { next: { revalidate: 300, tags: ["sitemap"] } });

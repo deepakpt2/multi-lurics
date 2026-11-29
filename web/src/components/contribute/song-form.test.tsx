@@ -255,14 +255,15 @@ const two = { id: "c2", parent_id: null, depth: 1, number: 2, path: "2", title: 
 const libraryAccess = { can_manage: false, can_submit: false };
 const chapterRoutes = {
   "GET /api/v1/library": () => json(200, { items: [gita], access: libraryAccess }),
-  "GET /api/v1/library/works/gita": () => json(200, { work: gita, edition: null, sections: [two], access: libraryAccess }),
+  "GET /api/v1/library/works/gita": () => json(200, { work: gita, editions: [], sections: [two], access: libraryAccess }),
   "GET /api/v1/library/works/gita/section": () =>
     json(200, {
       work: gita,
-      edition: { id: "e1", type: "original", language: "ml", script: "Mlym", dir: "ltr", name: "Text", source: "s", licence: "l" },
+      editions: [{ id: "e1", type: "original", language: "ml", script: "Mlym", dir: "ltr", name: "Text", source: "s", licence: "l", chapters: 1 }],
       trail: [two],
       children: [],
-      text: { revision_id: "r", preamble: null, verses: [{ from: 46, to: 46, text: "a" }, { from: 47, to: 48, text: "karma" }, { from: 49, to: 49, text: "yoga" }, { from: 50, to: 50, text: "z" }] },
+      published_editions: ["e1"],
+      texts: [{ edition_id: "e1", revision_id: "r", preamble: null, verses: [{ from: 46, to: 46, text: "a" }, { from: 47, to: 48, text: "karma" }, { from: 49, to: 49, text: "yoga" }, { from: 50, to: 50, text: "z" }] }],
       used_in: [],
       access: libraryAccess,
     }),
@@ -298,6 +299,31 @@ describe("links to the Library", () => {
       passages: [{ section_id: "c2", verse_from: 47, verse_to: 49, relation: "based_on" }],
       lyrics: [{ type: "original", language: "mal", script: "Mlym", body: "karma\n\nyoga" }],
     });
+  });
+
+  it("asks which text to copy when a chapter has a translation too", async () => {
+    const editions = [
+      { id: "e1", type: "original", language: "ml", script: "Mlym", dir: "ltr", name: "Text", source: "s", licence: "l", chapters: 1 },
+      { id: "e2", type: "translation", language: "en", script: "Latn", dir: "ltr", name: "Meaning", source: "s", licence: "l", chapters: 1 },
+    ];
+    const text = (edition_id: string, body: string) => ({ edition_id, revision_id: edition_id, preamble: null, verses: [{ from: 47, to: 47, text: body }] });
+    mockFetch(
+      routes({
+        ...chapterRoutes,
+        "GET /api/v1/library/works/gita/section": () =>
+          json(200, { work: gita, editions, trail: [two], children: [], published_editions: ["e1", "e2"], texts: [text("e1", "karma"), text("e2", "Action")], used_in: [], access: libraryAccess }),
+      }),
+    );
+    renderIntl(<SongForm prefill={parsePrefill({})} />);
+    const box = await screen.findByRole("group", { name: "From the Library" });
+    await userEvent.selectOptions(within(box).getByLabelText("Work"), "gita");
+    await userEvent.selectOptions(await within(box).findByLabelText("Chapter"), "2");
+    await userEvent.selectOptions(await within(box).findByLabelText("First verse"), "47");
+    await userEvent.click(within(box).getByRole("button", { name: "Add link" }));
+    await userEvent.click(within(box).getByRole("button", { name: "Copy Bhagavad Gita 2.47 into the lyrics" }));
+    expect(screen.getByLabelText("Lyrics")).toHaveValue("");
+    await userEvent.click(await within(box).findByRole("button", { name: "Translation · English" }));
+    await waitFor(() => expect(screen.getByLabelText("Lyrics")).toHaveValue("Action"));
   });
 
   const linked = { section_id: "c2", verse_from: 47, verse_to: 47, relation: "uses", status: "ok", work: gita, trail: [two] };

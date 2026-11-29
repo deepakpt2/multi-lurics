@@ -5,14 +5,19 @@ import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { api, call } from "@/api/client";
 import type { DraftPassage, LyricType } from "@/lib/contribute";
-import { RELATIONS, passageLabel, placeName, verseRange, versesIn, type Relation, type Section, type SectionView, type Work } from "@/lib/library";
+import { MAX_COLUMNS, RELATIONS, passageLabel, placeName, verseRange, versesIn, type Edition, type Relation, type Section, type SectionView, type Verse, type Work } from "@/lib/library";
 import { useLoad } from "../catalogue/common";
+import { useEditionLabel } from "../library/edition-label";
 import { ProblemAlert } from "../states";
 
 /** A passage's text, ready to become a set of lyrics. */
 export type Copied = { type: LyricType; language: string; script: string; body: string };
 
-const readChapter = (work: string, path: string) => call(api.GET("/api/v1/library/works/{key}/section", { params: { path: { key: work }, query: { path } } }));
+const readChapter = (work: string, path: string, editions?: string) =>
+  call(api.GET("/api/v1/library/works/{key}/section", { params: { path: { key: work }, query: { path, editions } } }));
+
+/** The linked verses in one of the chapter's texts. */
+type Source = { edition: Edition; verses: Verse[] };
 
 /** The three-letter code the lyric fields use. */
 async function threeLetter(code: string) {
@@ -41,7 +46,7 @@ function Adder({ works, onAdd }: { works: Work[]; onAdd: (p: DraftPassage) => vo
   const chapters = tree?.sections.filter((s) => s.published) ?? [];
   const view: SectionView | null = chapter.state.status === "ready" && path ? chapter.state.data : null;
   const here = view?.trail[view.trail.length - 1];
-  const verses = view && view.work.slug === slug && here?.path === path ? (view.text?.verses ?? []) : [];
+  const verses = view && view.work.slug === slug && here?.path === path ? (view.texts[0]?.verses ?? []) : [];
   const first = verses.find((v) => String(v.from) === from);
 
   const add = () => {
@@ -179,25 +184,41 @@ export function PassagePicker({
   const [copied, setCopied] = useState<string | null>(null);
   const [failed, setFailed] = useState<unknown>();
   const [gone, setGone] = useState<string | null>(null);
+  const [choosing, setChoosing] = useState<{ key: string; sources: Source[] } | null>(null);
+  const names = useEditionLabel(choosing?.sources.map((s) => s.edition) ?? []);
   if (value.length === 0 && (readOnly || found.length === 0)) return null;
 
-  const copy = async (p: DraftPassage, key: string) => {
-    setFailed(undefined);
-    setGone(null);
+  const take = async ({ edition, verses }: Source, key: string) => {
+    setChoosing(null);
     try {
-      const view = await readChapter(p.work, p.path);
-      const verses = versesIn(view.text?.verses ?? [], p.verseFrom, p.verseTo);
-      if (!view.edition || verses.length === 0) {
-        setGone(key);
-        return;
-      }
       onCopy({
-        type: view.edition.type as LyricType,
-        language: await threeLetter(view.edition.language),
-        script: view.edition.script,
+        type: edition.type as LyricType,
+        language: await threeLetter(edition.language),
+        script: edition.script,
         body: verses.map((v) => v.text).join("\n\n"),
       });
       setCopied(key);
+    } catch (e) {
+      setFailed(e);
+    }
+  };
+  /** Copies at once when one text has the verses; with a translation or transliteration too, asks which. */
+  const copy = async (p: DraftPassage, key: string) => {
+    setFailed(undefined);
+    setGone(null);
+    setCopied(null);
+    setChoosing(null);
+    try {
+      let view = await readChapter(p.work, p.path);
+      if (view.published_editions.length > 1) view = await readChapter(p.work, p.path, view.published_editions.slice(0, MAX_COLUMNS).join(","));
+      const sources = view.texts.flatMap((x): Source[] => {
+        const edition = view.editions.find((e) => e.id === x.edition_id);
+        const verses = versesIn(x.verses, p.verseFrom, p.verseTo);
+        return edition && verses.length > 0 ? [{ edition, verses }] : [];
+      });
+      if (sources.length === 0) setGone(key);
+      else if (sources.length === 1) await take(sources[0], key);
+      else setChoosing({ key, sources });
     } catch (e) {
       setFailed(e);
     }
@@ -232,6 +253,16 @@ export function PassagePicker({
                   <button type="button" className="icon-button" aria-label={t("removeOf", { name: p.label })} title={t("removeOf", { name: p.label })} onClick={() => onChange(value.filter((_, n) => n !== i))}>
                     <Trash2 size={16} aria-hidden="true" />
                   </button>
+                )}
+                {choosing?.key === key && (
+                  <div className="passage-sources" role="group" aria-label={t("copyWhich")}>
+                    <span className="muted small">{t("copyWhich")}</span>
+                    {choosing.sources.map((source) => (
+                      <button key={source.edition.id} type="button" className="button" onClick={() => void take(source, key)}>
+                        {names.full(source.edition)}
+                      </button>
+                    ))}
+                  </div>
                 )}
                 {gone === key && (
                   <span className="field-error" role="status">

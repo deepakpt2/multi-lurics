@@ -5,9 +5,10 @@ import { useTranslations } from "next-intl";
 import { Download, FileUp, ShieldCheck } from "lucide-react";
 import { api, call, toProblem } from "@/api/client";
 import { Link } from "@/i18n/navigation";
-import { importBatches, importColumns, importTemplate, parseLibraryImport, type ImportResult, type ParsedImport, type Work } from "@/lib/library";
+import { importBatches, importColumns, importTemplate, parseLibraryImport, type Edition, type ImportResult, type ParsedImport, type Work } from "@/lib/library";
 import { Loaded, useLoad } from "../catalogue/common";
 import { ErrorState } from "../states";
+import { useEditionLabel } from "./edition-label";
 import { ModeratorsOnly } from "./manage";
 
 type Mode = "check" | "publish" | "review";
@@ -39,8 +40,10 @@ function download(name: string, text: string) {
 
 const SHOWN_ROWS = 20;
 
-function Importer({ work }: { work: Work }) {
+function Importer({ work, editions }: { work: Work; editions: Edition[] }) {
   const t = useTranslations("libraryManage.import");
+  const names = useEditionLabel(editions);
+  const [edition, setEdition] = useState(editions[0].id);
   const [parsed, setParsed] = useState<ParsedImport | null>(null);
   const [fileName, setFileName] = useState("");
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
@@ -63,7 +66,7 @@ function Importer({ work }: { work: Work }) {
         const r = await call(
           api.POST("/api/v1/library/works/{key}/import", {
             params: { path: { key: work.id } },
-            body: { chapters, dry_run: mode === "check", publish: mode === "publish" },
+            body: { edition_id: edition, chapters, dry_run: mode === "check", publish: mode === "publish" },
           }),
         );
         results.push(...r.results);
@@ -88,6 +91,27 @@ function Importer({ work }: { work: Work }) {
 
   return (
     <div className="import">
+      {editions.length > 1 && (
+        <div className="field">
+          <label htmlFor="import-edition">{t("edition")}</label>
+          <select
+            id="import-edition"
+            value={edition}
+            disabled={busy}
+            onChange={(e) => {
+              setEdition(e.target.value);
+              // What was checked was checked against the other text.
+              setPhase({ kind: "idle" });
+            }}
+          >
+            {editions.map((e) => (
+              <option key={e.id} value={e.id}>
+                {names.full(e)}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <ol className="import-steps">
         <li>
           <h2>{t("step1.title")}</h2>
@@ -206,7 +230,7 @@ export function LibraryImport({ slug }: { slug: string }) {
   return (
     <ModeratorsOnly>
       <Loaded load={load}>
-        {({ work, edition }) => (
+        {({ work, editions }) => (
           <>
             <h2 translate="no">
               <bdi>{work.title}</bdi>
@@ -216,7 +240,7 @@ export function LibraryImport({ slug }: { slug: string }) {
                 {t("backToWork")}
               </Link>
             </p>
-            {edition ? <Importer work={work} /> : <p className="alert alert-warning">{t("edition.needed")}</p>}
+            {editions.length > 0 ? <Importer work={work} editions={editions} /> : <p className="alert alert-warning">{t("edition.needed")}</p>}
           </>
         )}
       </Loaded>

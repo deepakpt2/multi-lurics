@@ -87,6 +87,8 @@ pub struct LibraryEdition {
     pub name: String,
     pub source: String,
     pub licence: String,
+    /// Chapters the public can read in this text.
+    pub chapters: i64,
 }
 
 fn edition_dto(e: EditionRow) -> LibraryEdition {
@@ -99,6 +101,7 @@ fn edition_dto(e: EditionRow) -> LibraryEdition {
         name: e.name,
         source: e.source,
         licence: e.licence,
+        chapters: e.chapters,
     }
 }
 
@@ -323,7 +326,9 @@ pub async fn sitemap(State(app): State<App>, ApiQuery(q): ApiQuery<SitemapQuery>
 #[derive(Serialize, ToSchema)]
 pub struct LibraryWorkView {
     pub work: LibraryWork,
-    pub edition: Option<LibraryEdition>,
+    /// Originals first; the first is the one read by default. Those who may not send text see only
+    /// editions with something to read.
+    pub editions: Vec<LibraryEdition>,
     /// In reading order, each section followed by its parts.
     pub sections: Vec<LibrarySection>,
     pub access: LibraryAccess,
@@ -341,7 +346,7 @@ pub async fn work(
     let v = uc::work(&app, p.as_ref(), &slug).await?;
     Ok(Json(LibraryWorkView {
         work: work_dto(v.work),
-        edition: v.edition.map(edition_dto),
+        editions: v.editions.into_iter().map(edition_dto).collect(),
         sections: sections_dto(v.sections, v.access),
         access: access_dto(v.access),
     }))
@@ -357,6 +362,7 @@ pub struct LibraryVerse {
 
 #[derive(Serialize, ToSchema)]
 pub struct LibraryText {
+    pub edition_id: Uuid,
     pub revision_id: Uuid,
     /// Lines before the first verse.
     pub preamble: Option<String>,
@@ -367,13 +373,17 @@ pub struct LibraryText {
 #[derive(Serialize, ToSchema)]
 pub struct LibrarySectionView {
     pub work: LibraryWork,
-    pub edition: Option<LibraryEdition>,
+    /// Originals first. Those who may not send text see only editions with something to read.
+    pub editions: Vec<LibraryEdition>,
     /// The sections above this one, outermost first, then this one.
     pub trail: Vec<LibrarySection>,
     /// Its parts; empty for a chapter.
     pub children: Vec<LibrarySection>,
-    /// A chapter's published text.
-    pub text: Option<LibraryText>,
+    /// The editions this chapter has published text in.
+    pub published_editions: Vec<Uuid>,
+    /// A chapter's published text in the editions asked for, in that order; those without one are left
+    /// out. With none asked for, the first edition that has text.
+    pub texts: Vec<LibraryText>,
     /// The chapter before, as its trail.
     pub previous: Option<Vec<LibrarySection>>,
     /// The chapter after, as its trail.
@@ -388,6 +398,27 @@ pub struct LibrarySectionView {
 pub struct SectionQuery {
     /// Slugs from the outermost section down, joined with `/`.
     pub path: String,
+    /// Edition ids to read side by side, joined with `,`; at most 6.
+    pub editions: Option<String>,
+}
+
+fn text_dto(t: uc::Text) -> LibraryText {
+    LibraryText {
+        edition_id: t.edition_id,
+        revision_id: t.revision_id,
+        preamble: t.chapter.preamble,
+        verses: t
+            .chapter
+            .verses
+            .into_iter()
+            .map(|v| LibraryVerse {
+                from: v.from,
+                to: v.to,
+                text: v.text,
+            })
+            .collect(),
+        published_at: t.published_at,
+    }
 }
 
 #[utoipa::path(get, path = "/api/v1/library/works/{key}/section", operation_id = "library_section", tag = "library",
@@ -400,28 +431,23 @@ pub async fn section(
     ApiPath(slug): ApiPath<String>,
     ApiQuery(q): ApiQuery<SectionQuery>,
 ) -> ApiResult<Json<LibrarySectionView>> {
-    let v = uc::section(&app, p.as_ref(), &slug, &q.path).await?;
+    // Anything that is not an id is ignored, as an unknown one is.
+    let wanted: Vec<Uuid> = q
+        .editions
+        .as_deref()
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|x| x.trim().parse().ok())
+        .collect();
+    let v = uc::section(&app, p.as_ref(), &slug, &q.path, &wanted).await?;
     let a = v.access;
     Ok(Json(LibrarySectionView {
         work: work_dto(v.work),
-        edition: v.edition.map(edition_dto),
+        editions: v.editions.into_iter().map(edition_dto).collect(),
         trail: sections_dto(v.trail, a),
         children: sections_dto(v.children, a),
-        text: v.text.map(|t| LibraryText {
-            revision_id: t.revision_id,
-            preamble: t.chapter.preamble,
-            verses: t
-                .chapter
-                .verses
-                .into_iter()
-                .map(|v| LibraryVerse {
-                    from: v.from,
-                    to: v.to,
-                    text: v.text,
-                })
-                .collect(),
-            published_at: t.published_at,
-        }),
+        published_editions: v.published_editions,
+        texts: v.texts.into_iter().map(text_dto).collect(),
         previous: v.previous.map(|n| sections_dto(n, a)),
         next: v.next.map(|n| sections_dto(n, a)),
         used_in: v
@@ -561,29 +587,68 @@ pub struct LibraryEditionSave {
     pub licence: String,
 }
 
-#[utoipa::path(put, path = "/api/v1/library/works/{key}/edition", operation_id = "library_save_edition", tag = "library",
-    params(("key" = Uuid, Path, description = "The work's id.")), request_body = LibraryEditionSave,
-    security(("session" = [])), responses(
-    (status = 200, body = LibraryEdition),
-    (status = 403, body = Problem, content_type = "application/problem+json"),
-    (status = 404, body = Problem, content_type = "application/problem+json"),
-    (status = 422, body = Problem, content_type = "application/problem+json")))]
-pub async fn save_edition(
-    State(app): State<App>,
-    Meta(meta): Meta,
-    RequireRole(p, ..): RequireRole<Moderator>,
-    ApiPath(id): ApiPath<Uuid>,
-    ApiJson(b): ApiJson<LibraryEditionSave>,
-) -> ApiResult<Json<LibraryEdition>> {
-    let input = uc::EditionInput {
+fn edition_input(b: LibraryEditionSave) -> uc::EditionInput {
+    uc::EditionInput {
         kind: b.kind,
         language: b.language,
         script: b.script,
         name: b.name,
         source: b.source,
         licence: b.licence,
-    };
-    Ok(Json(edition_dto(uc::save_edition(&app, &p, &meta, id, input).await?)))
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/library/works/{key}/editions", operation_id = "library_create_edition", tag = "library",
+    params(("key" = Uuid, Path, description = "The work's id.")), request_body = LibraryEditionSave,
+    security(("session" = [])), responses(
+    (status = 201, body = LibraryEdition, description = "Open to whoever may send chapter text."),
+    (status = 401, body = Problem, content_type = "application/problem+json"),
+    (status = 403, body = Problem, content_type = "application/problem+json"),
+    (status = 404, body = Problem, content_type = "application/problem+json"),
+    (status = 422, body = Problem, content_type = "application/problem+json", description = "`name` `taken`: the work has this edition already."),
+    (status = 429, body = Problem, content_type = "application/problem+json")))]
+pub async fn create_edition(
+    State(app): State<App>,
+    Meta(meta): Meta,
+    RequireUser(p): RequireUser,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(b): ApiJson<LibraryEditionSave>,
+) -> ApiResult<(StatusCode, Json<LibraryEdition>)> {
+    let row = uc::create_edition(&app, &p, &meta, id, edition_input(b)).await?;
+    Ok((StatusCode::CREATED, Json(edition_dto(row))))
+}
+
+#[utoipa::path(patch, path = "/api/v1/library/editions/{id}", operation_id = "library_update_edition", tag = "library",
+    params(("id" = Uuid, Path)), request_body = LibraryEditionSave, security(("session" = [])), responses(
+    (status = 200, body = LibraryEdition, description = "Every field is sent."),
+    (status = 403, body = Problem, content_type = "application/problem+json"),
+    (status = 404, body = Problem, content_type = "application/problem+json"),
+    (status = 422, body = Problem, content_type = "application/problem+json")))]
+pub async fn update_edition(
+    State(app): State<App>,
+    Meta(meta): Meta,
+    RequireRole(p, ..): RequireRole<Moderator>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(b): ApiJson<LibraryEditionSave>,
+) -> ApiResult<Json<LibraryEdition>> {
+    let row = uc::update_edition(&app, &p, &meta, id, edition_input(b)).await?;
+    Ok(Json(edition_dto(row)))
+}
+
+#[utoipa::path(delete, path = "/api/v1/library/editions/{id}", operation_id = "library_delete_edition", tag = "library",
+    params(("id" = Uuid, Path)), security(("session" = [])), responses(
+    (status = 204),
+    (status = 403, body = Problem, content_type = "application/problem+json"),
+    (status = 404, body = Problem, content_type = "application/problem+json"),
+    (status = 409, body = Problem, content_type = "application/problem+json", description = "`edition_in_use`: it has had text.")))]
+pub async fn delete_edition(
+    State(app): State<App>,
+    Meta(meta): Meta,
+    RequireRole(p, ..): RequireRole<Moderator>,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<StatusCode> {
+    uc::delete_edition(&app, &p, &meta, id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -728,6 +793,8 @@ fn revision_dto(r: RevisionRow, with_body: bool) -> LibraryRevision {
 #[derive(Serialize, ToSchema)]
 pub struct LibraryEditor {
     pub work: LibraryWork,
+    pub editions: Vec<LibraryEdition>,
+    /// The edition being written.
     pub edition: Option<LibraryEdition>,
     pub trail: Vec<LibrarySection>,
     pub published: Option<LibraryRevision>,
@@ -735,12 +802,21 @@ pub struct LibraryEditor {
     pub mine_pending: Option<LibraryRevision>,
     /// Newest first, without text. Moderators see everyone's; others their own and the published one.
     pub history: Vec<LibraryRevision>,
+    /// The chapter's published text in another edition (the original when there is one), to work from.
+    pub reference: Option<LibraryText>,
     pub access: LibraryAccess,
 }
 
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct EditionQuery {
+    /// An edition of the work.
+    pub edition: Option<Uuid>,
+}
+
 #[utoipa::path(get, path = "/api/v1/library/sections/{id}/text", operation_id = "library_editor", tag = "library",
-    params(("id" = Uuid, Path)), security(("session" = [])), responses(
-    (status = 200, body = LibraryEditor),
+    params(("id" = Uuid, Path), EditionQuery), security(("session" = [])), responses(
+    (status = 200, body = LibraryEditor, description = "Without `edition`, the work's first."),
     (status = 401, body = Problem, content_type = "application/problem+json"),
     (status = 403, body = Problem, content_type = "application/problem+json", description = "The caller may not send text."),
     (status = 404, body = Problem, content_type = "application/problem+json"),
@@ -749,12 +825,15 @@ pub async fn editor(
     State(app): State<App>,
     RequireUser(p): RequireUser,
     ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(q): ApiQuery<EditionQuery>,
 ) -> ApiResult<Json<LibraryEditor>> {
-    let v = uc::editor(&app, &p, id).await?;
+    let v = uc::editor(&app, &p, id, q.edition).await?;
     let a = v.access;
     Ok(Json(LibraryEditor {
         work: work_dto(v.work),
+        editions: v.editions.into_iter().map(edition_dto).collect(),
         edition: v.edition.map(edition_dto),
+        reference: v.reference.map(text_dto),
         trail: sections_dto(v.trail, a),
         published: v.published.map(|r| revision_dto(r, true)),
         mine_pending: v.mine_pending.map(|r| revision_dto(r, true)),
@@ -765,6 +844,8 @@ pub async fn editor(
 
 #[derive(Deserialize, ToSchema)]
 pub struct LibraryTextSubmit {
+    /// Which text of the work this is; the first edition when left out.
+    pub edition_id: Option<Uuid>,
     /// The whole chapter. A line starting `[12]` or `[3-4]` begins a verse.
     #[serde(default)]
     pub body: String,
@@ -797,6 +878,7 @@ pub async fn submit(
     ApiJson(b): ApiJson<LibraryTextSubmit>,
 ) -> ApiResult<(StatusCode, Json<LibraryTextSubmitted>)> {
     let input = uc::Submission {
+        edition_id: b.edition_id,
         body: b.body,
         base_revision_id: b.base_revision_id,
         note: b.note,
@@ -812,8 +894,8 @@ pub async fn submit(
 }
 
 #[utoipa::path(post, path = "/api/v1/library/sections/{id}/unpublish", operation_id = "library_unpublish", tag = "library",
-    params(("id" = Uuid, Path)), security(("session" = [])), responses(
-    (status = 204, description = "The chapter's text is no longer public; its history stays."),
+    params(("id" = Uuid, Path), EditionQuery), security(("session" = [])), responses(
+    (status = 204, description = "The chapter's text is no longer public, in that edition or in all of them; history stays."),
     (status = 403, body = Problem, content_type = "application/problem+json"),
     (status = 404, body = Problem, content_type = "application/problem+json"),
     (status = 409, body = Problem, content_type = "application/problem+json", description = "`no_published_text`")))]
@@ -822,8 +904,9 @@ pub async fn unpublish(
     Meta(meta): Meta,
     RequireRole(p, ..): RequireRole<Moderator>,
     ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(q): ApiQuery<EditionQuery>,
 ) -> ApiResult<StatusCode> {
-    uc::unpublish(&app, &p, &meta, id).await?;
+    uc::unpublish(&app, &p, &meta, id, q.edition).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -840,6 +923,8 @@ pub struct QueueQuery {
 pub struct LibraryWaiting {
     pub revision_id: Uuid,
     pub work: LibraryWork,
+    /// Which text of the work it is.
+    pub edition: LibraryEdition,
     /// The chapter and the sections above it.
     pub trail: Vec<LibrarySection>,
     pub note: Option<String>,
@@ -878,6 +963,7 @@ pub async fn queue(
         .map(|w| LibraryWaiting {
             revision_id: w.row.revision_id,
             work: work_dto(w.work),
+            edition: edition_dto(w.edition),
             trail: sections_dto(w.trail, all),
             note: w.row.note,
             created_by_name: w.row.created_by_name,
@@ -1010,6 +1096,8 @@ pub struct LibraryImportEntry {
 
 #[derive(Deserialize, ToSchema)]
 pub struct LibraryImport {
+    /// The text the file is in; the work's first edition when left out.
+    pub edition_id: Option<Uuid>,
     /// At most 100 per request, outer sections before their parts.
     pub chapters: Vec<LibraryImportEntry>,
     /// Check everything and report, but write nothing.
@@ -1085,7 +1173,7 @@ pub async fn import(
             verses: e.verses.into_iter().map(|v| (v.number, v.text)).collect(),
         })
         .collect();
-    let results = uc::import(&app, &p, &meta, id, entries, b.dry_run, b.publish).await?;
+    let results = uc::import(&app, &p, &meta, id, b.edition_id, entries, b.dry_run, b.publish).await?;
     Ok(Json(LibraryImported {
         dry_run: b.dry_run,
         results: results

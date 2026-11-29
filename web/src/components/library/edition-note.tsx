@@ -2,11 +2,12 @@ import { useTranslations } from "next-intl";
 import type { Edition } from "@/lib/library";
 
 /** Which text this is, where it came from and on what terms. Shown wherever the text is. */
-export function EditionNote({ edition }: { edition: Edition | null | undefined }) {
+export function EditionNote({ edition, label }: { edition: Edition | null | undefined; /** Which column it belongs to, when there are several. */ label?: string }) {
   const t = useTranslations("library");
   if (!edition) return null;
   return (
     <footer className="edition-note">
+      {label && <p>{label}</p>}
       <p translate="no">
         <bdi>{edition.name}</bdi>
       </p>

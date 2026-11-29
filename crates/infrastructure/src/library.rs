@@ -281,6 +281,7 @@ pub async fn delete_section(conn: &mut PgConnection, id: Uuid) -> Res<()> {
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct EditionRow {
     pub id: Uuid,
+    pub work_id: Uuid,
     pub kind: String,
     pub language: String,
     pub script: String,
@@ -288,19 +289,71 @@ pub struct EditionRow {
     pub name: String,
     pub source: String,
     pub licence: String,
+    /// Chapters the public can read in this text.
+    pub chapters: i64,
 }
 
-/// The work's edition. (One per work for now; the tables allow more.)
-pub async fn edition(conn: &mut PgConnection, work_id: Uuid) -> Res<Option<EditionRow>> {
-    sqlx::query_as(
-        "SELECT e.id, e.type AS kind, coalesce(l.iso639_1, l.iso639_3) AS language, s.iso15924 AS script,
-                s.is_rtl AS rtl, e.name, e.source, e.licence
-         FROM library_editions e JOIN languages l ON l.id = e.language_id JOIN scripts s ON s.id = e.script_id
-         WHERE e.work_id = $1 ORDER BY e.created_at, e.id LIMIT 1",
+const EDITION: &str = "
+    SELECT e.id, e.work_id, e.type AS kind, coalesce(l.iso639_1, l.iso639_3) AS language, s.iso15924 AS script,
+           s.is_rtl AS rtl, e.name, e.source, e.licence,
+           (SELECT count(*) FROM library_texts t
+             WHERE t.edition_id = e.id AND t.published_revision_id IS NOT NULL) AS chapters
+    FROM library_editions e JOIN languages l ON l.id = e.language_id JOIN scripts s ON s.id = e.script_id";
+
+/// A work's texts: originals first, then in the order they were added. The first is the one read when
+/// none is asked for.
+pub async fn editions(conn: &mut PgConnection, work_id: Uuid) -> Res<Vec<EditionRow>> {
+    sqlx::query_as(&format!(
+        "{EDITION} WHERE e.work_id = $1 ORDER BY (e.type = 'original') DESC, e.created_at, e.id"
+    ))
+    .bind(work_id)
+    .fetch_all(conn)
+    .await
+}
+
+pub async fn edition(conn: &mut PgConnection, id: Uuid) -> Res<Option<EditionRow>> {
+    sqlx::query_as(&format!("{EDITION} WHERE e.id = $1"))
+        .bind(id)
+        .fetch_optional(conn)
+        .await
+}
+
+/// Whether the work has another edition of this kind, language, script and name.
+pub async fn edition_taken(
+    conn: &mut PgConnection,
+    work_id: Uuid,
+    d: &EditionData<'_>,
+    except: Option<Uuid>,
+) -> Res<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM library_editions
+          WHERE work_id = $1 AND type = $2 AND language_id = $3 AND script_id = $4 AND lower(name) = lower($5)
+            AND id IS DISTINCT FROM $6)",
     )
     .bind(work_id)
-    .fetch_optional(conn)
+    .bind(d.kind)
+    .bind(d.language_id)
+    .bind(d.script_id)
+    .bind(d.name)
+    .bind(except)
+    .fetch_one(conn)
     .await
+}
+
+/// Whether any text was ever sent in this edition (such history is never deleted).
+pub async fn edition_has_text(conn: &mut PgConnection, id: Uuid) -> Res<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM library_texts WHERE edition_id = $1)")
+        .bind(id)
+        .fetch_one(conn)
+        .await
+}
+
+pub async fn delete_edition(conn: &mut PgConnection, id: Uuid) -> Res<()> {
+    sqlx::query("DELETE FROM library_editions WHERE id = $1")
+        .bind(id)
+        .execute(conn)
+        .await?;
+    Ok(())
 }
 
 pub struct EditionData<'a> {
@@ -386,6 +439,7 @@ pub async fn lock_text_of_revision(conn: &mut PgConnection, revision_id: Uuid) -
 pub struct RevisionRow {
     pub id: Uuid,
     pub section_id: Uuid,
+    pub edition_id: Uuid,
     pub base_revision_id: Option<Uuid>,
     pub published_revision_id: Option<Uuid>,
     pub body: String,
@@ -399,7 +453,7 @@ pub struct RevisionRow {
 }
 
 const REVISION: &str = "
-    SELECT r.id, t.section_id, r.base_revision_id, t.published_revision_id, r.body, r.note, r.created_by,
+    SELECT r.id, t.section_id, t.edition_id, r.base_revision_id, t.published_revision_id, r.body, r.note, r.created_by,
            u.display_name AS created_by_name, r.created_at, d.decision, d.note AS decision_note
     FROM library_revisions r
     JOIN library_texts t ON t.id = r.text_id
@@ -440,6 +494,16 @@ pub async fn published(conn: &mut PgConnection, section_id: Uuid, edition_id: Uu
     .bind(section_id)
     .bind(edition_id)
     .fetch_optional(conn)
+    .await
+}
+
+/// A chapter's published texts, one for each edition that has one.
+pub async fn published_all(conn: &mut PgConnection, section_id: Uuid) -> Res<Vec<RevisionRow>> {
+    sqlx::query_as(&format!(
+        "{REVISION} WHERE t.section_id = $1 AND r.id = t.published_revision_id"
+    ))
+    .bind(section_id)
+    .fetch_all(conn)
     .await
 }
 
@@ -551,6 +615,7 @@ pub struct PendingRow {
     pub revision_id: Uuid,
     pub work_id: Uuid,
     pub section_id: Uuid,
+    pub edition_id: Uuid,
     pub note: Option<String>,
     pub created_by_name: String,
     pub created_at: DateTime<Utc>,
@@ -568,7 +633,7 @@ pub async fn pending(conn: &mut PgConnection, work: Option<Uuid>, limit: i64) ->
              UNION ALL
              SELECT s.id, s.work_id, p.at || s.number FROM library_sections s JOIN place p ON p.id = s.parent_id
          )
-         SELECT r.id AS revision_id, p.work_id, t.section_id, r.note, u.display_name AS created_by_name, r.created_at,
+         SELECT r.id AS revision_id, p.work_id, t.section_id, t.edition_id, r.note, u.display_name AS created_by_name, r.created_at,
                 t.published_revision_id IS NOT NULL AS replaces,
                 r.base_revision_id IS DISTINCT FROM t.published_revision_id AS stale
          FROM library_revisions r
@@ -578,7 +643,7 @@ pub async fn pending(conn: &mut PgConnection, work: Option<Uuid>, limit: i64) ->
          JOIN users u ON u.id = r.created_by
          WHERE NOT EXISTS (SELECT 1 FROM library_decisions d WHERE d.revision_id = r.id)
            AND ($1::uuid IS NULL OR p.work_id = $1)
-         ORDER BY lower(w.title), w.id, p.at, r.created_at
+         ORDER BY lower(w.title), w.id, p.at, t.edition_id, r.created_at
          LIMIT $2",
     )
     .bind(work)

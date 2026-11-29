@@ -13,11 +13,12 @@ import { Loaded, useLoad } from "../catalogue/common";
 import { ActionDialog } from "../dialog";
 import { useSubmit } from "../form";
 import { LanguagePicker } from "../localization/language-picker";
+import { EditionForm } from "./edition-form";
+import { useEditionLabel } from "./edition-label";
 import { useSession } from "../session";
 import { ProblemAlert } from "../states";
 import { Input, Row } from "./fields";
 
-const TYPES = ["original", "translation", "transliteration"] as const;
 const blank = (s: string) => s.trim() || null;
 const levelsOf = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 
@@ -255,74 +256,61 @@ function Details({ work, onSaved }: { work: Work; onSaved: () => void }) {
   );
 }
 
-function EditionForm({ work, edition, onSaved }: { work: Work; edition: Edition | null | undefined; onSaved: () => void }) {
-  const t = useTranslations("libraryManage");
-  const tl = useTranslations("lyrics");
-  const [form, setForm] = useState({
-    type: edition?.type ?? "original",
-    language: edition?.language ?? work.language,
-    script: edition?.script ?? "",
-    name: edition?.name ?? "",
-    source: edition?.source ?? "",
-    licence: edition?.licence ?? "",
-  });
-  const put = (k: keyof typeof form) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
-  const save = useSubmit(async () => {
-    await call(api.PUT("/api/v1/library/works/{key}/edition", { params: { path: { key: work.id } }, body: form }));
-    onSaved();
-  });
-  const errors = save.fieldErrors;
-  // Open to begin with while there is no edition; saving one does not close it.
-  const [startOpen] = useState(!edition);
+/** The work's texts: the original, translations and transliterations. */
+function Editions({ work, editions, onChanged }: { work: Work; editions: Edition[]; onChanged: () => void }) {
+  const t = useTranslations("libraryManage.edition");
+  const names = useEditionLabel(editions);
+  const [removing, setRemoving] = useState<Edition>();
+  // Open to begin with while there is no edition; adding one does not close it.
+  const [startOpen] = useState(editions.length === 0);
+  // A saved addition leaves an empty form for the next one.
+  const [added, setAdded] = useState(0);
   return (
-    <details className="panel" open={startOpen}>
-      <summary>{t("edition.title")}</summary>
-      {!edition && <p className="alert alert-warning">{t("edition.needed")}</p>}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save.submit();
-        }}
-      >
-        <Input name="name" label={t("edition.name")} hint={t("edition.nameHint")} errors={errors} value={form.name} onChange={put("name")} />
-        <Row name="type" label={t("edition.type")} errors={errors}>
-          {(p) => (
-            <select {...p} value={form.type} onChange={(e) => put("type")(e.target.value)}>
-              {TYPES.map((x) => (
-                <option key={x} value={x}>
-                  {tl(`types.${x}`)}
-                </option>
-              ))}
-            </select>
+    <section aria-labelledby="editions-title">
+      <h2 id="editions-title">{t("title")}</h2>
+      {editions.length === 0 && <p className="alert alert-warning">{t("needed")}</p>}
+      {editions.map((e) => (
+        <details key={e.id} className="panel">
+          <summary>
+            {names.full(e)} <span className="badge">{t("chapters", { count: e.chapters })}</span>
+          </summary>
+          <EditionForm work={work} edition={e} onSaved={onChanged} />
+          {/* Only a text that never had any chapter can go; the server checks. */}
+          {e.chapters === 0 && (
+            <p className="actions">
+              <button type="button" className="button ghost danger" onClick={() => setRemoving(e)}>
+                {t("delete")}
+              </button>
+            </p>
           )}
-        </Row>
-        <Row name="language" label={t("edition.language")} errors={errors}>
-          {(p) => (
-            <LanguagePicker
-              id={p.id}
-              invalid={p["aria-invalid"]}
-              value={form.language}
-              // Another language is usually written in another script.
-              onChange={(language) => setForm((f) => ({ ...f, language, script: "" }))}
-            />
-          )}
-        </Row>
-        <Input name="script" label={t("edition.script")} hint={t("edition.scriptHint")} errors={errors} value={form.script} onChange={put("script")} />
-        <Input name="source" label={t("edition.source")} hint={t("edition.sourceHint")} errors={errors} value={form.source} onChange={put("source")} />
-        <Input name="licence" label={t("edition.licence")} hint={t("edition.licenceHint")} errors={errors} value={form.licence} onChange={put("licence")} />
-        {save.error !== undefined && <ProblemAlert error={save.error} />}
-        {save.state.status === "success" && (
-          <p className="alert alert-success" role="status">
-            {t("saved")}
-          </p>
-        )}
-        <p className="actions">
-          <button type="submit" className="button primary" disabled={save.submitting}>
-            {t("edition.save")}
-          </button>
-        </p>
-      </form>
-    </details>
+        </details>
+      ))}
+      <details className="panel" open={startOpen}>
+        <summary>{t("add")}</summary>
+        <EditionForm
+          key={added}
+          work={work}
+          type={editions.length === 0 ? "original" : "translation"}
+          onSaved={() => {
+            setAdded((n) => n + 1);
+            onChanged();
+          }}
+        />
+      </details>
+      {removing && (
+        <ActionDialog
+          title={t("delete")}
+          confirmLabel={t("delete")}
+          onClose={() => setRemoving(undefined)}
+          onConfirm={async () => {
+            await call(api.DELETE("/api/v1/library/editions/{id}", { params: { path: { id: removing.id } } }));
+            onChanged();
+          }}
+        >
+          <p>{t("deleteExplain", { name: names.full(removing) })}</p>
+        </ActionDialog>
+      )}
+    </section>
   );
 }
 
@@ -499,7 +487,7 @@ export function WorkManager({ slug }: { slug: string }) {
     <ModeratorsOnly>
       <Loaded load={load}>
         {(first) => {
-          const { work, edition, sections } = view ?? first;
+          const { work, editions, sections } = view ?? first;
           return (
             <>
               <h2 translate="no">
@@ -517,7 +505,7 @@ export function WorkManager({ slug }: { slug: string }) {
                 </Link>
               </p>
               <Details work={work} onSaved={refresh} />
-              <EditionForm work={work} edition={edition} onSaved={refresh} />
+              <Editions work={work} editions={editions} onChanged={refresh} />
               <AddSection work={work} sections={sections} onSaved={refresh} />
               <h3>{t("section.list")}</h3>
               {sections.length === 0 ? <p className="muted">{t("section.none")}</p> : <SectionTable work={work} sections={sections} onChanged={refresh} />}

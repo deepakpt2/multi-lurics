@@ -3,13 +3,13 @@ import { notFound } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { Verses } from "@/components/library/chapter";
+import { ChapterColumns } from "@/components/library/columns";
 import { Contents } from "@/components/library/contents";
-import { EditionNote } from "@/components/library/edition-note";
 import { LibraryTools, ReadingArea } from "@/components/library/reader";
 import { UsedInList } from "@/components/library/used-in";
 import { Link } from "@/i18n/navigation";
-import { fetchSection, fetchWork, isChapter, placeName, sectionName, sectionPath, workPath, type Section, type SectionView } from "@/lib/library";
+import { MAX_COLUMNS, fetchSection, fetchWork, isChapter, placeName, sectionName, sectionPath, workPath, type Section, type SectionView } from "@/lib/library";
+import { parseIds } from "@/lib/lyric-panes";
 import { breadcrumbLd, localeAlternates, safeJson } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,9 @@ export const dynamic = "force-dynamic";
 /** Between a section's number and its name. */
 const COLON = ": ";
 
-type Props = { params: Promise<{ locale: string; work: string; path: string[] }> };
+/** `?e=id,id` names the texts read side by side, so a view can be shared as it stands. */
+type Props = { params: Promise<{ locale: string; work: string; path: string[] }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
+const columnsOf = async (searchParams: Props["searchParams"]) => parseIds((await searchParams).e).slice(0, MAX_COLUMNS);
 
 /** "Chapter 2: Sankhya Yoga", with the sections above for a work that has them. */
 function pageTitle(view: SectionView) {
@@ -26,15 +28,15 @@ function pageTitle(view: SectionView) {
   return `${view.work.title}, ${here.title ? `${place}: ${here.title}` : place}`;
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { locale, work, path } = await params;
-  const r = await fetchSection(work, path.join("/"));
+  const r = await fetchSection(work, path.join("/"), (await columnsOf(searchParams)).join(","));
   if (!r.ok) return { robots: { index: false } };
   const view = r.data;
   const here = view.trail[view.trail.length - 1];
   const t = await getTranslations({ locale, namespace: "library" });
   const title = pageTitle(view);
-  const opening = view.text?.verses[0]?.text.replace(/\s+/g, " ").slice(0, 150);
+  const opening = view.texts[0]?.verses[0]?.text.replace(/\s+/g, " ").slice(0, 150);
   return {
     title,
     description: opening ?? t("sectionDescription", { title }),
@@ -42,16 +44,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function Page({ params }: Props) {
+export default async function Page({ params, searchParams }: Props) {
   const { locale, work, path } = await params;
   setRequestLocale(locale);
-  const result = await fetchSection(work, path.join("/"));
+  const asked = await columnsOf(searchParams);
+  const result = await fetchSection(work, path.join("/"), asked.join(","));
   if (!result.ok) {
     if (result.status === 404) notFound();
     throw new Error(`library API answered ${result.status}`);
   }
   const view = result.data;
-  const { work: w, trail, edition } = view;
+  const { work: w, trail } = view;
   const here = trail[trail.length - 1];
   const chapter = isChapter(w, here);
   // The whole work, for the list under a section and for the chapter picker.
@@ -110,14 +113,24 @@ export default async function Page({ params }: Props) {
         <article className="reader">
           {heading}
           <LibraryTools work={w.slug} chapterId={here.id} />
-          {view.text ? (
+          {view.published_editions.length > 0 ? (
             <ReadingArea
               key={here.path}
               work={w.slug}
               here={{ path: here.path, label: placeName(w.levels, trail) }}
               chapters={sections.filter((s) => s.published).map((s) => ({ path: s.path, label: placeName(w.levels, trailOf(s)) }))}
             >
-              <Verses preamble={view.text.preamble} verses={view.text.verses} lang={edition?.language} dir={edition?.dir} usedIn={view.used_in} />
+              <ChapterColumns
+                key={here.path}
+                work={w.slug}
+                path={here.path}
+                sectionId={here.id}
+                editions={view.editions}
+                published={view.published_editions}
+                texts={view.texts}
+                asked={asked}
+                usedIn={view.used_in}
+              />
             </ReadingArea>
           ) : (
             <p className="muted">{t("noText")}</p>
@@ -127,7 +140,6 @@ export default async function Page({ params }: Props) {
             {step(view.next, "next")}
           </nav>
           <UsedInList songs={view.used_in} />
-          <EditionNote edition={edition} />
         </article>
       ) : (
         <>

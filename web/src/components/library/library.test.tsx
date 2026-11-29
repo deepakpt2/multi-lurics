@@ -1,9 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
+import { NextIntlClientProvider } from "next-intl";
+import en from "../../../messages/en.json";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { json, mockFetch, renderIntl } from "@/test/utils";
 import type { Section, Work } from "@/lib/library";
+import { alignVerses } from "@/lib/library";
 import { Verses } from "./chapter";
+import { ChapterColumns, columnsKey } from "./columns";
 import { Contents } from "./contents";
 import { LibraryImport } from "./import";
 import { LibraryManager, WorkManager } from "./manage";
@@ -28,7 +35,11 @@ const work: Work = { id: "w1", slug: "gita", title: "Bhagavad Gita", original_ti
 const section = (n: number, extra: Partial<Section> = {}): Section => ({ id: `s${n}`, parent_id: null, depth: 1, number: n, path: `${n}`, published: true, pending: 0, ...extra });
 const moderator = () => json(200, { id: "u1", email: "m@example.com", display_name: "Mod", roles: ["moderator"] });
 const access = { can_manage: true, can_submit: true };
-const edition = { id: "e1", type: "original", language: "sa", script: "Deva", dir: "ltr", name: "Sanskrit text", source: "A printed edition", licence: "Public domain" };
+const edition = { id: "e1", type: "original", language: "sa", script: "Deva", dir: "ltr", name: "Sanskrit text", source: "A printed edition", licence: "Public domain", chapters: 2 };
+const english = { ...edition, id: "e2", type: "translation", language: "en", script: "Latn", name: "A translation", source: "A translator", chapters: 1 };
+const original = { edition_id: "e1", revision_id: "r", preamble: null, verses: [{ from: 1, to: 1, text: "one" }, { from: 2, to: 3, text: "two" }] };
+const translated = { edition_id: "e2", revision_id: "t", preamble: null, verses: [{ from: 1, to: 1, text: "first" }, { from: 2, to: 2, text: "second" }] };
+const view = (extra: object = {}) => ({ work, editions: [edition, english], trail: [section(2)], children: [], published_editions: ["e1", "e2"], texts: [original], used_in: [], access, ...extra });
 
 describe("reading", () => {
   it("makes every verse number something a link can point to", () => {
@@ -79,7 +90,7 @@ describe("managing", () => {
     const { calls } = mockFetch({
       "GET /api/v1/me": moderator,
       "GET /api/v1/library/sections/s1/text": () =>
-        json(200, { work, edition, trail: [section(1)], published: { id: "r1", body: "[1]\nold", status: "published", is_current: true, created_by_name: "Mod", created_at: "2026-01-01T00:00:00Z" }, history: [], access }),
+        json(200, { work, editions: [edition], edition, trail: [section(1)], published: { id: "r1", body: "[1]\nold", status: "published", is_current: true, created_by_name: "Mod", created_at: "2026-01-01T00:00:00Z" }, history: [], access }),
       "POST /api/v1/library/sections/s1/text": () => json(201, { revision_id: "r2", published: true }),
     });
     renderIntl(<ChapterEditor id="s1" />);
@@ -95,23 +106,53 @@ describe("managing", () => {
     await userEvent.click(screen.getByRole("button", { name: "Publish" }));
     await screen.findByText("Published.");
     const sent = calls.find((c) => c.method === "POST")!;
-    expect(await sent.clone().json()).toEqual({ body: "[1]\nnew", base_revision_id: "r1", note: null });
+    expect(await sent.clone().json()).toEqual({ edition_id: "e1", body: "[1]\nnew", base_revision_id: "r1", note: null });
+  });
+
+  it("starts a translation from the original's verse numbers, in the chosen text", async () => {
+    const { calls } = mockFetch({
+      "GET /api/v1/me": moderator,
+      "GET /api/v1/library/sections/s2/text": () => json(200, { work, editions: [edition, english], edition: english, reference: original, trail: [section(2)], history: [], access }),
+      "POST /api/v1/library/sections/s2/text": () => json(201, { revision_id: "r2", published: true }),
+    });
+    renderIntl(<ChapterEditor id="s2" edition="e2" />);
+    expect(await screen.findByRole("complementary", { name: "Original · Sanskrit, to work from" })).toHaveTextContent("two");
+    expect(screen.getByLabelText("Text being written")).toHaveValue("e2");
+    await userEvent.click(screen.getByRole("button", { name: "Start with the same verse numbers" }));
+    const box = screen.getByRole("textbox", { name: "Text" });
+    expect(box).toHaveValue("[1]\n\n[2-3]\n");
+    await userEvent.clear(box);
+    await userEvent.type(box, "[[1]\nfirst");
+    const reads = () => calls.filter((c) => c.method === "GET" && c.url.includes("/text")).length;
+    const before = reads();
+    await userEvent.click(screen.getByRole("button", { name: "Publish" }));
+    await screen.findByText("Published.");
+    // The chapter is read again, and the confirmation is still there once it has been.
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByText("Published.")).toBeInTheDocument();
+    expect(calls.filter((c) => c.url.includes("/text?")).every((c) => c.url.includes("edition=e2"))).toBe(true);
+    expect(await calls.find((c) => c.method === "POST")!.clone().json()).toMatchObject({ edition_id: "e2", body: "[1]\nfirst" });
   });
 
   it("keeps a panel open, with its confirmation, after saving it", async () => {
-    let saved: typeof edition | null = null;
+    const saved: (typeof edition)[] = [];
     mockFetch({
       "GET /api/v1/me": moderator,
-      "GET /api/v1/library/works/gita": () => json(200, { work, edition: saved, sections: [], access }),
-      "PUT /api/v1/library/works/w1/edition": () => json(200, (saved = edition)),
+      "GET /api/v1/library/works/gita": () => json(200, { work, editions: saved, sections: [], access }),
+      "POST /api/v1/library/works/w1/editions": () => {
+        saved.push({ ...edition, chapters: 0 });
+        return json(201, saved[0]);
+      },
     });
     renderIntl(<WorkManager slug="gita" />);
-    const save = await screen.findByRole("button", { name: "Save edition" });
-    const panel = save.closest("details")!;
+    const add = await screen.findByRole("button", { name: "Add" });
+    const panel = add.closest("details")!;
     expect(panel).toHaveAttribute("open");
-    await userEvent.click(save);
-    await screen.findByText("Saved.");
-    await waitFor(() => expect(screen.queryByText("Say which text this is and where it comes from before adding any.")).not.toBeInTheDocument());
+    await userEvent.click(add);
+    // The new text has its own panel, which can be removed while it has no chapters.
+    expect(await screen.findByRole("button", { name: "Remove this text" })).toBeInTheDocument();
+    expect(screen.queryByText("Add a text, with its source and licence, before adding chapters.")).not.toBeInTheDocument();
     expect(panel).toHaveAttribute("open");
   });
 
@@ -119,7 +160,7 @@ describe("managing", () => {
     let dry = true;
     const { calls } = mockFetch({
       "GET /api/v1/me": moderator,
-      "GET /api/v1/library/works/gita": () => json(200, { work, edition, sections: [], access }),
+      "GET /api/v1/library/works/gita": () => json(200, { work, editions: [edition], sections: [], access }),
       "POST /api/v1/library/works/w1/import": () => {
         const results = dry
           ? [{ path: [1], status: "would_create", verses: 1, problems: [] }, { path: [2], status: "failed", verses: 1, problems: [{ code: "bad_verse_number", verse: "x" }] }]
@@ -143,7 +184,7 @@ describe("managing", () => {
   });
 
   it("publishes several waiting chapters and reports the one that is out of date", async () => {
-    const waiting = (n: number, stale = false) => ({ revision_id: `r${n}`, work, trail: [section(n)], created_by_name: "Asha", created_at: "2026-01-01T00:00:00Z", replaces: false, stale });
+    const waiting = (n: number, stale = false) => ({ revision_id: `r${n}`, work, trail: [section(n)], edition, created_by_name: "Asha", created_at: "2026-01-01T00:00:00Z", replaces: false, stale });
     let posts = 0;
     const { calls } = mockFetch({
       "GET /api/v1/me": moderator,
@@ -167,8 +208,7 @@ describe("managing", () => {
 describe("songs and passages", () => {
   const used = (song_id: string, verse_from: number | null, verse_to: number | null) => ({ song_id, slug: song_id, title: `Song ${song_id}`, original_title: null, verse_from, verse_to, relation: "uses" });
   const linked = { section_id: "s2", verse_from: 2, verse_to: 2, relation: "based_on", status: "ok", work, trail: [section(2)] };
-  const chapter = () =>
-    json(200, { work, edition, trail: [section(2)], children: [], text: { revision_id: "r", preamble: null, verses: [{ from: 1, to: 1, text: "one" }, { from: 2, to: 3, text: "two" }] }, used_in: [], access });
+  const chapter = () => json(200, view({ editions: [edition], published_editions: ["e1"] }));
 
   it("marks the verses songs use and lists the songs", () => {
     const songs = [used("a", 2, 2), used("b", 3, 4), used("c", null, null)];
@@ -195,6 +235,34 @@ describe("songs and passages", () => {
     expect(screen.queryByText("one")).not.toBeInTheDocument();
   });
 
+  it("shows the passage in another of the chapter's texts when asked", async () => {
+    let reads = 0;
+    mockFetch({ "GET /api/v1/library/works/gita/section": () => json(200, view({ texts: [++reads === 1 ? original : translated] })) });
+    renderIntl(<SongPassages passages={[linked]} />);
+    await userEvent.click(screen.getByText("Show the passage"));
+    await screen.findByText("two");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Text to show" }), "e2");
+    expect(await screen.findByText("second")).toHaveAttribute("lang", "en");
+  });
+
+  it("shows a passage that was opened before the page's scripts were ready", async () => {
+    mockFetch({ "GET /api/v1/library/works/gita/section": chapter });
+    const ui = (
+      <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
+        <SongPassages passages={[linked]} />
+      </NextIntlClientProvider>
+    );
+    const served = document.body.appendChild(document.createElement("div"));
+    served.innerHTML = renderToString(ui);
+    served.querySelector("details")!.open = true;
+    // The browser's own event comes and goes with nothing listening.
+    await new Promise((r) => setTimeout(r, 20));
+    const root = await act(async () => hydrateRoot(served, ui));
+    expect(await screen.findByText("two")).toBeInTheDocument();
+    act(() => root.unmount());
+    served.remove();
+  });
+
   it("leads to the chapter when the verses are gone", () => {
     renderIntl(<SongPassages passages={[{ ...linked, status: "verses_missing" }]} />);
     expect(screen.getByRole("link", { name: "Bhagavad Gita 2.2" })).toHaveAttribute("href", "/library/gita/2");
@@ -213,5 +281,67 @@ describe("songs and passages", () => {
     expect(await screen.findByRole("heading", { name: "1 song link needs attention" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Edit the song Song a" })).toHaveAttribute("href", "/song/a/edit");
     expect(screen.getByText("Verses gone")).toBeInTheDocument();
+  });
+});
+
+describe("several texts side by side", () => {
+  const columns = (props: Partial<React.ComponentProps<typeof ChapterColumns>> = {}) => (
+    <ChapterColumns work="gita" path="2" sectionId="s2" editions={[edition, english]} published={["e1", "e2"]} texts={[original]} asked={[]} {...props} />
+  );
+
+  it("lines verses up by number, joining what any text prints together", () => {
+    const rows = alignVerses([original.verses, translated.verses, [{ from: 5, to: 5, text: "five" }]]);
+    expect(rows.map((r) => [r.from, r.to, r.cells.map((c) => c.length)])).toEqual([
+      [1, 1, [1, 1, 0]],
+      [2, 3, [1, 1, 0]],
+      [5, 5, [0, 0, 1]],
+    ]);
+  });
+
+  it("adds a column, fetches its text, and keeps the choice", async () => {
+    window.localStorage.clear();
+    window.history.replaceState(null, "", "/library/gita/2");
+    const { calls } = mockFetch({ "GET /api/v1/library/works/gita/section": () => json(200, view({ texts: [translated] })) });
+    const { container } = renderIntl(columns());
+    expect(screen.getByText("two")).toHaveAttribute("lang", "sa");
+    expect(calls).toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: "Add a column" }));
+    const second = screen.getByRole("group", { name: "Column 2" });
+    expect(within(second).getByLabelText("Type")).toHaveValue("translation");
+    await userEvent.selectOptions(within(second).getByLabelText("Language"), "e2");
+    expect(await screen.findByText("second")).toHaveAttribute("lang", "en");
+    // Verses 2–3 are one in the original: the translation's verse 2 stands beside them, and #v3 leads there.
+    expect(container.querySelector("#v3")!.closest("li")).toHaveTextContent("second");
+    expect(screen.getByText(/A translator/)).toBeInTheDocument();
+    expect(new URL(window.location.href).searchParams.get("e")).toBe("e1,e2");
+    expect(window.localStorage.getItem(columnsKey("gita"))).toBe("e1,e2");
+    await userEvent.click(screen.getByRole("button", { name: "Close column 1" }));
+    expect(screen.queryByText("two")).not.toBeInTheDocument();
+    expect(window.localStorage.getItem(columnsKey("gita"))).toBe("e2");
+  });
+
+  it("opens the columns last read in the work", async () => {
+    window.localStorage.setItem(columnsKey("gita"), "e1,e2");
+    mockFetch({ "GET /api/v1/library/works/gita/section": () => json(200, view({ texts: [translated] })) });
+    renderIntl(columns());
+    expect(await screen.findByText("second")).toBeInTheDocument();
+    expect(screen.getByText("two")).toBeInTheDocument();
+  });
+
+  it("offers to add what is missing only to those who may send text", async () => {
+    window.localStorage.clear();
+    mockFetch({ "GET /api/v1/library/access": () => json(200, access) });
+    renderIntl(columns({ editions: [edition], published: ["e1"] }));
+    await userEvent.click(screen.getByRole("button", { name: "Add a column" }));
+    expect(screen.getByText(/no translation of this work yet/)).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Add one" })).toHaveAttribute("href", "/library-manage/section/s2?add=translation");
+  });
+
+  it("says when a chapter has no text in an edition", async () => {
+    window.localStorage.clear();
+    mockFetch({ "GET /api/v1/library/access": () => json(200, { can_manage: false, can_submit: false }) });
+    renderIntl(columns({ published: ["e1"], asked: ["e2"], texts: [] }));
+    expect(screen.getByText(/no text in this one yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Add it" })).not.toBeInTheDocument();
   });
 });

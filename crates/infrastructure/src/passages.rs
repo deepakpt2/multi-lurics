@@ -78,15 +78,16 @@ pub async fn target(
 ) -> Res<Option<Target>> {
     sqlx::query_as(
         "SELECT x.depth = cardinality(w.levels) AS is_chapter,
-                w.hidden_at IS NULL AND t.verses IS NOT NULL AS public,
-                $2::int IS NULL OR coalesce(t.verses @> $2::int AND t.verses @> $3::int, false) AS has_verses
+                w.hidden_at IS NULL AND t.readable AS public,
+                $2::int IS NULL OR t.covers AS has_verses
          FROM library_sections x
          JOIN library_works w ON w.id = x.work_id
-         LEFT JOIN LATERAL (
-             SELECT t.verses FROM library_texts t
+         CROSS JOIN LATERAL (
+             SELECT count(*) > 0 AS readable,
+                    coalesce(bool_or(t.verses @> $2::int AND t.verses @> $3::int), false) AS covers
+             FROM library_texts t
              WHERE t.section_id = x.id AND t.published_revision_id IS NOT NULL
-             ORDER BY t.created_at, t.id LIMIT 1
-         ) t ON true
+         ) t
          WHERE x.id = $1",
     )
     .bind(section_id)

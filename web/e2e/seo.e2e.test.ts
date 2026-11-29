@@ -163,8 +163,8 @@ describe.runIf(BASE && MAILBOX && DB)("public pages (live stack)", () => {
       moderator.POST("/api/v1/library/works", { body: { title: `E2e Gita ${stamp}`, original_title: "गीता", language: "sa", levels: ["Chapter"] } }),
     );
     const path = { key: work.id };
-    await call(
-      moderator.PUT("/api/v1/library/works/{key}/edition", {
+    const sanskrit = await call(
+      moderator.POST("/api/v1/library/works/{key}/editions", {
         params: { path },
         body: { type: "original", language: "sa", script: "", name: "Sanskrit text", source: "A test file", licence: "Test only" },
       }),
@@ -189,6 +189,25 @@ describe.runIf(BASE && MAILBOX && DB)("public pages (live stack)", () => {
     expect(await (await get("/en/library")).text()).toContain(`href="/en/library/${work.slug}"`);
     expect((await get(`/en/library/${work.slug}/9`)).status).toBe(404);
     expect((await get("/en/library/no-such-work")).status).toBe(404);
+
+    // A translation: chosen in the address, it stands beside the original, verse by verse.
+    const translation = await call(
+      moderator.POST("/api/v1/library/works/{key}/editions", {
+        params: { path },
+        body: { type: "translation", language: "en", script: "", name: "English meaning", source: "Another test file", licence: "Test only" },
+      }),
+    );
+    await call(
+      moderator.POST("/api/v1/library/works/{key}/import", {
+        params: { path },
+        body: { edition_id: translation.id, chapters: [{ path: [1], title: "Part 1", verses: [{ number: "2", text: "The second line" }] }], dry_run: false, publish: true },
+      }),
+    );
+    const beside = await (await get(`/en/library/${work.slug}/1?e=${sanskrit.id},${translation.id}`)).text();
+    expect(beside).toContain("पहला 1");
+    expect(beside).toContain("The second line");
+    expect(beside).toContain("Another test file");
+    expect(beside).toContain(`<link rel="canonical" href="${BASE}/en/library/${work.slug}/1"`);
 
     expect(await (await get("/sitemap.xml")).text()).toContain(`${BASE}/sitemaps/library-0.xml`);
     const map = await until(async () => (await get("/sitemaps/library-0.xml")).text(), (t) => t.includes(`/en/library/${work.slug}/2`), "library sitemap entry");

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { Contents } from "@/components/library/contents";
-import { EditionNote } from "@/components/library/edition-note";
+import { EditionList } from "@/components/library/edition-list";
 import { ContinueReading, LibraryTools } from "@/components/library/reader";
 import { fetchWork, workPath } from "@/lib/library";
 import { breadcrumbLd, localeAlternates, safeJson } from "@/lib/seo";
@@ -33,7 +33,7 @@ export default async function Page({ params }: Props) {
     if (result.status === 404) notFound();
     throw new Error(`library API answered ${result.status}`);
   }
-  const { work: w, edition, sections } = result.data;
+  const { work: w, editions, sections } = result.data;
   const [t, tc] = await Promise.all([getTranslations("library"), getTranslations("breadcrumbs")]);
   const trail = breadcrumbLd(locale, [[tc("home"), ""], [t("title"), "/library"], [w.title, workPath(w.slug)]]);
   const chapters = sections.filter((s) => s.published).map((s) => s.path);
@@ -54,7 +54,7 @@ export default async function Page({ params }: Props) {
       <LibraryTools work={w.slug} />
       <h2 className="visually-hidden">{t("contents")}</h2>
       {sections.length === 0 ? <p className="muted">{t("empty")}</p> : <Contents work={w} sections={sections} level={3} />}
-      <EditionNote edition={edition} />
+      <EditionList editions={editions} />
     </>
   );
 }
